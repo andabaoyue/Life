@@ -130,11 +130,14 @@ class WindowClosingPipeline {
             }
             safeSuperseded = (schemaRes.supersededWindowNos || []).filter((w) => !protectedWins.has(w));
           }
+          // R5：崩溃幂等收尾仅在归档带有显式 indexCues 时建索（不灌 3-gram 碎片）
           if (b.memory.isHippocampalIndexingActive && typeof b.memory.engramGraph.indexWindowConcepts === 'function') {
-            const rawCues = (p.windowSynthesis && Array.isArray(p.windowSynthesis.indexCues) && p.windowSynthesis.indexCues.length > 0)
+            const rawCues = (p.windowSynthesis && Array.isArray(p.windowSynthesis.indexCues))
               ? p.windowSynthesis.indexCues
-              : (typeof b.memory._extractRecallTokens === 'function' ? b.memory._extractRecallTokens(summaryText).slice(0, 4) : []);
-            b.memory.engramGraph.indexWindowConcepts(snap.windowNo, rawCues);
+              : [];
+            if (rawCues.length > 0) {
+              b.memory.engramGraph.indexWindowConcepts(snap.windowNo, rawCues);
+            }
           }
           b.memory.finalizeWindowClose(snap.windowNo, summaryText, snap, {
             decayOpts: { supersededWindows: safeSuperseded, mootWindows: [] }
@@ -188,7 +191,7 @@ class WindowClosingPipeline {
            + '\n\n【待核验预期清单】\n' + (openExps.length
              ? openExps.map((x) => '- [' + x.id + '] ' + x.text + (x.dueHint ? '（' + x.dueHint + '）' : '')).join('\n')
              : '暂无')
-           + (schemaPromptList ? '\n\n【当前活跃语义图式清单】\n' + schemaPromptList : '') }],
+           + (schemaPromptList ? '\n\n【当前活跃语义图式清单】（仅供核验同化或修订参考，严禁原样抄入 stableUserFacts）\n' + schemaPromptList : '') }],
         { maxTokens: summaryMaxTokens, temperature: 0.2, allowLocalFallback }
       );
       const { text, usage, observedModel, executedProvider: execProv } = apiCompleteRes;
@@ -311,8 +314,23 @@ class WindowClosingPipeline {
         segments = structured.segments || [];
 
         const factText = (x) => (typeof x === 'string' ? x : (x && (x.content || x.text)) || '');
-        const userFacts = Array.isArray(syn.stableUserFacts) && syn.stableUserFacts.length > 0
-          ? '用户事实：' + syn.stableUserFacts.map(factText).filter(Boolean).join('；')
+        // R7：数组层逐条过滤与当前 ACTIVE 图式 statement 精确一致的重复抄写项（先于「；」拼接）
+        const activeSchemaStatements = (b.memory && b.memory.semanticSchemasEnabled && b.memory.data && Array.isArray(b.memory.data.schemas))
+          ? new Set(
+              b.memory.data.schemas
+                .filter((s) => s && s.status === 'ACTIVE' && typeof s.statement === 'string')
+                .map((s) => s.statement.trim())
+                .filter(Boolean)
+            )
+          : null;
+        const rawUserFacts = Array.isArray(syn.stableUserFacts)
+          ? syn.stableUserFacts.map(factText).filter(Boolean)
+          : [];
+        const filteredUserFacts = (activeSchemaStatements && activeSchemaStatements.size > 0)
+          ? rawUserFacts.filter((t) => !activeSchemaStatements.has(t.trim()))
+          : rawUserFacts;
+        const userFacts = filteredUserFacts.length > 0
+          ? '用户事实：' + filteredUserFacts.join('；')
           : '';
         const chulanExps = Array.isArray(syn.subjectExperiences) && syn.subjectExperiences.length > 0
           ? '初澜经历：' + syn.subjectExperiences.map(factText).filter(Boolean).join('；')
@@ -320,6 +338,8 @@ class WindowClosingPipeline {
         const conciseParts = [userFacts, chulanExps].filter(Boolean);
         if (conciseParts.length > 0) {
           summaryTextForMemory = conciseParts.join('\n');
+        } else if (rawUserFacts.length > 0 && filteredUserFacts.length === 0) {
+          summaryTextForMemory = '本窗口延续既有规律印象，无新增独立事实';
         }
 
         // P0-02: 收集与核验 Observation
@@ -630,12 +650,12 @@ class WindowClosingPipeline {
           activeReferencedWindowNos = schemaRes.activeReferencedWindowNos || [];
         }
 
-        // v2.2.2.2.2 M2：在关窗动力学结算与 flush 前建立当窗二分概念索引（缺省时静默降级至本地提取）
+        // R5：仅在 LLM 提供有效 indexCues 时建立概念索引；缺失或空数组时宁缺毋滥跳过建索，绝不灌入 3-gram 碎片
         if (b.memory.isHippocampalIndexingActive && typeof b.memory.engramGraph.indexWindowConcepts === 'function') {
-          const rawCues = (syn && Array.isArray(syn.indexCues) && syn.indexCues.length > 0)
-            ? syn.indexCues
-            : (typeof b.memory._extractRecallTokens === 'function' ? b.memory._extractRecallTokens(summaryTextForMemory).slice(0, 4) : []);
-          b.memory.engramGraph.indexWindowConcepts(snap.windowNo, rawCues);
+          const rawCues = (syn && Array.isArray(syn.indexCues)) ? syn.indexCues : [];
+          if (rawCues.length > 0) {
+            b.memory.engramGraph.indexWindowConcepts(snap.windowNo, rawCues);
+          }
         }
 
         // v2.2.2.2.2 M5：防误伤守卫（仅当目标窗不再被任何 ACTIVE 图式或 open 预期引用时才施加抑制）

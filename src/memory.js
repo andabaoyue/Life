@@ -183,7 +183,7 @@ class Memory {
     this.data = { schemaVersion: SCHEMA_VERSION, windows: [], history: [], turnsInWindow: 0,
                   totalTurns: 0, windowNo: 1, nextMessageSeq: 0, epoch: 0, dreamFragments: [], pendingDreamFragments: [], deepHorizon: '', curiosityQueue: [],
                   lexicon: [], expectations: [], relationalAnchors: [], schemas: [], selfNotes: [],
-                  lastInvoluntaryAt: 0, lastInvoluntaryWindow: 0, lastSensitizedWindow: 0, lastAssociativeCueWindow: 0 };   // v1.0 §4.7 #3/#4：语言指纹 + 时间矢量（零先验空白）
+                  lastInvoluntaryAt: 0, lastInvoluntaryWindow: 0, lastSensitizedWindow: 0, lastAssociativeCueWindow: 0, lastRegisteredWindow: 0 };   // v1.0 §4.7 #3/#4：语言指纹 + 时间矢量（零先验空白）
     this._pendingAssociativeCue = null;
     // 🔴 D-20：她写过的东西 —— 与 lexicon/expectations 同款（落在 data 里，原子写保护）。
     //   兼容旧实例：schema 里没有本字段时归一为空表（见 load()）。
@@ -440,7 +440,7 @@ class Memory {
       }
       this.data = { schemaVersion: SCHEMA_VERSION, windows: [], history: [], turnsInWindow: 0, totalTurns: 0,
                     windowNo: 1, nextMessageSeq: seq, epoch: 0, dreamFragments: [], pendingDreamFragments: [], deepHorizon: '', curiosityQueue: [],
-                    lexicon: [], expectations: [], relationalAnchors: [], schemas: [], lastInvoluntaryAt: 0, lastInvoluntaryWindow: 0, lastSensitizedWindow: 0, lastAssociativeCueWindow: 0, ...data, nextMessageSeq: Math.max(seq, data.nextMessageSeq || 0) };
+                    lexicon: [], expectations: [], relationalAnchors: [], schemas: [], lastInvoluntaryAt: 0, lastInvoluntaryWindow: 0, lastSensitizedWindow: 0, lastAssociativeCueWindow: 0, lastRegisteredWindow: 0, ...data, nextMessageSeq: Math.max(seq, data.nextMessageSeq || 0) };
       // v1.0 兼容平移：旧档案缺字段 → 空表；脏数据 → 归一为数组（绝不静默丢历史）
       this.data.lexicon = Array.isArray(this.data.lexicon) ? this.data.lexicon : [];
       this.data.expectations = Array.isArray(this.data.expectations) ? this.data.expectations : [];
@@ -448,6 +448,7 @@ class Memory {
       this.data.schemas = schemaStore.normalizeSchemas(this.data.schemas);
       this.data.lastSensitizedWindow = Number.isFinite(this.data.lastSensitizedWindow) ? this.data.lastSensitizedWindow : 0;
       this.data.lastAssociativeCueWindow = Number.isFinite(this.data.lastAssociativeCueWindow) ? this.data.lastAssociativeCueWindow : 0;
+      this.data.lastRegisteredWindow = Number.isFinite(this.data.lastRegisteredWindow) ? this.data.lastRegisteredWindow : 0;
       this.data.dreamFragments = Array.isArray(this.data.dreamFragments)
         ? this.data.dreamFragments.filter((x) => typeof x === 'string' && x.trim()).slice(-3) : [];
       this.data.pendingDreamFragments = Array.isArray(this.data.pendingDreamFragments)
@@ -1796,7 +1797,11 @@ class Memory {
     if (snap && snap.generationContext && typeof snap.generationContext === 'object') {
       winObj.generationContext = snap.generationContext;
     }
-    this.data.windows.push(winObj);
+    // R2：崩溃重试/幂等收尾时若该窗摘要已存在，保留原结构化摘要绝不覆盖，防止原始 JSON 覆盖好摘要
+    const existingWinIdx = this.data.windows.findIndex((w) => w && w.no === closedWindowNo);
+    if (existingWinIdx < 0) {
+      this.data.windows.push(winObj);
+    }
 
     if (opts && opts.deferDynamics === true) {
       return true;
@@ -1809,47 +1814,51 @@ class Memory {
    */
   finalizeWindowClose(closedWindowNo, summaryText, snap, opts = {}) {
     if (this.isMemoryDynamicsActive) {
-      let salienceBonus = 0.1;
-      let awakeTaggedWindow = null;
-      let forwardSensitized = false;
-      if (this.isSynapticTaggingCaptureActive) {
-        forwardSensitized = this.data.lastSensitizedWindow === (closedWindowNo - 1);
-        salienceBonus = computeEncodingSalience({
-          ...((opts && opts.encodingSignals) || {}),
-          forwardSensitized
+      // R2：显式水位 lastRegisteredWindow 防同窗重入/崩溃重试重复新建 trace
+      if (this.data.lastRegisteredWindow !== closedWindowNo) {
+        let salienceBonus = 0.1;
+        let awakeTaggedWindow = null;
+        let forwardSensitized = false;
+        if (this.isSynapticTaggingCaptureActive) {
+          forwardSensitized = this.data.lastSensitizedWindow === (closedWindowNo - 1);
+          salienceBonus = computeEncodingSalience({
+            ...((opts && opts.encodingSignals) || {}),
+            forwardSensitized
+          });
+          if (salienceBonus >= 0.25) {
+            awakeTaggedWindow = closedWindowNo;
+          }
+        }
+        const newTrace = this.engramManager.registerTrace({
+          sourceWindowNo: closedWindowNo,
+          createdWindow: closedWindowNo,
+          salienceBonus,
+          awakeTaggedWindow,
+          contentRef: String(summaryText).slice(0, 100)
         });
-        if (salienceBonus >= 0.25) {
-          awakeTaggedWindow = closedWindowNo;
+        this.data.lastRegisteredWindow = closedWindowNo;
+        if (this.isSynapticTaggingCaptureActive && salienceBonus >= 0.25) {
+          if (typeof this.engramManager.applyRetroactiveCapture === 'function') {
+            this.engramManager.applyRetroactiveCapture(
+              closedWindowNo,
+              salienceBonus,
+              (opts && Array.isArray(opts.neighborWindowNos)) ? opts.neighborWindowNos : []
+            );
+          }
+          this.data.lastSensitizedWindow = closedWindowNo;
         }
-      }
-      const newTrace = this.engramManager.registerTrace({
-        sourceWindowNo: closedWindowNo,
-        createdWindow: closedWindowNo,
-        salienceBonus,
-        awakeTaggedWindow,
-        contentRef: String(summaryText).slice(0, 100)
-      });
-      if (this.isSynapticTaggingCaptureActive && salienceBonus >= 0.25) {
-        if (typeof this.engramManager.applyRetroactiveCapture === 'function') {
-          this.engramManager.applyRetroactiveCapture(
-            closedWindowNo,
-            salienceBonus,
-            (opts && Array.isArray(opts.neighborWindowNos)) ? opts.neighborWindowNos : []
-          );
-        }
-        this.data.lastSensitizedWindow = closedWindowNo;
-      }
-      if (
-        this.isSynapticTaggingCaptureActive &&
-        (salienceBonus >= 0.25 || forwardSensitized) &&
-        this.isEngramGraphActive &&
-        typeof this.engramGraph.recordTemporalLink === 'function' &&
-        newTrace
-      ) {
-        const prevTrace = this.engramManager.getAllTraces()
-          .find((t) => t && t.traceId !== newTrace.traceId && (t.sourceWindowNo ?? t.createdWindow) === (closedWindowNo - 1));
-        if (prevTrace) {
-          this.engramGraph.recordTemporalLink(newTrace.traceId, prevTrace.traceId, closedWindowNo);
+        if (
+          this.isSynapticTaggingCaptureActive &&
+          (salienceBonus >= 0.25 || forwardSensitized) &&
+          this.isEngramGraphActive &&
+          typeof this.engramGraph.recordTemporalLink === 'function' &&
+          newTrace
+        ) {
+          const prevTrace = this.engramManager.getAllTraces()
+            .find((t) => t && t.traceId !== newTrace.traceId && (t.sourceWindowNo ?? t.createdWindow) === (closedWindowNo - 1));
+          if (prevTrace) {
+            this.engramGraph.recordTemporalLink(newTrace.traceId, prevTrace.traceId, closedWindowNo);
+          }
         }
       }
       this._syncDynamicsModuleFlags();
@@ -2032,7 +2041,7 @@ class Memory {
   reset() {
     // epoch++ 让在飞的小结快照作废，不会把新记忆又裁一次
     const epoch = (this.data.epoch || 0) + 1;
-    this.data = { schemaVersion: SCHEMA_VERSION, windows: [], history: [], turnsInWindow: 0, totalTurns: 0, windowNo: 1, nextMessageSeq: 0, epoch, dreamFragments: [], pendingDreamFragments: [], deepHorizon: '', curiosityQueue: [], lexicon: [], expectations: [], relationalAnchors: [], schemas: [], selfNotes: [], observedNotes: [], observeEpoch: {}, lastInvoluntaryAt: 0, lastInvoluntaryWindow: 0, lastSensitizedWindow: 0, lastAssociativeCueWindow: 0 };
+    this.data = { schemaVersion: SCHEMA_VERSION, windows: [], history: [], turnsInWindow: 0, totalTurns: 0, windowNo: 1, nextMessageSeq: 0, epoch, dreamFragments: [], pendingDreamFragments: [], deepHorizon: '', curiosityQueue: [], lexicon: [], expectations: [], relationalAnchors: [], schemas: [], selfNotes: [], observedNotes: [], observeEpoch: {}, lastInvoluntaryAt: 0, lastInvoluntaryWindow: 0, lastSensitizedWindow: 0, lastAssociativeCueWindow: 0, lastRegisteredWindow: 0 };
     this._pendingAssociativeCue = null;
     if (this.engramManager && this.engramManager.traces && typeof this.engramManager.traces.clear === 'function') {
       this.engramManager.traces.clear();

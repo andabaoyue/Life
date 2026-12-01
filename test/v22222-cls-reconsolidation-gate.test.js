@@ -156,24 +156,31 @@ process.on('exit', () => {
   check('3a M4 反向门禁：synthetic/缺失 conflictMessageId 与未入视野草稿 (assimilationCount=1) 全部拒收',
     badRev.rejected === 2 && badRevMissing.rejected === 1 && mem4.data.schemas[0].status === 'ACTIVE');
 
-  // 反向 3a：peScore < 0.30 降级为普通同化
+  // R3：真实文本校验（不传 forcePeScore）：>=0.90 零信息标点微调短接同化；PE<0.30 降级同化；PE>0.85 模式分离；PE∈[0.30,0.85] 再巩固
   const peLow = computeSchemaPeScore({ hasVerifiedConflict: false, oldStatement: 'a', newStatement: 'a' });
+  const resSimShortCircuit = applySchemaUpdates(mem4, [
+    { action: 'revise', targetId: activeSchId, domain: 'user_preference', statement: '用户偏爱黑咖啡不加糖。', conflictMessageId: 'm-real-01' }
+  ], 3, { msgMap, peReconsolidationEnabled: true });
   const resLowPe = applySchemaUpdates(mem4, [
-    { action: 'revise', targetId: activeSchId, domain: 'user_preference', statement: '用户偏爱黑咖啡', conflictMessageId: 'm-real-01' }
-  ], 3, { msgMap, peReconsolidationEnabled: true, forcePeScore: 0.20 });
-  check('3b M4 边界：peScore < 0.30 不失稳而降级为同化（旧图式保持 ACTIVE，assimilationCount 增至 3）',
-    peLow === 0 && resLowPe.reconsolidated === 0 && mem4.data.schemas[0].status === 'ACTIVE' && mem4.data.schemas[0].assimilationCount === 3);
+    { action: 'revise', targetId: activeSchId, domain: 'user_preference', statement: '用户仍偏爱黑咖啡不加糖', conflictMessageId: 'm-real-01' }
+  ], 3, { msgMap, peReconsolidationEnabled: true });
+  check('3b R3 真实文本边界：sim>=0.90 零信息微调短接与 PE<0.30 降级同化（不失稳，旧图式保持 ACTIVE）',
+    peLow === 0
+    && resSimShortCircuit.reconsolidated === 0
+    && resLowPe.reconsolidated === 0
+    && mem4.data.schemas[0].status === 'ACTIVE'
+    && mem4.data.schemas[0].assimilationCount === 3);
 
-  // 反向 3b：peScore > 0.85 走模式分离（旧图式保持 ACTIVE，新建独立草案）
+  // R3 真实文本高 PE (>0.85)：完全无关句子 + brokenExpectationCount + windowTension 触发模式分离（不传 forcePeScore）
   mem4.data.windows.push({ no: 4, text: 'w4', turns: 1 });
   const msgMapW4 = new Map([['m-real-04', { messageId: 'm-real-04', windowNo: 4, role: 'user', synthetic: false, bridge: false, content: '完全无关的新话题' }]]);
   const resSep = applySchemaUpdates(mem4, [
     { action: 'revise', targetId: activeSchId, domain: 'world_context', statement: '用户下周要去海边出差写代码', conflictMessageId: 'm-real-04' }
-  ], 4, { msgMap: msgMapW4, peReconsolidationEnabled: true, forcePeScore: 0.92 });
-  check('3c M4 边界：peScore > 0.85 走模式分离（保留旧图式 ACTIVE，新建独立草案 assimilationCount=1）',
+  ], 4, { msgMap: msgMapW4, peReconsolidationEnabled: true, brokenExpectationCount: 1, windowTension: 0.8 });
+  check('3c R3 真实文本高 PE (>0.85) 走模式分离（保留旧图式 ACTIVE，新建独立草案 assimilationCount=1）',
     resSep.reconsolidated === 0 && mem4.data.schemas[0].status === 'ACTIVE' && mem4.data.schemas.length === 3 && mem4.data.schemas[2].supersedes === null);
 
-  // 正向：peScore ∈ [0.30, 0.85] 非破坏覆盖再巩固，且 peReconsolidation=false 时旁路
+  // R3 真实文本适中 PE ([0.30, 0.85])：明确修订触发非破坏覆盖再巩固，且 peReconsolidation=false 时旁路
   mem4.data.windows.push({ no: 5, text: 'w5', turns: 1 });
   const msgMapW5 = new Map([['m-real-05', { messageId: 'm-real-05', windowNo: 5, role: 'user', synthetic: false, bridge: false, content: '最近胃不好改喝热燕麦奶了' }]]);
   const resOff = applySchemaUpdates(mem4, [
@@ -181,9 +188,9 @@ process.on('exit', () => {
   ], 5, { msgMap: msgMapW5, peReconsolidationEnabled: false });
   const resValid = applySchemaUpdates(mem4, [
     { action: 'revise', targetId: activeSchId, domain: 'user_preference', statement: '用户因胃部原因改喝热燕麦奶', conflictMessageId: 'm-real-05' }
-  ], 5, { msgMap: msgMapW5, peReconsolidationEnabled: true, brokenExpectationCount: 1 });
+  ], 5, { msgMap: msgMapW5, peReconsolidationEnabled: true });
   const revisedNew = mem4.data.schemas.find((s) => s.supersedes === activeSchId);
-  check('3d M4 正向与开关旁路：peReconsolidation=false 拒收；开启且 PE 适中时旧置 SUPERSEDED、新 supersedes===old.id',
+  check('3d R3 正向与开关旁路：peReconsolidation=false 拒收；开启且真实文本 PE 适中时旧置 SUPERSEDED、新 supersedes===old.id',
     resOff.rejected === 1
     && resValid.reconsolidated === 1
     && mem4.data.schemas[0].status === 'SUPERSEDED'
@@ -377,6 +384,59 @@ process.on('exit', () => {
     && !obsStr.includes('热茶')
     && plastSpec && plastSpec.value && plastSpec.value.suppressedTraces >= 1 && plastSpec.value.conceptCount >= 1
     && schemaEmpty.value === null && plastEmpty.value === null);
+
+  /* ============ 7. R4 当窗防自抑制 & R7 stableUserFacts 数组层防图式抄写回灌 ============ */
+  // R4：旧图式 sourceWindows 含当窗 winNo，或配额淘汰当窗草案，以及 decayAll 直传当窗号，均绝不抑制当窗 trace
+  const r4Dir = tmpDir();
+  const memR4 = new Memory(r4Dir, { memoryDynamics: true, semanticSchemas: true, peReconsolidation: true, interferenceSuppression: true });
+  memR4.data.windows.push({ no: 1, text: 'w1', turns: 1 }, { no: 2, text: 'w2', turns: 1 });
+  memR4.data.schemas = [
+    { id: 'sch-000001', domain: 'user_preference', statement: '旧偏好含当窗', sourceWindows: [1, 2], status: 'ACTIVE', supersedes: null, createdWindow: 1, lastAssimilatedWindow: 2, assimilationCount: 2 }
+  ];
+  const r4MsgMap = new Map([['m-r4-01', { messageId: 'm-r4-01', windowNo: 2, role: 'user', synthetic: false, bridge: false, content: '改了' }]]);
+  const r4RevRes = applySchemaUpdates(memR4, [
+    { action: 'revise', targetId: 'sch-000001', domain: 'user_preference', statement: '全新独立习惯不再喜欢早起跑步', conflictMessageId: 'm-r4-01' }
+  ], 2, { msgMap: r4MsgMap, peReconsolidationEnabled: true });
+  const r4Mgr = new EngramTraceManager({ interferenceSuppression: true });
+  r4Mgr.registerTrace({ traceId: 'tr-cur', sourceWindowNo: 2, createdWindow: 2 });
+  r4Mgr.decayAll(2, { interferenceSuppression: true, supersededWindows: [2], mootWindows: [2] });
+  check('7a R4 revise/配额淘汰与 decayAll 均严禁将正在关闭的当窗列入自我抑制',
+    !r4RevRes.supersededWindowNos.includes(2)
+    && r4RevRes.supersededWindowNos.includes(1)
+    && r4Mgr.getTrace('tr-cur').suppressionFactor === 1.0);
+
+  // R7：关窗 user prompt 含防抄写提示，且 stableUserFacts 数组层过滤与活跃图式完全相同的条目（保留其余同窗事实）
+  const r7Dir = tmpDir();
+  const r7Brain = new Brain(r7Dir, { ...DEFAULTS, apiKey: 'sk-r7', keepTailMessages: 0, selfGrowthEnabled: false, experimentMode: 'experimental' });
+  r7Brain.memory.data.windows.push({ no: 1, text: 'w1', turns: 1 });
+  r7Brain.memory.data.schemas = [
+    { id: 'sch-000001', domain: 'user_preference', statement: '用户常在深夜讨论设计方案', sourceWindows: [1], status: 'ACTIVE', supersedes: null, createdWindow: 1, lastAssimilatedWindow: 1, assimilationCount: 2 }
+  ];
+  r7Brain.memory.data.windowNo = 2;
+  let capturedSummaryUserPrompt = '';
+  r7Brain.api.complete = async (messages) => {
+    capturedSummaryUserPrompt = messages[messages.length - 1].content;
+    return {
+      text: JSON.stringify({
+        segments: [{ range: '1-20', userGiven: ['讨论咖啡'], chulanExperience: ['认真倾听'], stateEvidence: [], uncertainties: [] }],
+        windowSynthesis: {
+          stableUserFacts: ['用户常在深夜讨论设计方案', '用户今天喝了冰美式'],
+          subjectExperiences: ['安静陪伴']
+        }
+      }),
+      observedModel: 'deepseek-chat',
+      usage: { prompt_tokens: 20, completion_tokens: 10 }
+    };
+  };
+  r7Brain.memory.append('user', '今天喝了冰美式继续聊设计');
+  r7Brain.memory.append('assistant', '我在听呢');
+  await r7Brain.closeWindow({ closeReason: 'turn_limit' });
+  const w2Text = r7Brain.memory.data.windows.find((w) => w.no === 2)?.text || '';
+  check('7b R7 数组层过滤与活跃图式精确重复的 stableUserFacts（保留同窗新事实，且 prompt 含防抄写提示）',
+    capturedSummaryUserPrompt.includes('严禁原样抄入 stableUserFacts')
+    && !w2Text.includes('用户常在深夜讨论设计方案')
+    && w2Text.includes('用户今天喝了冰美式'),
+    `w2=${w2Text}`);
 
   console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));
   process.exit(failures ? 1 : 0);

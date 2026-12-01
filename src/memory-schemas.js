@@ -130,12 +130,13 @@ function computeSchemaPeScore({
   oldStatement = '',
   newStatement = ''
 } = {}) {
-  const base = hasVerifiedConflict ? 0.35 : 0;
+  // R3：降低基线冲突偏置（0.35→0.15）并抬升文本反差权重（0.25→0.45），使 <0.30 / [0.30,0.85] / >0.85 三段自然可达
+  const base = hasVerifiedConflict ? 0.15 : 0;
   const broken = (Number(brokenExpectationCount) || 0) > 0 ? 0.25 : 0;
   const tension = ((Number(selfLedgerOppositionCount) || 0) > 0 || (Number.isFinite(windowTension) && windowTension >= 0.5))
     ? 0.15
     : 0;
-  const contrast = 0.25 * (1 - bigramJaccard(oldStatement, newStatement));
+  const contrast = 0.45 * (1 - bigramJaccard(oldStatement, newStatement));
   return Number(clamp(base + broken + tension + contrast, 0, 1).toFixed(4));
 }
 
@@ -264,6 +265,8 @@ function applySchemaUpdates(mem, updates, closedWindowNo, opts = {}) {
       const alreadyRevisedHere = list.some((s) => s.supersedes === target.id && s.createdWindow === winNo);
       if (alreadyRevisedHere) continue;
 
+      const sim = bigramJaccard(target.statement, statement);
+      const shortCircuitToAssimilate = !Number.isFinite(opts.forcePeScore) && sim >= 0.90;
       const peScore = Number.isFinite(opts.forcePeScore)
         ? clamp(Number(opts.forcePeScore), 0, 1)
         : computeSchemaPeScore({
@@ -275,8 +278,8 @@ function applySchemaUpdates(mem, updates, closedWindowNo, opts = {}) {
             newStatement: statement
           });
 
-      if (peScore < PE_RECONSOLIDATION_MIN) {
-        // PE 过低：不失稳，降级为普通同化
+      if (shortCircuitToAssimilate || peScore < PE_RECONSOLIDATION_MIN) {
+        // R3：零信息微调（sim >= 0.90）或 PE < 0.30 不失稳，降级为普通同化
         if (target.lastAssimilatedWindow !== winNo) {
           target.assimilationCount += 1;
           target.lastAssimilatedWindow = winNo;
@@ -286,7 +289,9 @@ function applySchemaUpdates(mem, updates, closedWindowNo, opts = {}) {
       } else if (peScore <= PE_RECONSOLIDATION_MAX) {
         // 适中失稳区间 [0.30, 0.85]：非破坏性覆盖再巩固
         target.status = 'SUPERSEDED';
-        for (const sw of target.sourceWindows) supersededWindowsSet.add(sw);
+        for (const sw of target.sourceWindows) {
+          if (sw !== winNo) supersededWindowsSet.add(sw);
+        }
         const created = {
           id: nextSchemaId(list),
           domain: nextDomain,
@@ -356,10 +361,14 @@ function applySchemaUpdates(mem, updates, closedWindowNo, opts = {}) {
     const toDemote = activeList.length - MAX_ACTIVE_SCHEMAS;
     for (let i = 0; i < toDemote; i++) {
       sorted[i].status = 'SUPERSEDED';
-      for (const sw of sorted[i].sourceWindows) supersededWindowsSet.add(sw);
+      for (const sw of sorted[i].sourceWindows) {
+        if (sw !== winNo) supersededWindowsSet.add(sw);
+      }
     }
   }
 
+  // R4：所有往 supersededWindowsSet 写入窗口号的路径均保护当窗 winNo
+  supersededWindowsSet.delete(winNo);
   mem.data.schemas = list;
 
   const activeRefSet = new Set();

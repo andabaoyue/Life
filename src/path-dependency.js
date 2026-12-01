@@ -644,7 +644,10 @@ function runPathDependencyExperiment(options = {}) {
           });
         } else if (item.type === 'memory_window' && engramManager) {
           hasMemoryWindowEvents = true;
-          const winNo = memoryWinSeq++;
+          const winNo = (Number.isInteger(item.windowNo) && item.windowNo > 0)
+            ? item.windowNo
+            : memoryWinSeq;
+          memoryWinSeq = Math.max(memoryWinSeq + 1, winNo + 1);
           const payload = item.payload && typeof item.payload === 'object' ? item.payload : {};
           const signals = payload.encodingSignals || item.encodingSignals || {};
           const contentRef = String(payload.contentRef || item.contentRef || ('win-' + winNo));

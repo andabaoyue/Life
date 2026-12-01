@@ -112,7 +112,7 @@ function calculateInitialStrength(opts = {}, config = DEFAULT_DYNAMICS_CONFIG) {
 /**
  * v2.2.2.2.2 M1：确定性动态编码显著性计算（STC 蛋白合成触发信号）。
  * 全部输入缺失且无前向敏化时严格回落 0.10（保证既有单测零回归）；
- * 有有效信号时合成 salienceBonus ∈ [0.05, 0.35]（4 位小数，零 NaN/Infinity）。
+ * 有有效信号时合成 salienceBonus ∈ [0.10, 0.35]（4 位小数，零 NaN/Infinity）。
  */
 function computeEncodingSalience({ arousalVariance, windowTension, gapSurprise, forwardSensitized = false } = {}) {
   const hasVar = Number.isFinite(arousalVariance);
@@ -126,9 +126,10 @@ function computeEncodingSalience({ arousalVariance, windowTension, gapSurprise, 
   const vNorm = hasVar ? clamp(arousalVariance / 30, 0, 1) : 0;
   const tNorm = hasTen ? clamp(windowTension, 0, 1) : 0;
   const gNorm = hasGap ? clamp(Math.abs(gapSurprise) / 3, 0, 1) : 0;
-  const raw = 0.05 + 0.30 * (0.40 * vNorm + 0.40 * tNorm + 0.20 * gNorm);
+  // R1：下限校准为 0.10（与旧基线 S0=0.60 对齐），幅度 0.25 保持高显著上界 0.35
+  const raw = 0.10 + 0.25 * (0.40 * vNorm + 0.40 * tNorm + 0.20 * gNorm);
   const bonus = hasFwd ? 0.04 : 0;
-  return Number(clamp(raw + bonus, 0.05, 0.35).toFixed(4));
+  return Number(clamp(raw + bonus, 0.10, 0.35).toFixed(4));
 }
 
 /**
@@ -266,6 +267,8 @@ class EngramTraceManager {
       for (const w of (Array.isArray(opts.mootWindows) ? opts.mootWindows : [])) {
         if (Number.isInteger(w) && w > 0) targetSuppressWindows.add(w);
       }
+      // R4 最后一道硬兜底：绝不抑制正在关闭的当前窗口自身
+      targetSuppressWindows.delete(win);
     }
 
     const effectiveConfig = opts && typeof opts.interferenceSuppression === 'boolean'

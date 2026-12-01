@@ -498,6 +498,8 @@ async function testResetDoesNotResurrectOldSummary() {
   const count = (b) => b.memory.windows.filter(w => w.text.includes(marker)).length;
   const b = mk();
   await seed(b);
+  // v2.2.2.2.2 R2 禁止同一 windowNo 重复推入 windows；清理内存中 #1 模拟「Memory 关窗尚未落盘」
+  b.memory.data.windows = b.memory.data.windows.filter(w => w.no !== 1);
   const beforeB = count(b);
   b.memory.data.windowNo = 1;   // 模拟「关窗结果未落盘、同一窗口重试」
   fill(b);
@@ -514,6 +516,7 @@ async function testResetDoesNotResurrectOldSummary() {
     if (clone.payload) delete clone.payload.epoch;
     return clone;
   });
+  c.memory.data.windows = c.memory.data.windows.filter(w => w.no !== 1);
   c.memory.data.windowNo = 1;
   const beforeC = count(c);
   fill(c);

@@ -47,6 +47,10 @@ function normalizeCue(raw) {
   return s;
 }
 
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
  * 规范化无向边键：按字典序拼接 `${min}::${max}`；禁止自环或非法节点。
  *
@@ -481,14 +485,20 @@ class EngramGraph {
   }
 
   /**
-   * v2.2.2.2.2 M2：扫描已索引概念键在用户输入中的直接子串命中（补齐 2 字中文实体盲区）。
+   * v2.2.2.2.2 M2：扫描已索引概念键在用户输入中的命中：
+   * R6：纯 ASCII 词使用无 i flag 的词边界正则（防 "said/good" 误中 "ai/go"），中文保持子串命中。
    */
   matchIndexedConcepts(text) {
     if (!this.enabled || typeof text !== 'string' || !text.trim()) return [];
     const lowerText = text.toLowerCase();
     const hits = [];
     for (const cue of this.conceptToWindows.keys()) {
-      if (lowerText.includes(cue)) hits.push(cue);
+      if (/^[a-z0-9_-]+$/.test(cue)) {
+        const re = new RegExp('(?:^|[^a-z0-9_-])' + escapeRegExp(cue) + '(?:$|[^a-z0-9_-])');
+        if (re.test(lowerText)) hits.push(cue);
+      } else if (lowerText.includes(cue)) {
+        hits.push(cue);
+      }
     }
     return hits.sort((a, b) => a.localeCompare(b));
   }

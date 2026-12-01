@@ -51,10 +51,16 @@ process.on('exit', () => {
   check('1a 全信号缺失严格回落 0.10（零回归）', fallbackSalience === 0.1, 'val=' + fallbackSalience);
 
   const lowSalience = computeEncodingSalience({ arousalVariance: 0, windowTension: 0, gapSurprise: 0 });
+  const midNoFwd = computeEncodingSalience({ arousalVariance: 15, windowTension: 0.5, gapSurprise: 1.5 });
+  const midWithFwd = computeEncodingSalience({ arousalVariance: 15, windowTension: 0.5, gapSurprise: 1.5, forwardSensitized: true });
   const highSalience = computeEncodingSalience({ arousalVariance: 30, windowTension: 1, gapSurprise: 3, forwardSensitized: true });
-  check('1b 高唤醒/高张力/高惊讶度显著性落在 (0.25, 0.35]',
-    highSalience > 0.25 && highSalience <= 0.35 && lowSalience === 0.05,
+  // R1 校准说明：原测试曾误将 0.05 作为平淡基线，实际应与旧固定基线 0.10 对齐（S0=0.60）
+  check('1b 高唤醒/高张力/高惊讶度显著性落在 (0.25, 0.35]，平淡基准回落 0.10',
+    highSalience > 0.25 && highSalience <= 0.35 && lowSalience === 0.1,
     `low=${lowSalience}, high=${highSalience}`);
+  check('1b-edge R1 边界：中等张力 (15, 0.5, 1.5) 单独为 0.225 未达 0.25，叠加前向敏化 (+0.04) 刚好跨过 0.25 (0.265)',
+    midNoFwd === 0.225 && midNoFwd < 0.25 && midWithFwd === 0.265 && midWithFwd >= 0.25,
+    `mid=${midNoFwd}, midFwd=${midWithFwd}`);
 
   const s0High = calculateInitialStrength({ salienceBonus: 0.35 });
   check('1c calculateInitialStrength 放宽至 0.35 上限（0.50 + 0.35 = 0.85）', s0High === 0.85, 's0=' + s0High);
@@ -114,9 +120,10 @@ process.on('exit', () => {
   memM1.closeWindow('第二窗摘要', snap2, { encodingSignals: { arousalVariance: 0, windowTension: 0, gapSurprise: 0 } });
   const trWin2 = memM1.engramManager.getAllTraces().find((t) => t.sourceWindowNo === 2);
   const temporalEdge = memM1.engramGraph.getEdge(trWin1.traceId, trWin2.traceId);
+  // R1 校准说明：原测试曾按 0.05 错误基线写 0.59，校准下限至 0.10 后平淡+前向敏化(+0.04)为 0.50+0.14=0.64
   check('3a 前向敏化与时间邻接边：高显著窗 W1 赋予 W2 +0.04 增益，且 W1-W2 存在时间邻接边',
     memM1.data.lastSensitizedWindow === 1
-    && trWin2.initialStrength === 0.59
+    && trWin2.initialStrength === 0.64
     && temporalEdge && temporalEdge.weight >= 0.5,
     `w2S0=${trWin2.initialStrength}, edgeW=${temporalEdge && temporalEdge.weight}`);
 
@@ -307,8 +314,8 @@ process.on('exit', () => {
 
   /* ============ 9. Path-Dependency 第 5 维 Memory Accessibility ============ */
   const seqA = [
-    { type: 'memory_window', windowNo: 1, payload: { contentRef: 'flat', encodingSignals: { arousalVariance: 0, windowTension: 0, gapSurprise: 0 } } },
-    { type: 'memory_window', windowNo: 2, payload: { contentRef: 'peak', encodingSignals: { arousalVariance: 30, windowTension: 1, gapSurprise: 3 } } }
+    { type: 'memory_window', payload: { contentRef: 'flat', encodingSignals: { arousalVariance: 0, windowTension: 0, gapSurprise: 0 } } },
+    { type: 'memory_window', payload: { contentRef: 'peak', encodingSignals: { arousalVariance: 30, windowTension: 1, gapSurprise: 3 } } }
   ];
   const seqB = [seqA[1], seqA[0]];
   const pdOn = runPathDependencyExperiment({
@@ -327,13 +334,33 @@ process.on('exit', () => {
       experimentModules: { memoryDynamics: true, synapticTaggingCapture: false }
     }
   });
-  check('9 Path-Dependency 第 5 维：STC 启用下先平淡后高潮与先高潮后平淡产生可及性分化；STC 关闭时零分化',
+  check('9a Path-Dependency 第 5 维：STC 启用下先平淡后高潮与先高潮后平淡产生可及性分化；STC 关闭时零分化',
     pdOn.valid && pdOn.pathDependencyEstablished === true
     && Math.abs(pdOn.divergence.memoryAccessibility.summary.totalStrengthDelta) > 0.01
     && pdOn.divergence.memoryAccessibility.summary.capturedCountDelta === 1
     && pdOff.valid && pdOff.pathDependencyEstablished === false
     && pdOff.divergence.memoryAccessibility.summary.totalStrengthDelta === 0,
     `onDelta=${pdOn.divergence?.memoryAccessibility?.summary?.totalStrengthDelta}, offDelta=${pdOff.divergence?.memoryAccessibility?.summary?.totalStrengthDelta}`);
+
+  // R8（收窄）：显式传入 item.windowNo 应被尊重（而非强行覆盖为顺序 1, 2）
+  const seqExplicitWinA = [
+    { type: 'memory_window', windowNo: 5, payload: { contentRef: 'gap-a', encodingSignals: { arousalVariance: 0, windowTension: 0, gapSurprise: 0 } } },
+    { type: 'memory_window', windowNo: 10, payload: { contentRef: 'gap-b', encodingSignals: { arousalVariance: 30, windowTension: 1, gapSurprise: 3 } } }
+  ];
+  const pdExplicit = runPathDependencyExperiment({
+    sequenceA: seqExplicitWinA,
+    sequenceB: [seqExplicitWinA[1], seqExplicitWinA[0]],
+    config: {
+      experimentMode: 'experimental',
+      experimentModules: { memoryDynamics: true, synapticTaggingCapture: false }
+    }
+  });
+  // gap-a 在 seqA 创于 W5 并随 W10 衰减 ΔW=5 得 0.3764（若忽略 windowNo 按顺序 1→2 仅 ΔW=1 得 0.5377）
+  const gapAStrA = pdExplicit.trajectoryA.memoryAccessibility.traces['gap-a'].currentStrength;
+  const gapAStrB = pdExplicit.trajectoryB.memoryAccessibility.traces['gap-a'].currentStrength;
+  check('9b R8 收窄：path-dependency memory_window 尊重显式 item.windowNo（ΔW=5 衰减至 < 0.45）',
+    pdExplicit.valid && gapAStrA < 0.45 && gapAStrB === 0.6,
+    `gapAStrA=${gapAStrA}, gapAStrB=${gapAStrB}`);
 
   /* ============ 10. 全局配置清洗与 baseline 强制全关 ============ */
   const sanitizedDefault = sanitize({});
@@ -356,6 +383,63 @@ process.on('exit', () => {
     && sanitizedBaseline.experimentModules.semanticSchemas === false
     && sanitizedBaseline.experimentModules.peReconsolidation === false
     && sanitizedBaseline.experimentModules.interferenceSuppression === false);
+
+  /* ============ 11. R2/R5/R6 收口回归：重试不覆盖摘要、缺失 indexCues 不灌 3-gram、ASCII 词边界防误命中 ============ */
+  // R2：已有同窗结构化摘要时不覆盖（不把原始 JSON 盖成坏摘要），且 lastRegisteredWindow 防重复新建 trace
+  const r2Dir = tmpDir();
+  const memR2 = new Memory(r2Dir, { memoryDynamics: true, synapticTaggingCapture: true });
+  const r2Snap = { activeItems: [{ role: 'user', content: '测试重试不覆盖' }], items: [], drop: 0, len: 0, epoch: 0, snapshotTurnCount: 1 };
+  memR2.closeWindow('用户事实：正常结构化摘要', r2Snap, { deferDynamics: true });
+  memR2.closeWindow('{"segments":[{"range":"1-20"}]}', r2Snap, { deferDynamics: true });
+  memR2.finalizeWindowClose(1, '用户事实：正常结构化摘要', r2Snap);
+  // 模拟恢复逻辑再次对同一 windowNo=1 调 finalizeWindowClose 时不新建第二条 trace
+  memR2.finalizeWindowClose(1, '重复结算', r2Snap);
+  check('11a R2 重试不覆盖已有好摘要，且 lastRegisteredWindow 防同窗重复建 trace',
+    memR2.data.windows.length === 1
+    && memR2.data.windows[0].text === '用户事实：正常结构化摘要'
+    && memR2.engramManager.getAllTraces().filter((t) => t.sourceWindowNo === 1).length === 1);
+
+  // R5：给 indexCues 正常建索；缺失 indexCues 时宁缺毋滥跳过建索（conceptCount === 0）
+  const r5Dir = tmpDir();
+  const r5Brain = new Brain(r5Dir, { ...DEFAULTS, apiKey: 'sk-r5', keepTailMessages: 0, selfGrowthEnabled: false, experimentMode: 'experimental' });
+  let r5Call = 0;
+  r5Brain.api.complete = async () => {
+    r5Call++;
+    return {
+      text: JSON.stringify({
+        segments: [{ range: '1-20', userGiven: ['数字生命项目'], chulanExperience: ['倾听'], stateEvidence: [], uncertainties: [] }],
+        windowSynthesis: r5Call === 1
+          ? { stableUserFacts: ['用户说他在写一个叫初澜的数字生命项目'], subjectExperiences: [] }
+          : { stableUserFacts: ['用户今天喝了手冲咖啡'], subjectExperiences: [], indexCues: ['手冲咖啡'] }
+      }),
+      observedModel: 'deepseek-chat',
+      usage: { prompt_tokens: 20, completion_tokens: 10 }
+    };
+  };
+  r5Brain.memory.append('user', '我在写一个叫初澜的数字生命项目');
+  r5Brain.memory.append('assistant', '我在认真听');
+  await r5Brain.closeWindow({ closeReason: 'turn_limit' });
+  const countWithoutCues = r5Brain.memory.engramGraph.getConceptStats().conceptCount;
+  r5Brain.memory.append('user', '今天喝了手冲咖啡');
+  r5Brain.memory.append('assistant', '听起来很香');
+  await r5Brain.closeWindow({ closeReason: 'turn_limit' });
+  const countWithCues = r5Brain.memory.engramGraph.getConceptStats().conceptCount;
+  check('11b R5 缺失 indexCues 跳过建索（conceptCount=0 不灌 3-gram 碎片），显式给出 indexCues 正常建索',
+    countWithoutCues === 0 && countWithCues === 1 && r5Brain.memory.engramGraph.matchIndexedConcepts('手冲咖啡').includes('手冲咖啡'),
+    `without=${countWithoutCues}, with=${countWithCues}`);
+
+  // R6：纯 ASCII 概念词使用词边界正则，防 "said/good" 误命中 "ai/go"，中文保持子串命中
+  const r6Dir = tmpDir();
+  const gR6 = new EngramGraph(r6Dir, { enabled: true });
+  gR6.indexWindowConcepts(1, ['ai', 'go', 'os', '咖啡']);
+  const hitsMorning = gR6.matchIndexedConcepts('I said good morning');
+  const hitsPost = gR6.matchIndexedConcepts('Let us go to the post office');
+  const hitsMixed = gR6.matchIndexedConcepts('聊 AI 和咖啡');
+  check('11c R6 纯 ASCII 词边界正则防子串误命中（said/good 不中 ai/go），中文与独立英文词正常命中',
+    hitsMorning.length === 0
+    && hitsPost.length === 1 && hitsPost[0] === 'go'
+    && hitsMixed.includes('ai') && hitsMixed.includes('咖啡'),
+    `morning=${JSON.stringify(hitsMorning)}, post=${JSON.stringify(hitsPost)}, mixed=${JSON.stringify(hitsMixed)}`);
 
   console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));
   process.exit(failures ? 1 : 0);
