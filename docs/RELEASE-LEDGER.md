@@ -21,6 +21,66 @@
 
 ---
 
+## v2.2.2.2 · 2026-12-01
+
+> **性质**：`v2.2.2` 的**安全与可靠性修订版**（不升 `v2.2.3`：无新增能力、无架构变更，只有两轮全库深度审计收口）。
+> **包版本号仍为 `2.2.2`** —— 刻意不改成 `2.2.2.2`：`npm ci`、`electron-builder` 与 `tools/release-check.js`
+> 都按 **3 段 SemVer** 校验（`release-check` 直接比对 `research-export.getAppVersion()` 与
+> `package.json.version`，README 首行也按 3 段校验），升成 4 段会让这三条门禁同时失败。
+> 本修订仅以 Git Tag 与 GitHub Release 区分，**产物文件名保持 `Life-2.2.2-*`**。
+
+| 项 | 值 |
+|---|---|
+| 版本（Tag / Release） | **v2.2.2.2** |
+| 包版本（package.json） | `2.2.2`（不变，见上方说明） |
+| 公库 tag | `v2.2.2.2`（annotated，tag 对象 `9ce221e` → 提交 `7610a9a`） |
+| 公库提交 | **`7610a9a`**（`chore(release): 同步 v2.2.2.2 审计修订版发版文档`） |
+| 私库 tag | `v2.2.2.2`（annotated，tag 对象 `9a795fa` → 提交 `34d5936`） |
+| 私库提交 | **`34d5936`**（`docs(release): 收口 v2.2.2.2 审计修订版版本号与发版文档`） |
+| Release | https://github.com/andabaoyue/Life/releases/tag/v2.2.2.2 |
+| 公开集文件数 | **396**（按规则排除 42 个私库/开发文件） |
+| 资产数 | **3**（含 `Setup.exe` —— 与 v1.9.0 ~ v2.2.2 不同，本轮未被 Defender 阻断） |
+
+> ⚠️ **两个 tag 是各自独立的对象**，指向各自仓库的 HEAD（两库无共同祖先，同一 tag 名不可能指向同一提交）。
+> 已用 `git ls-remote --tags <remote> "refs/tags/v2.2.2.2^{}"` 与各自 `refs/heads/main` 逐位核对一致。
+> **与 v2.2.2 及更早版本的惯例差异**：此前 Tag 只打在公库（私库远端无 tag）。本版按「公私库各自打 tag 指向各自 HEAD」
+> 执行，因此私库远端也出现了 `v2.2.2.2`。这是刻意的口径变化，不是失误。
+
+### 交付物
+
+| 文件 | 字节数 | SHA-256 |
+|---|---|---|
+| `Life-2.2.2-Setup.exe` | 101,024,074 | `d50b6dfa0003bc5632d1f95baf5ecbe1106a3a9ba5448321974c81c272edd8e8` |
+| `Life-2.2.2-win-x64-portable.exe` | 100,784,454 | `ac161eb8decc84907a9a7af110fd72d6afc137ee4b7b725f8e01204b4975754a` |
+| `Life-2.2.2-win-x64.zip` | 153,938,544 | `b5acc462180e91d9139e11b3d8135ad2ed7843b900b02d8edb23733bbf39f636` |
+
+> ✅ 三个 digest 来自 `gh release view v2.2.2.2 --json assets`（`digest` 字段），与本地
+> `crypto.createHash('sha256')` 逐文件实测**逐位一致**（字节数与 digest 两项同时核对，脚本判定 3/3 MATCH）。
+
+> ✅ **本版首次附上 `Setup.exe`**（与 v1.9.0 / v2.0.0 / v2.1.0 / v2.1.1 / v2.1.2 / v2.2.2 不同）：
+> 历次 NSIS 卸载器导出阶段被本机 Defender 实时保护阻断（`exit code: 3221225794`），只剩
+> `231,8xx` 字节的空壳存根。**本轮构建成功**，`Setup.exe` 为 101,024,074 字节的真实 PE
+> （首两字节 `MZ` = `77 90` 有效），`tools/release-check.js` 的 PE overlay 校验
+> 报 `overlay=96.3MB` 通过，且**无 `.nsis.7z` 中间残留**。
+> ⚠️ 该安装器**未做真机安装卸载实测**（本轮只做到「构建成功 + PE overlay 有效 + 文件系统校验」，
+> 未在干净环境实跑一遍装/卸），这一条如实记明。
+
+### 主要内容
+
+- **Batch A（主进程安全、Agent 事务与归档完整性）**：批量结构操作省略顶层 `scope` 时执行期恒 `AUTHORIZED_REJECTED`；非写能力执行失败不撤权（120s TTL 内可重放）；删除父子重叠路径二次 `unlink` 抛 `ENOENT` 造成部分删除；事务回滚遇 `ENOSPC`/`EPERM`/`EACCES` 被误判为可重试 I/O 故障；`connections:update` 跨域写凭据失败不回滚配置致旧密钥发往新端点；`ExperiencesArchive` 读盘瞬态异常被当空归档 fail-open 覆写 `.anchor.json`；孤立锚点与损坏锚点未分报；`_appendCache` 漏 `anchorRaw` 致缓存永不命中；Replay 未放行 legacy 记录致历史归档必 Fail-Stop。
+- **Batch B + 尾项（本地 SLM 隔离、遥测计费与前端主路径）**：`Brain.ready` 拦死免密本地端点；自主拟稿三处漏传 `allowLocalFallback`（`fallback-adapter.complete()` 门禁改 fail-closed，`stream()` 保持原样）；`askForProposalContent` 区分 `LOCAL_FALLBACK_DEFERRED`；`stream()` 与 7 处 `complete()` 统一透传 `executedProvider` 并经 `normalizeUsage` 计费；衣橱 `hair`/发饰/颈饰脱下后无法重穿；框选窗异常锁死全屏遮罩；确认卡片未联动扩窗与运动暂停。
+- **Batch C（轻量可靠性与 UI 打磨）**：空根 `validateTarget` fail-open、`followSymlink` 短路绕过白名单、`ObservationLog` 内存无界、Genesis 锚点损坏判定顺序、`DeferredWriter.flush` 失败丢调度、`EngramGraph` 停用读未隔离与逆序窗口回退时间戳、`observability` 复用词恒 0/心境值域/发育阻尼无视实验开关、`budget-guard` 缺省 `max_tokens` 放行无上限请求、流式异常未 abort 且错误被覆盖、CSV 导出插双换行破坏原文、轨迹 SVG 四边界、Replay 轮询代际锁缺失、对话流式期 DOM 被销毁、像素资产门禁遗漏 17 个实际加载资源、双语缺键与独立窗语言不同步。
+- **门禁**：**157 个已标项数套件 / 5795 项断言**（`test/docs.test.js` 全量执行 `executed=157` 0 FAIL，含 `ui_test.py` 171/171；新增 `v222-batch-ab-remediation` 59 项、`v222-batch-c-remediation` 28 项、`v222-followup-polish` 63 项）+ `test/gate-selfcheck.test.js` 全绿；`tools/check.js` 284 文件全过、`tools/asar-check.js` PASS 8 / FAIL 0、`tools/artifact-freshness.js`（159 个运行入口逐字节一致）、`tools/public-export.js --check` 与 `tools/release-check.js`（**PASS 13 / WARN 0 / FAIL 0**）全部通过。
+- **两处既有测试的不成立断言一并更正**（不是放松测试，是它原本钉错了口径，理由留档在测试文件内）：`v22b-phenotyping-trajectory` 2.3（原把「面板报了生产未发生的阻尼」钉成预期，项数 16→17）；`v211-round2-p1` R2-P1-17（原固定切 4000 字符而函数实有 5.7k，补注释即误红，改为按函数边界切片，项数不变 41）。
+
+### 已知限制
+
+1. `Setup.exe` 未做干净环境的安装/卸载真机实测（见上）。
+2. 公库侧 `tools/release-check.js` 报 `PASS 11 / WARN 2 / FAIL 0` —— 两条 WARN 均为「公开工作树不带 `dist/`」的合理降级（产物新鲜度与 PE overlay 跳过校验），非失败；产物在私库侧构建并随本 Release 上传。
+3. 上一轮审计单中若干条目经核实与代码不符或需真机验证，未做改动，已在对应提交说明中列明（例如 `normExisting` 实际被引用、不是死变量）。
+
+---
+
 ## v2.2.2 · 2026-11-27
 
 | 项 | 值 |
