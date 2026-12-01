@@ -647,6 +647,7 @@ function runPathDependencyExperiment(options = {}) {
           const winNo = (Number.isInteger(item.windowNo) && item.windowNo > 0)
             ? item.windowNo
             : memoryWinSeq;
+          // 刻意将缺省水位推进至 winNo + 1 以上，防止后续缺省 windowNo 的事件与历史窗口撞号
           memoryWinSeq = Math.max(memoryWinSeq + 1, winNo + 1);
           const payload = item.payload && typeof item.payload === 'object' ? item.payload : {};
           const signals = payload.encodingSignals || item.encodingSignals || {};

@@ -351,14 +351,17 @@ function applySchemaUpdates(mem, updates, closedWindowNo, opts = {}) {
   }
 
   // 活跃图式容量控制：超 12 条时按 assimilationCount 升序 → lastAssimilatedWindow 升序 → id 升序淘汰为 SUPERSEDED
+  // R4：排除当窗新建草案（createdWindow === winNo），防止满配额时新草案刚写就被秒淘汰；
+  // 若极端情况下当窗新建导致 demotable 不足，暂超配额保留当窗草案属刻意的优雅降级，待后续关窗再收敛。
   const activeList = list.filter((s) => s.status === 'ACTIVE');
   if (activeList.length > MAX_ACTIVE_SCHEMAS) {
-    const sorted = activeList.slice().sort((a, b) => {
+    const demotable = activeList.filter((s) => s.createdWindow !== winNo);
+    const sorted = demotable.slice().sort((a, b) => {
       if (a.assimilationCount !== b.assimilationCount) return a.assimilationCount - b.assimilationCount;
       if (a.lastAssimilatedWindow !== b.lastAssimilatedWindow) return a.lastAssimilatedWindow - b.lastAssimilatedWindow;
       return a.id.localeCompare(b.id);
     });
-    const toDemote = activeList.length - MAX_ACTIVE_SCHEMAS;
+    const toDemote = Math.min(sorted.length, activeList.length - MAX_ACTIVE_SCHEMAS);
     for (let i = 0; i < toDemote; i++) {
       sorted[i].status = 'SUPERSEDED';
       for (const sw of sorted[i].sourceWindows) {

@@ -1798,6 +1798,7 @@ class Memory {
       winObj.generationContext = snap.generationContext;
     }
     // R2：崩溃重试/幂等收尾时若该窗摘要已存在，保留原结构化摘要绝不覆盖，防止原始 JSON 覆盖好摘要
+    // （前提假设：同 windowNo 仅用于幂等重入，不支持运行时人为回退 windowNo 覆写历史窗口）
     const existingWinIdx = this.data.windows.findIndex((w) => w && w.no === closedWindowNo);
     if (existingWinIdx < 0) {
       this.data.windows.push(winObj);

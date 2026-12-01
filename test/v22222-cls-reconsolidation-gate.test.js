@@ -438,6 +438,37 @@ process.on('exit', () => {
     && w2Text.includes('用户今天喝了冰美式'),
     `w2=${w2Text}`);
 
+  // 7c：R4 配额淘汰保护当窗新建草案（已有 12 条已同化 ACTIVE 图式时，在 W20 提案新草案，新草案保持 ACTIVE 且淘汰最旧既有图式）
+  const r4CapDir = tmpDir();
+  const memR4Cap = new Memory(r4CapDir, { memoryDynamics: true, semanticSchemas: true, peReconsolidation: true, interferenceSuppression: true });
+  memR4Cap.data.schemas = [];
+  for (let i = 1; i <= 12; i++) {
+    memR4Cap.data.schemas.push({
+      id: `sch-${String(i).padStart(6, '0')}`,
+      domain: 'user_preference',
+      statement: `既有规律习惯编号${i}`,
+      sourceWindows: [i],
+      status: 'ACTIVE',
+      supersedes: null,
+      createdWindow: i,
+      lastAssimilatedWindow: i,
+      assimilationCount: 2
+    });
+  }
+  const capRes = applySchemaUpdates(memR4Cap, [
+    { action: 'propose', domain: 'user_preference', statement: '第20窗新增独立规律草案：傍晚散步习惯' }
+  ], 20, { peReconsolidationEnabled: true });
+  const newestDraft = memR4Cap.data.schemas.find((s) => s.createdWindow === 20);
+  const oldestSchema = memR4Cap.data.schemas.find((s) => s.id === 'sch-000001');
+  const activeCountAfterCap = memR4Cap.data.schemas.filter((s) => s.status === 'ACTIVE').length;
+  check('7c R4 满配额时在 W20 提案新草案不被秒淘汰：新草案保持 ACTIVE、最旧 sch-000001 淘汰且 supersededWindowNos 不含 20',
+    newestDraft && newestDraft.status === 'ACTIVE'
+    && oldestSchema && oldestSchema.status === 'SUPERSEDED'
+    && activeCountAfterCap === 12
+    && capRes.supersededWindowNos.includes(1)
+    && !capRes.supersededWindowNos.includes(20),
+    `newest=${newestDraft?.status}, oldest=${oldestSchema?.status}, active=${activeCountAfterCap}, sup=${JSON.stringify(capRes.supersededWindowNos)}`);
+
   console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));
   process.exit(failures ? 1 : 0);
 })();

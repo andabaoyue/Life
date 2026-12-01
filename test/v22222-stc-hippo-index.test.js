@@ -441,6 +441,28 @@ process.on('exit', () => {
     && hitsMixed.includes('ai') && hitsMixed.includes('咖啡'),
     `morning=${JSON.stringify(hitsMorning)}, post=${JSON.stringify(hitsPost)}, mixed=${JSON.stringify(hitsMixed)}`);
 
+  // 11d：reset() 后 lastRegisteredWindow 必须归零，新生命周期第 1 窗可正常注册新 trace
+  const resetDir = tmpDir();
+  const memReset = new Memory(resetDir, { memoryDynamics: true, synapticTaggingCapture: true });
+  const snapLife1 = { activeItems: [{ role: 'user', content: '上一周期第1窗' }], items: [], drop: 0, len: 0, epoch: memReset.data.epoch, snapshotTurnCount: 1 };
+  memReset.closeWindow('上一周期第1窗摘要', snapLife1);
+  const beforeResetRegWin = memReset.data.lastRegisteredWindow;
+  const beforeResetTraceCount = memReset.engramManager.getAllTraces().length;
+  memReset.reset();
+  const afterResetRegWin = memReset.data.lastRegisteredWindow;
+  const afterResetTraceCount = memReset.engramManager.getAllTraces().length;
+  const snapLife2 = { activeItems: [{ role: 'user', content: '新周期第1窗' }], items: [], drop: 0, len: 0, epoch: memReset.data.epoch, snapshotTurnCount: 1 };
+  memReset.closeWindow('新周期第1窗摘要', snapLife2);
+  const newLifeTracesW1 = memReset.engramManager.getAllTraces().filter((t) => t.sourceWindowNo === 1);
+  check('11d reset() 后 lastRegisteredWindow 归零且新生命周期第 1 窗可正常注册新 trace',
+    beforeResetRegWin === 1 && beforeResetTraceCount === 1
+    && afterResetRegWin === 0 && afterResetTraceCount === 0
+    && memReset.data.lastRegisteredWindow === 1
+    && memReset.data.windows.length === 1
+    && memReset.data.windows[0].text === '新周期第1窗摘要'
+    && newLifeTracesW1.length === 1,
+    `before=${beforeResetRegWin}/${beforeResetTraceCount}, afterReset=${afterResetRegWin}/${afterResetTraceCount}, newW1=${newLifeTracesW1.length}`);
+
   console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));
   process.exit(failures ? 1 : 0);
 })();
