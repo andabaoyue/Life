@@ -50,6 +50,9 @@ const SUMMARY_SYS =
   + '   - expectationOutcomes：只核验下方【待核验预期】清单里的条目，id 原样引用，status 取 fulfilled|broken|moot，messageId 引证本窗真实 ID（moot 可免），note 只写客观事实摘录，不写结论。\n'
   + '5. 【语言一致性】各字段内容（用户事实、初澜经历、预期、词汇含义等）必须与当前窗口对话所使用的主要语言保持严格一致（对话为英文则提取英文，对话为中文则提取中文），严禁擅自翻译成其他语言。\n'
   + '6. 【心境基调（可选，windowSynthesis.moodTone）】0~100 整数基准分（50 为中性平静）：明显感到亲近温存、深度陪伴请给 68~80；明显感到疏离冷淡请给 20~32；明显心神安定沉着请给 68~80；明显思绪纷乱请给 20~32；若本窗口日常平淡无显著情绪倾向，请【整块省略 moodTone】（严禁输出空对象）。\n'
+  + '7. 【主题锚词（可选，windowSynthesis.indexCues）】可附加 3~6 个本窗具体主题、实体或事件锚词（每词 2~16 字，不含泛化寒暄词），供跨窗联想检索；没有明显锚词时可省略或给 []。\n'
+  + '8. 【语义图式更新（可选，windowSynthesis.schemaUpdates）】仅当观察到跨轮稳定规律或有明确证据修正旧图式时输出（最多 2 条，没有就省略或给 []）：'
+  + '{"action":"propose|assimilate|revise","targetId":"sch-...(仅assimilate/revise)","domain":"shared_pattern|user_preference|world_context|relational_norm","statement":"<=80字客观规律陈述（零数值、零评判）","conflictMessageId":"m-...(仅revise必填真实消息ID)"}。\n'
   + '请只输出如下合法 JSON 对象（不要 Markdown 代码块包裹）：\n'
   + '{"segments":[{"range":"1-20","userGiven":[],"chulanExperience":[],"stateEvidence":[],"uncertainties":[]},'
   + '{"range":"21-40","userGiven":[],"chulanExperience":[],"stateEvidence":[],"uncertainties":[]},'
@@ -293,6 +296,21 @@ class Brain {
     }
     if (typeof this.memory.setRelationalAnchorEnabled === 'function') {
       this.memory.setRelationalAnchorEnabled(Boolean(this.currentWindowSnapshot.modules?.relationalAnchor));
+    }
+    if (typeof this.memory.setSynapticTaggingCaptureEnabled === 'function') {
+      this.memory.setSynapticTaggingCaptureEnabled(Boolean(this.currentWindowSnapshot.modules?.synapticTaggingCapture));
+    }
+    if (typeof this.memory.setHippocampalIndexingEnabled === 'function') {
+      this.memory.setHippocampalIndexingEnabled(Boolean(this.currentWindowSnapshot.modules?.hippocampalIndexing));
+    }
+    if (typeof this.memory.setSemanticSchemasEnabled === 'function') {
+      this.memory.setSemanticSchemasEnabled(Boolean(this.currentWindowSnapshot.modules?.semanticSchemas));
+    }
+    if (typeof this.memory.setPeReconsolidationEnabled === 'function') {
+      this.memory.setPeReconsolidationEnabled(Boolean(this.currentWindowSnapshot.modules?.peReconsolidation));
+    }
+    if (typeof this.memory.setInterferenceSuppressionEnabled === 'function') {
+      this.memory.setInterferenceSuppressionEnabled(Boolean(this.currentWindowSnapshot.modules?.interferenceSuppression));
     }
 
     this.dreamHistory = [];
@@ -635,6 +653,7 @@ class Brain {
 
   _buildEngramConfig(cfg = this.cfg) {
     const c = cfg || {};
+    const mods = (this.currentWindowSnapshot && this.currentWindowSnapshot.modules) || c.experimentModules || {};
     return {
       ...(c.engramConfig && typeof c.engramConfig === 'object' ? c.engramConfig : {}),
       activeThreshold: c.memoryActiveThreshold !== undefined
@@ -642,7 +661,9 @@ class Brain {
         : DEFAULTS.memoryActiveThreshold,
       fadingMaxChars: c.memoryFadingMaxChars !== undefined
         ? c.memoryFadingMaxChars
-        : DEFAULTS.memoryFadingMaxChars
+        : DEFAULTS.memoryFadingMaxChars,
+      synapticTaggingCapture: Boolean(mods.synapticTaggingCapture),
+      interferenceSuppression: Boolean(mods.interferenceSuppression)
     };
   }
 
@@ -1509,6 +1530,7 @@ class Brain {
     // v0.9.7: 关联线索触发休眠记忆重新激活 (Contextual Reactivation)
     // P1-9：将 reactivateByContext 移出 engramManager 守卫，确保消融 memoryDynamics 时独立的 selfNotes 语境唤回仍正常运作。
     let involuntarySnippet = '';
+    let assocCueSnippet = '';
     if (this.memory && !proactive) {
       const reactivated = this.memory.reactivateByContext(userText, this.memory.data.windowNo);
       // v2.1-d：记忆再巩固只读观测埋点（仅记录 FADING/DORMANT 跨窗唤醒，baseline 跳过，绝不写入 agent-observations.jsonl）
@@ -1535,6 +1557,9 @@ class Brain {
         if (inv && inv.text) {
           involuntarySnippet = inv.text;
         }
+      }
+      if (typeof this.memory.takeAssociativeCue === 'function') {
+        assocCueSnippet = this.memory.takeAssociativeCue(this.memory.data.windowNo, !involuntarySnippet);
       }
     }
 
@@ -1582,7 +1607,7 @@ class Brain {
     )
       ? '【系统环境事实】当前云端链路暂不可用，本次对话由本地轻量模型维持浅层离线陪伴（长程记忆归档将待云端恢复后继续）。'
       : '';
-    const dynamicBody = [currentSelf, involuntarySnippet, perceptionSnippet, shouldAttach ? envText : '', sandboxInventoryNote, sandboxNotice, localOfflineNotice].filter(Boolean).join('\n\n');
+    const dynamicBody = [currentSelf, involuntarySnippet, assocCueSnippet, perceptionSnippet, shouldAttach ? envText : '', sandboxInventoryNote, sandboxNotice, localOfflineNotice].filter(Boolean).join('\n\n');
     // v0.9.9: 瞬时上下文挂在 user 尾部是护缓存的必要设计，但必须标明程序注入身份 ——
     // 否则模型会把状态快照误认成用户贴来的内容（实测她真的以为用户在「贴表」）
     const dynamicContext = dynamicBody

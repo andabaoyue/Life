@@ -101,7 +101,8 @@ function classifyBadges(input = {}) {
  */
 function calculateInitialStrength(opts = {}, config = DEFAULT_DYNAMICS_CONFIG) {
   const base = config.baseStrength ?? 0.50;
-  const salience = Math.min(0.3, Math.max(0, Number(opts.salienceBonus || 0)));
+  // v2.2.2.2.2 M1：放宽显著性上限至 0.35（既有调用默认 0.1 零回归）
+  const salience = Math.min(0.35, Math.max(0, Number(opts.salienceBonus || 0)));
   const evidence = Math.min(0.2, Math.max(0, Number(opts.evidenceBonus || 0)));
 
   const s0 = base + salience + evidence;
@@ -109,8 +110,30 @@ function calculateInitialStrength(opts = {}, config = DEFAULT_DYNAMICS_CONFIG) {
 }
 
 /**
+ * v2.2.2.2.2 M1：确定性动态编码显著性计算（STC 蛋白合成触发信号）。
+ * 全部输入缺失且无前向敏化时严格回落 0.10（保证既有单测零回归）；
+ * 有有效信号时合成 salienceBonus ∈ [0.05, 0.35]（4 位小数，零 NaN/Infinity）。
+ */
+function computeEncodingSalience({ arousalVariance, windowTension, gapSurprise, forwardSensitized = false } = {}) {
+  const hasVar = Number.isFinite(arousalVariance);
+  const hasTen = Number.isFinite(windowTension);
+  const hasGap = Number.isFinite(gapSurprise);
+  const hasFwd = forwardSensitized === true;
+  if (!hasVar && !hasTen && !hasGap && !hasFwd) {
+    return 0.1;
+  }
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const vNorm = hasVar ? clamp(arousalVariance / 30, 0, 1) : 0;
+  const tNorm = hasTen ? clamp(windowTension, 0, 1) : 0;
+  const gNorm = hasGap ? clamp(Math.abs(gapSurprise) / 3, 0, 1) : 0;
+  const raw = 0.05 + 0.30 * (0.40 * vNorm + 0.40 * tNorm + 0.20 * gNorm);
+  const bonus = hasFwd ? 0.04 : 0;
+  return Number(clamp(raw + bonus, 0.05, 0.35).toFixed(4));
+}
+
+/**
  * 改进型艾宾浩斯幂律衰减公式：S(W)
- * S(W) = clamp(S0 * (1 + β * ln(1 + retrievalCount)) / (1 + λ * ΔW)^α, 0, 1)
+ * S(W) = clamp(S0 * (1 + β * ln(1 + retrievalCount)) * (1 + γ * dreamSupport) * (1 + captureBoost) / (1 + λ * ΔW)^α, 0, 1)
  */
 function computeEngramDecay(trace, currentWindow, config = DEFAULT_DYNAMICS_CONFIG) {
   if (!trace || typeof trace !== 'object') return null;
@@ -132,10 +155,20 @@ function computeEngramDecay(trace, currentWindow, config = DEFAULT_DYNAMICS_CONF
   const gamma = config.dreamSupportGamma ?? DEFAULT_DYNAMICS_CONFIG.dreamSupportGamma;
   const supportCap = config.dreamSupportCap ?? DEFAULT_DYNAMICS_CONFIG.dreamSupportCap;
   const support = Math.min(supportCap, Math.max(0, Number(trace.dreamSupport) || 0));
-  const numerator = s0 * (1 + beta * Math.log(1 + retrievals)) * (1 + gamma * support);
+  // v2.2.2.2.2 M1：回溯捕获抗衰减增益（有界 [0, 0.16]，与 retrievalCount 严格隔离）
+  const useStc = config.synapticTaggingCapture !== false;
+  const captureBoost = useStc ? Math.min(0.16, Math.max(0, Number(trace.captureBoost) || 0)) : 0;
+  const numerator = s0 * (1 + beta * Math.log(1 + retrievals)) * (1 + gamma * support) * (1 + captureBoost);
   const denominator = Math.pow(1 + lambda * deltaW, alpha);
   const rawStrength = numerator / denominator;
-  const currentStrength = Math.min(1.0, Math.max(0.0, Number(rawStrength.toFixed(4))));
+  const baseDecayed = Math.min(1.0, Math.max(0.0, Number(rawStrength.toFixed(4))));
+  // v2.2.2.2.2 M5：前摄干扰温和抑制门（有界 [0.50, 1.0]，不删历史，可强线索恢复）
+  const useSuppress = config.interferenceSuppression !== false;
+  const rawSupp = Number(trace.suppressionFactor);
+  const suppressionFactor = useSuppress && Number.isFinite(rawSupp)
+    ? Math.max(0.50, Math.min(1.0, rawSupp))
+    : 1.0;
+  const currentStrength = Number((baseDecayed * suppressionFactor).toFixed(4));
 
   const actThresh = config.activeThreshold ?? DEFAULT_DYNAMICS_CONFIG.activeThreshold;
   const dormThresh = config.dormantThreshold ?? DEFAULT_DYNAMICS_CONFIG.dormantThreshold;
@@ -193,6 +226,13 @@ class EngramTraceManager {
       // 🔴 D-26：夜间巩固记账（有界）+ 同窗去重水位。旧快照无此字段 ⇒ 视为 0 / 未巩固。
       dreamSupport: 0,
       lastConsolidatedWindow: null,
+      // v2.2.2.2.2 M1/M5 内部可塑性记账字段（严格 subjectAccessible = false，旧快照缺省兼容）
+      captureCount: 0,
+      captureBoost: 0,
+      lastCapturedWindow: null,
+      awakeTaggedWindow: Number.isFinite(opts.awakeTaggedWindow) ? opts.awakeTaggedWindow : null,
+      suppressionFactor: 1.0,
+      lastSuppressedWindow: null,
       tier: initialStrength >= this.config.activeThreshold ? ENGRAM_TIERS.ACTIVE : ENGRAM_TIERS.FADING,
       contentRef: opts.contentRef || null
     };
@@ -210,16 +250,45 @@ class EngramTraceManager {
   }
 
   /**
-   * 在 Window Close 边界统一执行衰减
+   * 在 Window Close 边界统一执行衰减（兼容单参调用；支持 M5 温和前摄干扰抑制门）
    */
-  decayAll(currentWindow) {
+  decayAll(currentWindow, opts = {}) {
     const changedTraces = [];
     const tierCounts = { ACTIVE: 0, FADING: 0, DORMANT: 0 };
+    const win = Number.isFinite(currentWindow) ? Math.floor(currentWindow) : 1;
+
+    const applySuppress = Boolean(opts && opts.interferenceSuppression === true);
+    const targetSuppressWindows = new Set();
+    if (applySuppress) {
+      for (const w of (Array.isArray(opts.supersededWindows) ? opts.supersededWindows : [])) {
+        if (Number.isInteger(w) && w > 0) targetSuppressWindows.add(w);
+      }
+      for (const w of (Array.isArray(opts.mootWindows) ? opts.mootWindows : [])) {
+        if (Number.isInteger(w) && w > 0) targetSuppressWindows.add(w);
+      }
+    }
+
+    const effectiveConfig = opts && typeof opts.interferenceSuppression === 'boolean'
+      ? { ...this.config, interferenceSuppression: opts.interferenceSuppression }
+      : this.config;
 
     for (const [id, trace] of this.traces.entries()) {
       const prevTier = trace.tier;
-      const updated = computeEngramDecay(trace, currentWindow, this.config);
-      this.traces.set(id, { ...trace, ...updated });
+      let workingTrace = trace;
+      const srcWin = trace.sourceWindowNo ?? trace.createdWindow;
+      if (applySuppress && targetSuppressWindows.has(srcWin) && trace.lastSuppressedWindow !== win) {
+        const prevSupp = Number.isFinite(Number(trace.suppressionFactor))
+          ? Math.max(0.50, Math.min(1.0, Number(trace.suppressionFactor)))
+          : 1.0;
+        const nextSupp = Number(Math.max(0.50, prevSupp * 0.85).toFixed(4));
+        workingTrace = {
+          ...trace,
+          suppressionFactor: nextSupp,
+          lastSuppressedWindow: win
+        };
+      }
+      const updated = computeEngramDecay(workingTrace, currentWindow, effectiveConfig);
+      this.traces.set(id, { ...workingTrace, ...updated });
 
       tierCounts[updated.tier] = (tierCounts[updated.tier] || 0) + 1;
       if (prevTier !== updated.tier) {
@@ -237,8 +306,71 @@ class EngramTraceManager {
       totalTraces: this.traces.size,
       tierCounts,
       changedTraces,
-      parameterSnapshot: { ...this.config }
+      parameterSnapshot: { ...effectiveConfig }
     };
+  }
+
+  /**
+   * v2.2.2.2.2 M1：邻窗回溯捕获（Synaptic Tagging & Capture）。
+   * 仅当高显著性窗口（triggerSalience >= 0.25）关闭时，对前 1~2 窗或显式邻窗中
+   * 处于 FADING 或低强度 ACTIVE（< 0.75）的既有印痕施加以 0.08 为步长、0.16 封顶的
+   * 有界抗衰减捕获增益（绝不伪造 retrievalCount）。
+   */
+  applyRetroactiveCapture(closedWindowNo, triggerSalience, neighborWindowNos = []) {
+    if (!Number.isFinite(triggerSalience) || triggerSalience < 0.25) {
+      return { captured: [], skipped: 0 };
+    }
+    const win = Number.isFinite(closedWindowNo) ? Math.floor(closedWindowNo) : 1;
+    const targetWindows = new Set([win - 1, win - 2]);
+    if (Array.isArray(neighborWindowNos)) {
+      for (const n of neighborWindowNos) {
+        if (Number.isInteger(n) && n > 0) targetWindows.add(n);
+      }
+    }
+    targetWindows.delete(win);
+
+    const captured = [];
+    let skipped = 0;
+    for (const [id, trace] of this.traces.entries()) {
+      if (!trace) continue;
+      const srcWin = trace.sourceWindowNo ?? trace.createdWindow;
+      if (!targetWindows.has(srcWin)) continue;
+      const isWeakOrFading = trace.tier === ENGRAM_TIERS.FADING
+        || (trace.tier === ENGRAM_TIERS.ACTIVE && (Number(trace.currentStrength) || 0) < 0.75);
+      if (!isWeakOrFading) {
+        skipped++;
+        continue;
+      }
+      const prevCount = Math.max(0, Number(trace.captureCount) || 0);
+      const prevBoost = Math.max(0, Number(trace.captureBoost) || 0);
+      if (trace.lastCapturedWindow === win || prevCount >= 2 || prevBoost >= 0.16) {
+        skipped++;
+        continue;
+      }
+      const nextCount = Math.min(2, prevCount + 1);
+      const nextBoost = Number(Math.min(0.16, prevBoost + 0.08).toFixed(4));
+      this.traces.set(id, {
+        ...trace,
+        captureCount: nextCount,
+        captureBoost: nextBoost,
+        lastCapturedWindow: win
+      });
+      captured.push(id);
+    }
+    return { captured, skipped };
+  }
+
+  /**
+   * v2.2.2.2.2 M1：清醒期尖波涟漪打标（Awake SPW-R Tagging）——
+   * 仅记账不改 tier（严守前缀缓存），供后续真实睡眠梦境优先巩固。
+   */
+  markAwakeTagged(traceId, currentWindow) {
+    const trace = this.traces.get(traceId);
+    if (!trace) return null;
+    const win = Number.isFinite(currentWindow) ? Math.floor(currentWindow) : (trace.createdWindow || 1);
+    const updated = { ...trace, awakeTaggedWindow: win };
+    this.traces.set(traceId, updated);
+    return updated;
   }
 
   /**
@@ -252,26 +384,35 @@ class EngramTraceManager {
    *      加了就是伪造她的经历（对应 dream-system 的 DREAM_GENERATED_ARTIFACT 不冒充亲历）；
    *   3. **只记账不结算**：当场零重算 strength / tier（同 reactivate 的护缓存铁律），
    *      效果统一在关窗 decayAll() 显现；
-   *   4. **选择零梦境内容参与**：候选 = 本窗真实活跃（retrievalCount > 0 或本窗新建），
-   *      按 (retrievalCount, currentStrength, traceId) 确定性排序取 Top-N —— 梦不能「挑」记忆，
-   *      选择判据全部是真实数据；
+   *   4. **选择零梦境内容参与**：候选 = 本窗真实活跃（retrievalCount > 0 或本窗新建或清醒打标），
+   *      按确定性排序取 Top-N —— 梦不能「挑」记忆，选择判据全部是真实数据；
    *   5. 同窗去重（一条印痕一窗最多 +1，水位 lastConsolidatedWindow）+ 累计封顶（dreamSupportCap）。
    *
    * @param {number} currentWindow 当前窗口号
-   * @param {{topN?: number}} [opts]
+   * @param {{topN?: number, synapticTaggingCapture?: boolean}} [opts]
    * @returns {{consolidated: string[], skipped: number}} 巩固了哪些 traceId（可审计）
    */
   consolidateByDream(currentWindow, opts = {}) {
     const topN = Math.max(1, Math.min(5, Number(opts && opts.topN) || 3));
     const cap = this.config.dreamSupportCap ?? DEFAULT_DYNAMICS_CONFIG.dreamSupportCap;
     const win = Number.isFinite(currentWindow) ? currentWindow : 1;
+    const useAwakeTag = Boolean((opts && opts.synapticTaggingCapture !== undefined)
+      ? opts.synapticTaggingCapture
+      : this.config.synapticTaggingCapture);
     const candidates = this.getAllTraces()
-      .filter((t) => t && ((Number(t.retrievalCount) || 0) > 0 || t.createdWindow === win))
+      .filter((t) => t && ((Number(t.retrievalCount) || 0) > 0 || t.createdWindow === win || (useAwakeTag && t.awakeTaggedWindow === win)))
       .filter((t) => (Number(t.dreamSupport) || 0) < cap)
       .filter((t) => t.lastConsolidatedWindow !== win)   // 同窗去重（D-23 同款）
-      .sort((a, b) => (Number(b.retrievalCount) || 0) - (Number(a.retrievalCount) || 0)
-        || (Number(b.currentStrength) || 0) - (Number(a.currentStrength) || 0)
-        || String(a.traceId).localeCompare(String(b.traceId)));
+      .sort((a, b) => {
+        if (useAwakeTag) {
+          const aTag = a.awakeTaggedWindow === win ? 1 : 0;
+          const bTag = b.awakeTaggedWindow === win ? 1 : 0;
+          if (bTag !== aTag) return bTag - aTag;
+        }
+        return (Number(b.retrievalCount) || 0) - (Number(a.retrievalCount) || 0)
+          || (Number(b.currentStrength) || 0) - (Number(a.currentStrength) || 0)
+          || String(a.traceId).localeCompare(String(b.traceId));
+      });
     const picked = candidates.slice(0, topN);
     for (const t of picked) {
       this.traces.set(t.traceId, {
@@ -295,6 +436,9 @@ class EngramTraceManager {
 
     trace.retrievalCount = (trace.retrievalCount || 0) + 1;
     trace.lastRetrievedWindow = currentWindow;
+    if (Number.isFinite(Number(trace.suppressionFactor)) && Number(trace.suppressionFactor) < 1.0) {
+      trace.suppressionFactor = Number(Math.min(1.0, Number(trace.suppressionFactor) + 0.15).toFixed(4));
+    }
 
     // 🔴 D-23：只记账，**不重算 tier**（护前缀缓存铁律）。
     //
@@ -409,6 +553,7 @@ module.exports = {
   EXPECTATION_OUTCOMES,
   REACTIVATION_EVENT,
   calculateInitialStrength,
+  computeEncodingSalience,
   classifyBadges,
   computeEngramDecay,
   EngramTraceManager

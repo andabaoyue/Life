@@ -24,6 +24,28 @@ const DECAY_FACTOR = 0.92;
 const PRUNE_THRESHOLD = 0.25;
 const MAX_EDGES = 500;
 const DEFAULT_MIN_ASSOC_WEIGHT = 1.2;
+const MAX_CONCEPTS = 600;
+const MAX_CUES_PER_WINDOW = 6;
+const HOP2_DAMPING = 0.55;
+const SHY_SATURATION_RATIO = 0.85;
+const SHY_COMPRESS_FACTOR = 0.90;
+const TEMPORAL_LINK_INCREMENT = 0.6;
+const TRIVIAL_CUE_STOPWORDS = new Set([
+  '这个', '那个', '什么', '怎么', '可以', '可能', '应该', '觉得', '知道',
+  '现在', '如果', '但是', '然后', '因为', '所以', '虽然', '而且', '或者',
+  '我们', '你们', '他们', '她们', '自己', '时候', '地方', '东西', '事情',
+  '没有', '不是', '就是', '还是', '这样', '那样', '这里', '那里', '今天',
+  '明天', '昨天', '刚刚', '刚才', '其实', '真的', '感觉', 'the', 'and', 'for', 'with'
+]);
+
+function normalizeCue(raw) {
+  if (typeof raw !== 'string') return '';
+  const s = raw.trim().toLowerCase();
+  if (s.length < 2 || s.length > 16) return '';
+  if (/^[\p{P}\p{S}\s]+$/u.test(s)) return '';
+  if (TRIVIAL_CUE_STOPWORDS.has(s)) return '';
+  return s;
+}
 
 /**
  * 规范化无向边键：按字典序拼接 `${min}::${max}`；禁止自环或非法节点。
@@ -69,7 +91,10 @@ class EngramGraph {
     this.path = path.join(dir, 'engram-graph.json');
     this.enabled = opts.enabled !== false;
     this.maxEdges = Number.isInteger(opts.maxEdges) && opts.maxEdges > 0 ? opts.maxEdges : MAX_EDGES;
+    this.maxConcepts = Number.isInteger(opts.maxConcepts) && opts.maxConcepts > 0 ? opts.maxConcepts : MAX_CONCEPTS;
     this.edges = new Map();
+    this.conceptToWindows = new Map();
+    this.windowToConcepts = new Map();
     this.writer = new DeferredWriter(() => this._writeDisk(), {
       delayMs: Number.isFinite(opts.delayMs) && opts.delayMs >= 0 ? opts.delayMs : 3000
     });
@@ -96,6 +121,8 @@ class EngramGraph {
         }
       } catch {}
       this.edges.clear();
+      this.conceptToWindows.clear();
+      this.windowToConcepts.clear();
       return;
     }
 
@@ -107,10 +134,14 @@ class EngramGraph {
         }
       } catch {}
       this.edges.clear();
+      this.conceptToWindows.clear();
+      this.windowToConcepts.clear();
       return;
     }
 
     this.edges.clear();
+    this.conceptToWindows.clear();
+    this.windowToConcepts.clear();
     for (const item of Object.values(raw.edges)) {
       if (!item || typeof item !== 'object') continue;
       const key = edgeKey(item.a, item.b);
@@ -134,7 +165,19 @@ class EngramGraph {
         lastDecayedWindow
       });
     }
+    // v2.2.2.2.2 M2：兼容加载可选二分概念索引（旧版无 concepts 字段静默兼容为空）
+    if (raw.concepts && typeof raw.concepts === 'object' && !Array.isArray(raw.concepts)) {
+      for (const [rawCue, winList] of Object.entries(raw.concepts)) {
+        const cue = normalizeCue(rawCue);
+        if (!cue || !Array.isArray(winList)) continue;
+        for (const w of winList) {
+          if (!Number.isInteger(w) || w < 1) continue;
+          this._linkConceptWindow(cue, w);
+        }
+      }
+    }
     this._enforceCap();
+    this._enforceConceptCap();
   }
 
   _writeDisk() {
@@ -150,9 +193,16 @@ class EngramGraph {
         lastDecayedWindow: v.lastDecayedWindow
       };
     }
+    const conceptsObj = {};
+    for (const [cue, winSet] of this.conceptToWindows.entries()) {
+      if (winSet && winSet.size > 0) {
+        conceptsObj[cue] = Array.from(winSet).sort((a, b) => a - b);
+      }
+    }
     writeJsonAtomic(this.path, {
       schemaVersion: SCHEMA_VERSION,
-      edges: edgesObj
+      edges: edgesObj,
+      concepts: conceptsObj
     });
   }
 
@@ -189,6 +239,8 @@ class EngramGraph {
 
   clear() {
     this.edges.clear();
+    this.conceptToWindows.clear();
+    this.windowToConcepts.clear();
     if (!this.enabled) {
       this.writer.cancel();
       return;
@@ -300,7 +352,261 @@ class EngramGraph {
     if (decayed > 0 || pruned > 0) {
       this.save(false);
     }
-    return { decayed, pruned, remaining: this.edges.size };
+    const shyReport = this.compressIfSaturated();
+    if (shyReport.compressed) {
+      this.save(false);
+    }
+    return {
+      decayed,
+      pruned: pruned + shyReport.prunedByShy,
+      remaining: this.edges.size,
+      compressedByShy: shyReport.compressed
+    };
+  }
+
+  /**
+   * v2.2.2.2.2 M2+SHY：当边数接近容量上限（>= 85%）或高权边占比过高时，
+   * 执行温和的全局等比例下调（× 0.90），防止长期共激活导致拓扑权值饱和。
+   */
+  compressIfSaturated() {
+    if (!this.enabled || this.edges.size === 0) return { compressed: false, prunedByShy: 0 };
+    const sizeTrigger = this.edges.size >= Math.floor(this.maxEdges * SHY_SATURATION_RATIO);
+    let nearMaxCount = 0;
+    for (const edge of this.edges.values()) {
+      if (edge.weight >= MAX_EDGE_WEIGHT * 0.9) nearMaxCount++;
+    }
+    const weightTrigger = this.edges.size >= 5 && nearMaxCount > this.edges.size * 0.2;
+    if (!sizeTrigger && !weightTrigger) return { compressed: false, prunedByShy: 0 };
+
+    let prunedByShy = 0;
+    for (const [key, edge] of Array.from(this.edges.entries())) {
+      const nextW = Number((edge.weight * SHY_COMPRESS_FACTOR).toFixed(4));
+      if (nextW < PRUNE_THRESHOLD) {
+        this.edges.delete(key);
+        prunedByShy++;
+      } else {
+        edge.weight = nextW;
+      }
+    }
+    return { compressed: true, prunedByShy };
+  }
+
+  /**
+   * v2.2.2.2.2 M1 前向敏化时间邻接边：高显著性窗口与紧邻前一窗建立弱时间边（同窗幂等与逆序保护）。
+   */
+  recordTemporalLink(id1, id2, currentWindow, increment = TEMPORAL_LINK_INCREMENT) {
+    if (!this.enabled) return null;
+    const key = edgeKey(id1, id2);
+    if (!key) return null;
+    const curWin = Number.isFinite(currentWindow) ? currentWindow : 1;
+    const prev = this.edges.get(key);
+    if (prev && curWin <= prev.lastCoactivatedWindow) {
+      return null;
+    }
+    const inc = Number.isFinite(increment) && increment > 0 ? increment : TEMPORAL_LINK_INCREMENT;
+    const [a, b] = key.split('::');
+    const nextWeight = Number(Math.min(MAX_EDGE_WEIGHT, (prev ? prev.weight : 0) + inc).toFixed(4));
+    const nextEdge = {
+      a,
+      b,
+      weight: nextWeight,
+      coactivations: (prev ? prev.coactivations : 0) + 1,
+      lastCoactivatedWindow: curWin,
+      lastDecayedWindow: curWin
+    };
+    this.edges.set(key, nextEdge);
+    this._enforceCap();
+    this.save(false);
+    return { ...nextEdge };
+  }
+
+  _linkConceptWindow(cue, windowNo) {
+    if (!this.conceptToWindows.has(cue)) this.conceptToWindows.set(cue, new Set());
+    this.conceptToWindows.get(cue).add(windowNo);
+    if (!this.windowToConcepts.has(windowNo)) this.windowToConcepts.set(windowNo, new Set());
+    this.windowToConcepts.get(windowNo).add(cue);
+  }
+
+  _enforceConceptCap() {
+    if (this.conceptToWindows.size <= this.maxConcepts) return 0;
+    const ranked = Array.from(this.conceptToWindows.entries()).map(([cue, winSet]) => {
+      let maxWin = 0;
+      for (const w of winSet) {
+        if (w > maxWin) maxWin = w;
+      }
+      return { cue, maxWin };
+    }).sort((a, b) => {
+      if (a.maxWin !== b.maxWin) return a.maxWin - b.maxWin;
+      return a.cue.localeCompare(b.cue);
+    });
+    const toRemove = this.conceptToWindows.size - this.maxConcepts;
+    for (let i = 0; i < toRemove; i++) {
+      const victim = ranked[i].cue;
+      const winSet = this.conceptToWindows.get(victim);
+      if (winSet) {
+        for (const w of winSet) {
+          const wSet = this.windowToConcepts.get(w);
+          if (wSet) {
+            wSet.delete(victim);
+            if (wSet.size === 0) this.windowToConcepts.delete(w);
+          }
+        }
+      }
+      this.conceptToWindows.delete(victim);
+    }
+    return toRemove;
+  }
+
+  /**
+   * v2.2.2.2.2 M2：为已关闭窗口建立概念/实体二分索引（单窗最多 6 个归一化锚词）。
+   */
+  indexWindowConcepts(windowNo, cues = []) {
+    if (!this.enabled) return [];
+    if (!Number.isInteger(windowNo) || windowNo < 1 || !Array.isArray(cues)) return [];
+    const accepted = [];
+    const seen = new Set();
+    for (const raw of cues) {
+      const cue = normalizeCue(raw);
+      if (!cue || seen.has(cue)) continue;
+      seen.add(cue);
+      this._linkConceptWindow(cue, windowNo);
+      accepted.push(cue);
+      if (accepted.length >= MAX_CUES_PER_WINDOW) break;
+    }
+    if (accepted.length > 0) {
+      this._enforceConceptCap();
+      this.save(false);
+    }
+    return accepted;
+  }
+
+  /**
+   * v2.2.2.2.2 M2：扫描已索引概念键在用户输入中的直接子串命中（补齐 2 字中文实体盲区）。
+   */
+  matchIndexedConcepts(text) {
+    if (!this.enabled || typeof text !== 'string' || !text.trim()) return [];
+    const lowerText = text.toLowerCase();
+    const hits = [];
+    for (const cue of this.conceptToWindows.keys()) {
+      if (lowerText.includes(cue)) hits.push(cue);
+    }
+    return hits.sort((a, b) => a.localeCompare(b));
+  }
+
+  /**
+   * v2.2.2.2.2 M2：海马索引 1~2 跳确定性扩散唤醒（含 IDF 阻尼防 Hubness + 新近度调制）。
+   */
+  spreadRecallFromCues(cues, activeSeedTraceIds = [], candidateTraces = [], opts = {}) {
+    if (!this.enabled) return [];
+    if (!Array.isArray(candidateTraces) || candidateTraces.length === 0) return [];
+
+    const winToTrace = new Map();
+    const traceById = new Map();
+    for (const t of candidateTraces) {
+      if (!t || typeof t.traceId !== 'string') continue;
+      traceById.set(t.traceId, t);
+      const wNo = t.sourceWindowNo ?? t.createdWindow;
+      if (Number.isInteger(wNo) && !winToTrace.has(wNo)) {
+        winToTrace.set(wNo, t);
+      }
+    }
+    const allTraceById = new Map(traceById);
+    if (Array.isArray(opts.allTraces)) {
+      for (const t of opts.allTraces) {
+        if (t && typeof t.traceId === 'string' && !allTraceById.has(t.traceId)) {
+          allTraceById.set(t.traceId, t);
+        }
+      }
+    }
+
+    const curWin = Number.isFinite(opts.currentWindow) ? opts.currentWindow : null;
+    const hop1 = new Map();
+    const normCues = Array.from(new Set(
+      (Array.isArray(cues) ? cues : []).map(normalizeCue).filter(Boolean)
+    ));
+    for (const cue of normCues) {
+      const winSet = this.conceptToWindows.get(cue);
+      if (!winSet || winSet.size === 0) continue;
+      const degree = Math.max(1, winSet.size);
+      const idf = 1 / Math.log(Math.E + degree);
+      for (const wNo of winSet) {
+        const cand = winToTrace.get(wNo);
+        if (!cand) continue;
+        const gap = curWin !== null ? Math.max(0, curWin - wNo) : 0;
+        const recency = 1 / (1 + 0.02 * gap);
+        hop1.set(cand.traceId, (hop1.get(cand.traceId) || 0) + idf * recency);
+      }
+    }
+
+    const seeds = new Set(hop1.keys());
+    if (Array.isArray(activeSeedTraceIds)) {
+      for (const sid of activeSeedTraceIds) {
+        if (typeof sid === 'string' && sid.trim()) seeds.add(sid.trim());
+      }
+    }
+
+    const hop2 = new Map();
+    const minEdgeWeight = Number.isFinite(opts.minEdgeWeight) ? opts.minEdgeWeight : DEFAULT_MIN_ASSOC_WEIGHT;
+    const isFadingOrDormant = (t) => t && (t.tier === 'FADING' || t.tier === 'DORMANT');
+
+    if (seeds.size > 0) {
+      // 路径 A：通过共激活边向 FADING / DORMANT 印痕扩散
+      for (const edge of this.edges.values()) {
+        if (!edge || edge.weight < minEdgeWeight) continue;
+        const aSeed = seeds.has(edge.a);
+        const bSeed = seeds.has(edge.b);
+        if (aSeed === bSeed) continue;
+        const targetId = aSeed ? edge.b : edge.a;
+        const target = traceById.get(targetId);
+        if (!isFadingOrDormant(target)) continue;
+        const add = HOP2_DAMPING * Math.min(1.5, edge.weight / 2);
+        hop2.set(targetId, (hop2.get(targetId) || 0) + add);
+      }
+
+      // 路径 B：通过已激活种子窗口共享的概念节点进行 2 跳扩散
+      for (const sid of seeds) {
+        const seedTrace = allTraceById.get(sid);
+        const sWin = seedTrace ? (seedTrace.sourceWindowNo ?? seedTrace.createdWindow) : null;
+        if (!Number.isInteger(sWin)) continue;
+        const bridgeCues = this.windowToConcepts.get(sWin);
+        if (!bridgeCues || bridgeCues.size === 0) continue;
+        for (const bCue of bridgeCues) {
+          const linkedWins = this.conceptToWindows.get(bCue);
+          if (!linkedWins || linkedWins.size === 0) continue;
+          const idf = 1 / Math.log(Math.E + Math.max(1, linkedWins.size));
+          for (const wNo of linkedWins) {
+            if (wNo === sWin) continue;
+            const target = winToTrace.get(wNo);
+            if (!target || seeds.has(target.traceId) || !isFadingOrDormant(target)) continue;
+            hop2.set(target.traceId, (hop2.get(target.traceId) || 0) + HOP2_DAMPING * idf);
+          }
+        }
+      }
+    }
+
+    const results = [];
+    for (const trace of candidateTraces) {
+      const h1 = hop1.get(trace.traceId) || 0;
+      const h2 = hop2.get(trace.traceId) || 0;
+      const assocScore = Number((h1 + h2).toFixed(4));
+      if (assocScore <= 0) continue;
+      results.push({
+        trace,
+        assocScore,
+        hop: h1 > 0 ? 1 : 2
+      });
+    }
+
+    results.sort((x, y) => {
+      if (y.assocScore !== x.assocScore) return y.assocScore - x.assocScore;
+      const aRet = x.trace.lastRetrievedWindow ?? x.trace.createdWindow ?? 0;
+      const bRet = y.trace.lastRetrievedWindow ?? y.trace.createdWindow ?? 0;
+      if (aRet !== bRet) return aRet - bRet;
+      return String(x.trace.traceId).localeCompare(String(y.trace.traceId));
+    });
+
+    const topN = Number.isInteger(opts.topN) && opts.topN > 0 ? opts.topN : 2;
+    return results.slice(0, topN);
   }
 
   /**
@@ -372,14 +678,24 @@ class EngramGraph {
   /** 只读统计 */
   getStats() {
     // 🔴 审计 C3：同 getEdge —— 停用态返回空统计，绝不让对照组读到实验组数据。
-    if (!this.enabled) return { edgeCount: 0, maxWeight: 0 };
+    if (!this.enabled) return { edgeCount: 0, maxWeight: 0, conceptCount: 0 };
     let maxWeight = 0;
     for (const edge of this.edges.values()) {
       if (edge.weight > maxWeight) maxWeight = edge.weight;
     }
     return {
       edgeCount: this.edges.size,
-      maxWeight: this.edges.size > 0 ? Number(maxWeight.toFixed(4)) : 0
+      maxWeight: this.edges.size > 0 ? Number(maxWeight.toFixed(4)) : 0,
+      conceptCount: this.conceptToWindows.size
+    };
+  }
+
+  /** 只读概念索引统计（遵守 C3 停用态隔离） */
+  getConceptStats() {
+    if (!this.enabled) return { conceptCount: 0, indexedWindowCount: 0 };
+    return {
+      conceptCount: this.conceptToWindows.size,
+      indexedWindowCount: this.windowToConcepts.size
     };
   }
 }
@@ -392,7 +708,14 @@ module.exports = {
   PRUNE_THRESHOLD,
   MAX_EDGES,
   DEFAULT_MIN_ASSOC_WEIGHT,
+  MAX_CONCEPTS,
+  MAX_CUES_PER_WINDOW,
+  HOP2_DAMPING,
+  SHY_SATURATION_RATIO,
+  SHY_COMPRESS_FACTOR,
+  TEMPORAL_LINK_INCREMENT,
   edgeKey,
   decayEdgeWeight,
+  normalizeCue,
   EngramGraph
 };

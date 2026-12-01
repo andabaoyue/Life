@@ -383,6 +383,28 @@ const OBSERVABILITY_SPECS = Object.freeze([
     })
   },
 
+  {
+    id: 'memory.schemas',
+    group: 'memory',
+    labelKey: 'obs.memory.schemas',
+    text: '语义图式沉淀',
+    range: null,
+    read: safeRead((ctx) => {
+      const mem = ctx && ctx.brain && ctx.brain.memory;
+      if (!mem || !mem.semanticSchemasEnabled || !mem.data || !Array.isArray(mem.data.schemas)) {
+        return null;
+      }
+      const list = mem.data.schemas;
+      return {
+        enabled: true,
+        activeCount: list.filter((s) => s && s.status === 'ACTIVE' && Number(s.assimilationCount) >= 2).length,
+        draftCount: list.filter((s) => s && s.status === 'ACTIVE' && Number(s.assimilationCount) === 1).length,
+        supersededCount: list.filter((s) => s && s.status === 'SUPERSEDED').length,
+        expiredCount: list.filter((s) => s && s.status === 'EXPIRED').length
+      };
+    })
+  },
+
   /* ---------- curiosity：好奇与愿望 ---------- */
 
   {
@@ -592,6 +614,34 @@ const OBSERVABILITY_SPECS = Object.freeze([
         expectationFulfillRate: settled > 0 ? Number((fulfilled / settled).toFixed(4)) : null,
         selfNoteEngraveRate: noteTotal > 0 ? Number((noteEngraved / noteTotal).toFixed(4)) : null,
         sampleSize
+      };
+    })
+  },
+
+  {
+    id: 'phenotyping.memoryPlasticity',
+    group: 'phenotyping',
+    labelKey: 'obs.phenotyping.memoryPlasticity',
+    text: '记忆可塑性与抑制',
+    range: null,
+    read: safeRead((ctx) => {
+      const mem = ctx && ctx.brain && ctx.brain.memory;
+      if (!mem || !mem.isMemoryDynamicsActive || !mem.engramManager) {
+        return null;
+      }
+      const traces = mem.engramManager.getAllTraces();
+      const capturedTraces = traces.filter((t) => t && Number(t.captureCount) > 0).length;
+      const awakeTaggedTraces = traces.filter((t) => t && Number.isInteger(t.awakeTaggedWindow)).length;
+      const suppressedTraces = traces.filter((t) => t && Number.isFinite(Number(t.suppressionFactor)) && Number(t.suppressionFactor) < 1.0).length;
+      const conceptCount = (mem.isHippocampalIndexingActive && mem.engramGraph && typeof mem.engramGraph.getConceptStats === 'function')
+        ? mem.engramGraph.getConceptStats().conceptCount
+        : 0;
+      return {
+        enabled: true,
+        capturedTraces,
+        awakeTaggedTraces,
+        suppressedTraces,
+        conceptCount
       };
     })
   },

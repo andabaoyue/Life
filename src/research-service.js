@@ -43,7 +43,8 @@ const NON_STATE_RECORD_TYPES = new Set([
   'self_projection',
   'subject_dream',
   'memory_dynamics_snapshot',
-  'internal_regulation_snapshot'
+  'internal_regulation_snapshot',
+  'schema_reconsolidation'
 ]);
 
 function calcFileSha256(filePath) {

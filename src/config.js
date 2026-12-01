@@ -149,7 +149,12 @@ const DEFAULTS = {
     allostasisPrior: true,     // v2.1-a：关系节奏先验与异稳态调节（baseline 仍关；显式 false 可关）
     engramGraph: true,         // v2.2-a：共激活记忆联想图谱（baseline 仍关；显式 false 或 memoryDynamics=false 时旁路）
     epistemicForaging: true,   // v2.2-a：精准度加权认知觅食（baseline 仍关；显式 false 时回退原 FIFO）
-    relationalAnchor: true     // v2.2.2：互惠关系锚定（稳定称呼与跨窗互惠事实沉淀；baseline 仍关；显式 false 可关）
+    relationalAnchor: true,    // v2.2.2：互惠关系锚定（稳定称呼与跨窗互惠事实沉淀；baseline 仍关；显式 false 可关）
+    synapticTaggingCapture: true,   // v2.2.2.2.2：M1 突触标记与回溯捕获（baseline 强制关；显式 false 可关）
+    hippocampalIndexing: true,      // v2.2.2.2.2：M2 海马索引二分图与主动多跳唤醒（baseline 强制关；显式 false 可关）
+    semanticSchemas: true,          // v2.2.2.2.2：M3 CLS 语义图式层（baseline 强制关；显式 false 可关）
+    peReconsolidation: true,        // v2.2.2.2.2：M4 预测误差门控再巩固（baseline 强制关；显式 false 可关）
+    interferenceSuppression: true   // v2.2.2.2.2：M5 睡眠主动干扰抑制门（baseline 强制关；显式 false 可关）
   }
 };
 
@@ -318,7 +323,12 @@ function sanitize(raw = {}) {
         allostasisPrior: pick('allostasisPrior'),
         engramGraph: pick('engramGraph'),
         epistemicForaging: pick('epistemicForaging'),
-        relationalAnchor: pick('relationalAnchor')
+        relationalAnchor: pick('relationalAnchor'),
+        synapticTaggingCapture: pick('synapticTaggingCapture'),
+        hippocampalIndexing: pick('hippocampalIndexing'),
+        semanticSchemas: pick('semanticSchemas'),
+        peReconsolidation: pick('peReconsolidation'),
+        interferenceSuppression: pick('interferenceSuppression')
       };
 
       return { experimentMode, experimentModules };

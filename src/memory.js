@@ -3,13 +3,15 @@ const path = require('path');
 const { writeJsonAtomic } = require('./atomic');
 const { DeferredWriter } = require('./deferred-writer');
 const { migrate } = require('./migration');
-const { computeEngramDecay, DEFAULT_DYNAMICS_CONFIG } = require('./memory-dynamics');
+const { computeEngramDecay, computeEncodingSalience, DEFAULT_DYNAMICS_CONFIG } = require('./memory-dynamics');
+const { ENGRAM_TIERS } = require('./experiment-types');
 const { EngramGraph } = require('./engram-graph');
 const selfNotesStore = require('./memory-self-notes');
 const observeEpochStore = require('./memory-observe-epoch');
 const lexiconStore = require('./memory-lexicon');
 const expectationsStore = require('./memory-expectations');
 const relationalAnchorStore = require('./memory-relational-anchor');
+const schemaStore = require('./memory-schemas');
 
 const SCHEMA_VERSION = 1;
 const SELF_NOTE_DYNAMICS_DEFAULTS = selfNotesStore.SELF_NOTE_DYNAMICS_DEFAULTS;
@@ -180,8 +182,9 @@ class Memory {
      */
     this.data = { schemaVersion: SCHEMA_VERSION, windows: [], history: [], turnsInWindow: 0,
                   totalTurns: 0, windowNo: 1, nextMessageSeq: 0, epoch: 0, dreamFragments: [], pendingDreamFragments: [], deepHorizon: '', curiosityQueue: [],
-                  lexicon: [], expectations: [], relationalAnchors: [], selfNotes: [],
-                  lastInvoluntaryAt: 0, lastInvoluntaryWindow: 0 };   // v1.0 §4.7 #3/#4：语言指纹 + 时间矢量（零先验空白）
+                  lexicon: [], expectations: [], relationalAnchors: [], schemas: [], selfNotes: [],
+                  lastInvoluntaryAt: 0, lastInvoluntaryWindow: 0, lastSensitizedWindow: 0, lastAssociativeCueWindow: 0 };   // v1.0 §4.7 #3/#4：语言指纹 + 时间矢量（零先验空白）
+    this._pendingAssociativeCue = null;
     // 🔴 D-20：她写过的东西 —— 与 lexicon/expectations 同款（落在 data 里，原子写保护）。
     //   兼容旧实例：schema 里没有本字段时归一为空表（见 load()）。
 
@@ -213,11 +216,28 @@ class Memory {
     this.relationalAnchorEnabled = opts.relationalAnchor !== undefined
       ? Boolean(opts.relationalAnchor)
       : (opts.experimentModules ? Boolean(opts.experimentModules.relationalAnchor) : false);
+    // v2.2.2.2.2：M1 ~ M5 实验开关（未传开关且未传 experimentModules 时默认 false，保既有单测）
+    this.synapticTaggingCaptureEnabled = opts.synapticTaggingCapture !== undefined
+      ? Boolean(opts.synapticTaggingCapture)
+      : (opts.experimentModules ? Boolean(opts.experimentModules.synapticTaggingCapture) : false);
+    this.hippocampalIndexingEnabled = opts.hippocampalIndexing !== undefined
+      ? Boolean(opts.hippocampalIndexing)
+      : (opts.experimentModules ? Boolean(opts.experimentModules.hippocampalIndexing) : false);
+    this.semanticSchemasEnabled = opts.semanticSchemas !== undefined
+      ? Boolean(opts.semanticSchemas)
+      : (opts.experimentModules ? Boolean(opts.experimentModules.semanticSchemas) : false);
+    this.peReconsolidationEnabled = opts.peReconsolidation !== undefined
+      ? Boolean(opts.peReconsolidation)
+      : (opts.experimentModules ? Boolean(opts.experimentModules.peReconsolidation) : false);
+    this.interferenceSuppressionEnabled = opts.interferenceSuppression !== undefined
+      ? Boolean(opts.interferenceSuppression)
+      : (opts.experimentModules ? Boolean(opts.experimentModules.interferenceSuppression) : false);
     this.engramGraph = (this.memoryDynamicsEnabled && this.engramGraphEnabled)
       ? new EngramGraph(this.dir, { enabled: true })
       : null;
 
     this.load();
+    this._syncDynamicsModuleFlags();
   }
 
   /** 当前是否处于记忆动力学激活态（开关为真且已装载 engramManager） */
@@ -228,6 +248,33 @@ class Memory {
   /** 当前是否处于共激活图谱激活态（依赖 memoryDynamicsEnabled 与 engramGraphEnabled 同为真） */
   get isEngramGraphActive() {
     return Boolean(this.isMemoryDynamicsActive && this.engramGraphEnabled && this.engramGraph && this.engramGraph.enabled);
+  }
+
+  /** v2.2.2.2.2：M1 STC 激活态（依赖 memoryDynamics） */
+  get isSynapticTaggingCaptureActive() {
+    return Boolean(this.isMemoryDynamicsActive && this.synapticTaggingCaptureEnabled);
+  }
+
+  /** v2.2.2.2.2：M2 海马索引激活态（依赖 memoryDynamics 与 engramGraph） */
+  get isHippocampalIndexingActive() {
+    return Boolean(this.isEngramGraphActive && this.hippocampalIndexingEnabled);
+  }
+
+  /** v2.2.2.2.2：M4 PE 门控再巩固激活态（依赖 semanticSchemas） */
+  get isPeReconsolidationActive() {
+    return Boolean(this.semanticSchemasEnabled && this.peReconsolidationEnabled);
+  }
+
+  /** v2.2.2.2.2：M5 主动干扰抑制激活态（依赖 memoryDynamics） */
+  get isInterferenceSuppressionActive() {
+    return Boolean(this.isMemoryDynamicsActive && this.interferenceSuppressionEnabled);
+  }
+
+  _syncDynamicsModuleFlags() {
+    if (this.engramManager && this.engramManager.config) {
+      this.engramManager.config.synapticTaggingCapture = this.isSynapticTaggingCaptureActive;
+      this.engramManager.config.interferenceSuppression = this.isInterferenceSuppressionActive;
+    }
   }
 
   /**
@@ -262,6 +309,7 @@ class Memory {
       if (this.data) this.data.deepHorizon = '';
     }
     this.setEngramGraphEnabled(this.engramGraphEnabled);
+    this._syncDynamicsModuleFlags();
     return next;
   }
 
@@ -297,6 +345,33 @@ class Memory {
   refreshRelationalAnchors(closedWindowNo) {
     if (!this.relationalAnchorEnabled) return [];
     return relationalAnchorStore.refreshRelationalAnchors(this, closedWindowNo);
+  }
+
+  setSynapticTaggingCaptureEnabled(enabled) {
+    this.synapticTaggingCaptureEnabled = Boolean(enabled);
+    this._syncDynamicsModuleFlags();
+    return this.isSynapticTaggingCaptureActive;
+  }
+
+  setHippocampalIndexingEnabled(enabled) {
+    this.hippocampalIndexingEnabled = Boolean(enabled);
+    return this.isHippocampalIndexingActive;
+  }
+
+  setSemanticSchemasEnabled(enabled) {
+    this.semanticSchemasEnabled = Boolean(enabled);
+    return this.semanticSchemasEnabled;
+  }
+
+  setPeReconsolidationEnabled(enabled) {
+    this.peReconsolidationEnabled = Boolean(enabled);
+    return this.isPeReconsolidationActive;
+  }
+
+  setInterferenceSuppressionEnabled(enabled) {
+    this.interferenceSuppressionEnabled = Boolean(enabled);
+    this._syncDynamicsModuleFlags();
+    return this.isInterferenceSuppressionActive;
   }
 
   load() {
@@ -365,11 +440,14 @@ class Memory {
       }
       this.data = { schemaVersion: SCHEMA_VERSION, windows: [], history: [], turnsInWindow: 0, totalTurns: 0,
                     windowNo: 1, nextMessageSeq: seq, epoch: 0, dreamFragments: [], pendingDreamFragments: [], deepHorizon: '', curiosityQueue: [],
-                    lexicon: [], expectations: [], relationalAnchors: [], lastInvoluntaryAt: 0, lastInvoluntaryWindow: 0, ...data, nextMessageSeq: Math.max(seq, data.nextMessageSeq || 0) };
+                    lexicon: [], expectations: [], relationalAnchors: [], schemas: [], lastInvoluntaryAt: 0, lastInvoluntaryWindow: 0, lastSensitizedWindow: 0, lastAssociativeCueWindow: 0, ...data, nextMessageSeq: Math.max(seq, data.nextMessageSeq || 0) };
       // v1.0 兼容平移：旧档案缺字段 → 空表；脏数据 → 归一为数组（绝不静默丢历史）
       this.data.lexicon = Array.isArray(this.data.lexicon) ? this.data.lexicon : [];
       this.data.expectations = Array.isArray(this.data.expectations) ? this.data.expectations : [];
       this.data.relationalAnchors = relationalAnchorStore.normalizeRelationalAnchors(this.data.relationalAnchors);
+      this.data.schemas = schemaStore.normalizeSchemas(this.data.schemas);
+      this.data.lastSensitizedWindow = Number.isFinite(this.data.lastSensitizedWindow) ? this.data.lastSensitizedWindow : 0;
+      this.data.lastAssociativeCueWindow = Number.isFinite(this.data.lastAssociativeCueWindow) ? this.data.lastAssociativeCueWindow : 0;
       this.data.dreamFragments = Array.isArray(this.data.dreamFragments)
         ? this.data.dreamFragments.filter((x) => typeof x === 'string' && x.trim()).slice(-3) : [];
       this.data.pendingDreamFragments = Array.isArray(this.data.pendingDreamFragments)
@@ -513,12 +591,16 @@ class Memory {
    * 增加停用词过滤与最小有效词长限制（纯中文子串长 >= 5 或有效 token 词长 >= 3），避免日常高频词误唤醒。
    */
   reactivateByContext(userText, currentWindow) {
+    this._pendingAssociativeCue = null;
     if (!userText || typeof userText !== 'string') return [];
     const text = userText.trim();
     if (text.length < 2) return [];
 
     const uniqueTokens = this._extractRecallTokens(text);
-    if (uniqueTokens.length === 0) return [];
+    const indexedHits = this.isHippocampalIndexingActive
+      ? this.engramGraph.matchIndexedConcepts(text)
+      : [];
+    if (uniqueTokens.length === 0 && indexedHits.length === 0) return [];
 
     const curWin = currentWindow || this.data.windowNo;
     const topN = Number.isFinite(this.memoryRecallTopN) ? this.memoryRecallTopN : 1;
@@ -533,7 +615,7 @@ class Memory {
       //   否则已吃饱的段霸占名额，白错过抢救别段的机会。
       const candidates = this.engramManager.getAllTraces()
         .filter((t) => t && t.lastRetrievedWindow !== curWin);
-      if (candidates.length > 0) {
+      if (candidates.length > 0 && uniqueTokens.length > 0) {
         const winMap = new Map();
         for (const w of this.data.windows) {
           if (w && typeof w.no === 'number') winMap.set(w.no, w.text || '');
@@ -568,6 +650,53 @@ class Memory {
                 for (const peer of peerTraces) {
                   this.engramGraph.recordCoactivation(res.traceId, peer.traceId, curWin);
                 }
+              }
+            }
+          }
+        }
+      }
+
+      // ①-b v2.2.2.2.2 M2：海马索引二分图与 1~2 跳主动多跳语境唤醒（不中途改写 systemText）
+      if (this.isHippocampalIndexingActive) {
+        const reactivatedIds = new Set(reactivated.map((t) => t.traceId));
+        const allTraces = this.engramManager.getAllTraces();
+        const activeSeedIds = allTraces
+          .filter((t) => t && t.lastRetrievedWindow === curWin)
+          .map((t) => t.traceId);
+        const hopCandidates = allTraces
+          .filter((t) => t && t.lastRetrievedWindow !== curWin && !reactivatedIds.has(t.traceId));
+        const combinedCues = Array.from(new Set([...indexedHits, ...uniqueTokens]));
+        if (hopCandidates.length > 0 && combinedCues.length > 0) {
+          const hopHits = this.engramGraph.spreadRecallFromCues(
+            combinedCues,
+            activeSeedIds,
+            hopCandidates,
+            { currentWindow: curWin, topN: Math.max(2, topN), allTraces }
+          );
+          for (const hit of hopHits) {
+            const prevTier = hit.trace.tier;
+            const res = this.engramManager.reactivate(hit.trace.traceId, curWin);
+            if (!res) continue;
+            if (typeof this.engramManager.markAwakeTagged === 'function') {
+              this.engramManager.markAwakeTagged(res.traceId, curWin);
+            }
+            if (!reactivatedIds.has(res.traceId)) {
+              reactivated.push(res);
+              reactivatedIds.add(res.traceId);
+            }
+            if (
+              hit.hop === 2 &&
+              prevTier === ENGRAM_TIERS.DORMANT &&
+              !this._pendingAssociativeCue &&
+              this.data.lastAssociativeCueWindow !== curWin
+            ) {
+              const wNo = hit.trace.sourceWindowNo || hit.trace.createdWindow;
+              const winRec = (this.data.windows || []).find((w) => w && w.no === wNo);
+              const rawWinText = winRec && typeof winRec.text === 'string' ? winRec.text.trim() : '';
+              if (rawWinText) {
+                const snippet = rawWinText.replace(/\s+/g, ' ').slice(0, 22);
+                const cueText = `【联想浮现】刚才提到的话让你隐约想起第 ${wNo} 段往事：“${snippet}”；仅作自然语境参考，不必刻意转题`;
+                this._pendingAssociativeCue = { windowNo: wNo, text: cueText.slice(0, 80) };
               }
             }
           }
@@ -613,6 +742,21 @@ class Memory {
       this.save();
     }
     return reactivated;
+  }
+
+  /**
+   * v2.2.2.2.2 M2：取出并消费（或不消费）当轮 2 跳主动联想线索。
+   * 当轮若已触发普鲁斯特非自愿回忆，consume=false，避免双重挂尾骚扰并保留额度。
+   */
+  takeAssociativeCue(currentWindow, consume = true) {
+    const cue = this._pendingAssociativeCue;
+    this._pendingAssociativeCue = null;
+    if (!cue || !cue.text || !consume) return '';
+    const curWin = Number.isFinite(currentWindow) ? currentWindow : (this.data.windowNo || 1);
+    if (this.data.lastAssociativeCueWindow === curWin) return '';
+    this.data.lastAssociativeCueWindow = curWin;
+    this.save();
+    return cue.text;
   }
 
   /**
@@ -1162,6 +1306,11 @@ class Memory {
         s += '\n\n【你与此前的记忆】\n' + mem;
       }
     }
+    // v2.2.2.2.2 M3：CLS 语义图式层（仅注入经 >= 2 窗同化验证的 ACTIVE 图式，位于 windows 之后、deepHorizon 之前，维护穿着块末尾不变式）
+    if (this.semanticSchemasEnabled) {
+      const schemaBlock = schemaStore.formatSchemasBlock(this.data.schemas);
+      if (schemaBlock) s += '\n\n' + schemaBlock;
+    }
     // v0.9.9 Batch 2: 底座深处经历地平线 —— 钉子1：必须在 activeWindows 守卫之外
     //（全部段落休眠的时刻恰恰最需要它）；只在窗口轮转时重算，窗口内逐字节稳定。
     if (this.isMemoryDynamicsActive && this.data.deepHorizon) s += '\n\n' + this.data.deepHorizon;
@@ -1625,7 +1774,7 @@ class Memory {
    * 保留下来的当前窗口尾部消息标记为 bridge: true，仅作下一窗口的缓存桥接，不重复归档。
    * epoch 对不上说明中途被 reset 过，快照作废，直接放弃。
    */
-  closeWindow(summaryText, snap) {
+  closeWindow(summaryText, snap, opts = {}) {
     if (!summaryText || !snap) return false;
     // v0.9.9 扫雷: 判「窗口有没有内容」要看 activeItems（本窗口真实消息），
     // 不是 items（待裁剪清单）。history.length <= keepTail 时 drop=0、items 恒空，
@@ -1649,14 +1798,66 @@ class Memory {
     }
     this.data.windows.push(winObj);
 
+    if (opts && opts.deferDynamics === true) {
+      return true;
+    }
+    return this.finalizeWindowClose(closedWindowNo, summaryText, snap, opts);
+  }
+
+  /**
+   * v2.2.2.2.2：关窗动力学与窗号推进统一结算（支持由 pipeline 在预期/图式结算后单次同拍调用，绝不重复衰减）。
+   */
+  finalizeWindowClose(closedWindowNo, summaryText, snap, opts = {}) {
     if (this.isMemoryDynamicsActive) {
-      this.engramManager.registerTrace({
+      let salienceBonus = 0.1;
+      let awakeTaggedWindow = null;
+      let forwardSensitized = false;
+      if (this.isSynapticTaggingCaptureActive) {
+        forwardSensitized = this.data.lastSensitizedWindow === (closedWindowNo - 1);
+        salienceBonus = computeEncodingSalience({
+          ...((opts && opts.encodingSignals) || {}),
+          forwardSensitized
+        });
+        if (salienceBonus >= 0.25) {
+          awakeTaggedWindow = closedWindowNo;
+        }
+      }
+      const newTrace = this.engramManager.registerTrace({
         sourceWindowNo: closedWindowNo,
         createdWindow: closedWindowNo,
-        salienceBonus: 0.1,
+        salienceBonus,
+        awakeTaggedWindow,
         contentRef: String(summaryText).slice(0, 100)
       });
-      this.lastDecayReport = this.engramManager.decayAll(closedWindowNo);
+      if (this.isSynapticTaggingCaptureActive && salienceBonus >= 0.25) {
+        if (typeof this.engramManager.applyRetroactiveCapture === 'function') {
+          this.engramManager.applyRetroactiveCapture(
+            closedWindowNo,
+            salienceBonus,
+            (opts && Array.isArray(opts.neighborWindowNos)) ? opts.neighborWindowNos : []
+          );
+        }
+        this.data.lastSensitizedWindow = closedWindowNo;
+      }
+      if (
+        this.isSynapticTaggingCaptureActive &&
+        (salienceBonus >= 0.25 || forwardSensitized) &&
+        this.isEngramGraphActive &&
+        typeof this.engramGraph.recordTemporalLink === 'function' &&
+        newTrace
+      ) {
+        const prevTrace = this.engramManager.getAllTraces()
+          .find((t) => t && t.traceId !== newTrace.traceId && (t.sourceWindowNo ?? t.createdWindow) === (closedWindowNo - 1));
+        if (prevTrace) {
+          this.engramGraph.recordTemporalLink(newTrace.traceId, prevTrace.traceId, closedWindowNo);
+        }
+      }
+      this._syncDynamicsModuleFlags();
+      const decayOpts = {
+        ...((opts && opts.decayOpts) || {}),
+        interferenceSuppression: this.isInterferenceSuppressionActive
+      };
+      this.lastDecayReport = this.engramManager.decayAll(closedWindowNo, decayOpts);
       // v2.2-a：共激活图谱边权衰减与弱边修剪同刻落盘（幂等收尾与单测直调均覆盖）
       if (this.isEngramGraphActive) {
         this.lastGraphDecayReport = this.engramGraph.decayAllEdges(closedWindowNo);
@@ -1831,7 +2032,8 @@ class Memory {
   reset() {
     // epoch++ 让在飞的小结快照作废，不会把新记忆又裁一次
     const epoch = (this.data.epoch || 0) + 1;
-    this.data = { schemaVersion: SCHEMA_VERSION, windows: [], history: [], turnsInWindow: 0, totalTurns: 0, windowNo: 1, nextMessageSeq: 0, epoch, dreamFragments: [], pendingDreamFragments: [], deepHorizon: '', curiosityQueue: [], lexicon: [], expectations: [], relationalAnchors: [], selfNotes: [], observedNotes: [], observeEpoch: {}, lastInvoluntaryAt: 0, lastInvoluntaryWindow: 0 };
+    this.data = { schemaVersion: SCHEMA_VERSION, windows: [], history: [], turnsInWindow: 0, totalTurns: 0, windowNo: 1, nextMessageSeq: 0, epoch, dreamFragments: [], pendingDreamFragments: [], deepHorizon: '', curiosityQueue: [], lexicon: [], expectations: [], relationalAnchors: [], schemas: [], selfNotes: [], observedNotes: [], observeEpoch: {}, lastInvoluntaryAt: 0, lastInvoluntaryWindow: 0, lastSensitizedWindow: 0, lastAssociativeCueWindow: 0 };
+    this._pendingAssociativeCue = null;
     if (this.engramManager && this.engramManager.traces && typeof this.engramManager.traces.clear === 'function') {
       this.engramManager.traces.clear();
     }

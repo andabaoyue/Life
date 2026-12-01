@@ -60,7 +60,9 @@ const VALID_RECORD_TYPES = new Set([
   //   self_note        —— 自发留痕事实本体（引证锚点，与消息同级的真实来源）
   //   self_note_state  —— 便签证据经核验后的特质增量（payload.verifiedEvidence 被 Replay 对称消费）
   'self_note',
-  'self_note_state'
+  'self_note_state',
+  // v2.2.2.2.2 M4：语义图式非破坏覆盖再巩固因果审计记录（不入 FACTUAL_RECORD_TYPES）
+  'schema_reconsolidation'
 ]);
 
 // 完整性状态枚举
@@ -790,6 +792,19 @@ function validateArchiveRecord(record, options = {}) {
       }
       if (!Array.isArray(payload.verifiedEvidence) || !Array.isArray(payload.stateChanges)) {
         return { valid: false, reason: 'SELF_NOTE_STATE_REQUIRES_EVIDENCE_AND_CHANGES' };
+      }
+      break;
+    }
+
+    case 'schema_reconsolidation': {
+      // v2.2.2.2.2 M4：语义图式非破坏覆盖再巩固审计记录（不参与状态轨迹 Replay）
+      if (!payload || typeof payload !== 'object') {
+        return { valid: false, reason: 'INVALID_SCHEMA_RECONSOLIDATION_PAYLOAD' };
+      }
+      if (typeof payload.oldSchemaId !== 'string' || !payload.oldSchemaId.trim()
+          || typeof payload.newSchemaId !== 'string' || !payload.newSchemaId.trim()
+          || typeof payload.conflictMessageId !== 'string' || !payload.conflictMessageId.trim()) {
+        return { valid: false, reason: 'SCHEMA_RECONSOLIDATION_MISSING_IDS' };
       }
       break;
     }

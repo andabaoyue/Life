@@ -54,7 +54,13 @@ console.log('--- Test Suite: Internal Scalar Boundary Request Capture (F-08) ---
     interactionDensity: 55.2384,
     epistemicGain: 1.7392,
     edgeWeight: 2.8461,
-    anchorWeight: 1.9274
+    anchorWeight: 1.9274,
+    salienceBonus: 0.2731,
+    captureBoost: 0.1429,
+    peScore: 0.6173,
+    suppressionFactor: 0.7231,
+    assocScore: 1.4829,
+    idfWeight: 0.6317
   };
 
   const SENTINEL_NUMBERS = Object.values(SENTINEL_VALUES).map(n => n.toString());
@@ -73,7 +79,18 @@ console.log('--- Test Suite: Internal Scalar Boundary Request Capture (F-08) ---
     'epistemicGain',
     'mentionCount',
     'associativeScore',
-    'anchorWeight'
+    'anchorWeight',
+    'salienceBonus',
+    'captureBoost',
+    'captureCount',
+    'forwardSensitization',
+    'awakeTagged',
+    'awakeTaggedWindow',
+    'peScore',
+    'suppressionFactor',
+    'assimilationCount',
+    'assocScore',
+    'idfWeight'
   ];
 
   if (brain.internalRegulation) {
@@ -120,6 +137,43 @@ console.log('--- Test Suite: Internal Scalar Boundary Request Capture (F-08) ---
       lastCoactivatedWindow: 1,
       lastDecayedWindow: 1
     });
+  }
+  if (brain.memory && brain.memory.engramManager) {
+    brain.memory.engramManager.traces.set('tr-sentinel-stc', {
+      traceId: 'tr-sentinel-stc',
+      sourceWindowNo: 1,
+      createdWindow: 1,
+      initialStrength: 0.7731,
+      currentStrength: 0.5589,
+      lastRetrievedWindow: 1,
+      retrievalCount: 0,
+      dreamSupport: 0,
+      lastConsolidatedWindow: null,
+      captureCount: 1,
+      captureBoost: SENTINEL_VALUES.captureBoost,
+      lastCapturedWindow: 2,
+      awakeTaggedWindow: 2,
+      suppressionFactor: SENTINEL_VALUES.suppressionFactor,
+      lastSuppressedWindow: 2,
+      tier: 'ACTIVE',
+      contentRef: '哨兵记忆痕迹'
+    });
+  }
+  if (brain.memory && brain.memory.data) {
+    brain.memory.data.schemas = [
+      {
+        id: 'sch-999001',
+        domain: 'shared_pattern',
+        statement: '用户习惯在深夜聊设计方案',
+        sourceWindows: [1, 2],
+        status: 'ACTIVE',
+        supersedes: null,
+        createdWindow: 1,
+        lastAssimilatedWindow: 2,
+        assimilationCount: 2,
+        peScore: SENTINEL_VALUES.peScore
+      }
+    ];
   }
 
   // 3. 拦截捕获所有发往 LLM 的完整消息列表

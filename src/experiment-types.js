@@ -102,7 +102,12 @@ const DEFAULT_EXPERIMENT_MODULES = Object.freeze({
   allostasisPrior: false,
   engramGraph: false,
   epistemicForaging: false,
-  relationalAnchor: false
+  relationalAnchor: false,
+  synapticTaggingCapture: false,
+  hippocampalIndexing: false,
+  semanticSchemas: false,
+  peReconsolidation: false,
+  interferenceSuppression: false
 });
 
 module.exports = {

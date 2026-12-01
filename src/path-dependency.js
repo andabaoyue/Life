@@ -49,6 +49,7 @@ const { InternalRegulationManager } = require('./internal-regulation');
 const { BehaviorScheduler } = require('./behavior-scheduler');
 const { SubjectState } = require('./subject-state');
 const { evaluateAttentionGate } = require('./attention-gate');
+const { EngramTraceManager, computeEncodingSalience } = require('./memory-dynamics');
 
 function sha256(text) {
   return crypto.createHash('sha256').update(String(text || ''), 'utf8').digest('hex');
@@ -285,6 +286,7 @@ const RECOGNIZED_CONFIG_FIELDS = new Set([
   'engineVersion',
   'version',
   'dreamConfig',
+  'engramConfig',
   'temperature',
   'maxTokens'
 ]);
@@ -608,6 +610,18 @@ function runPathDependencyExperiment(options = {}) {
     // 保证 canonicalizeExperimentState 认证的初始状态与实际执行状态完全一致。
     applySubjectInitialState(subjectState, initialState?.subjectState);
 
+    const dynamicsEnabled = effectiveCfg.experimentModules?.memoryDynamics !== false;
+    const stcEnabled = Boolean(effectiveCfg.experimentModules?.synapticTaggingCapture);
+    const engramManager = dynamicsEnabled
+      ? new EngramTraceManager({
+          ...(effectiveCfg.engramConfig || {}),
+          synapticTaggingCapture: stcEnabled
+        })
+      : null;
+    let memoryWinSeq = 1;
+    let lastSensitizedWindow = 0;
+    let hasMemoryWindowEvents = false;
+
     // 依序执行历史序列事件
     for (const item of sequence) {
       const itemTimestamp = (execOpts.clock && typeof execOpts.clock.now === 'function')
@@ -615,7 +629,7 @@ function runPathDependencyExperiment(options = {}) {
         : (item?.payload?.timestamp || item?.timestamp || Date.now());
 
       if (typeof item === 'function') {
-        item({ reg, scheduler, subjectState, clock: execOpts.clock });
+        item({ reg, scheduler, subjectState, engramManager, clock: execOpts.clock });
       } else if (item && typeof item === 'object') {
         if (item.type === 'interaction') {
           reg.updateOnInteractionTurn({ ...(item.payload || {}), timestamp: itemTimestamp });
@@ -628,6 +642,32 @@ function runPathDependencyExperiment(options = {}) {
             canalization: effectiveCfg.experimentModules?.biographicalCanalization !== false,
             experimentModules: effectiveCfg.experimentModules
           });
+        } else if (item.type === 'memory_window' && engramManager) {
+          hasMemoryWindowEvents = true;
+          const winNo = memoryWinSeq++;
+          const payload = item.payload && typeof item.payload === 'object' ? item.payload : {};
+          const signals = payload.encodingSignals || item.encodingSignals || {};
+          const contentRef = String(payload.contentRef || item.contentRef || ('win-' + winNo));
+          let salienceBonus = 0.1;
+          let awakeTaggedWindow = null;
+          if (stcEnabled) {
+            const forwardSensitized = lastSensitizedWindow === (winNo - 1);
+            salienceBonus = computeEncodingSalience({ ...signals, forwardSensitized });
+            if (salienceBonus >= 0.25) awakeTaggedWindow = winNo;
+          }
+          engramManager.registerTrace({
+            traceId: 'tr-' + contentRef,
+            sourceWindowNo: winNo,
+            createdWindow: winNo,
+            salienceBonus,
+            awakeTaggedWindow,
+            contentRef
+          });
+          if (stcEnabled && salienceBonus >= 0.25) {
+            engramManager.applyRetroactiveCapture(winNo, salienceBonus);
+            lastSensitizedWindow = winNo;
+          }
+          engramManager.decayAll(winNo);
         }
       }
     }
@@ -636,6 +676,36 @@ function runPathDependencyExperiment(options = {}) {
     const stateReg = reg.getState();
     const behaviorWeights = scheduler.getModulatedWeights();
     const stateValues = subjectState.values;
+    let memoryAccessibility = null;
+    if (hasMemoryWindowEvents && engramManager) {
+      const tracesMap = {};
+      let totalStrength = 0;
+      let activeCount = 0;
+      let capturedCount = 0;
+      const all = engramManager.getAllTraces();
+      for (const tr of all) {
+        const key = tr.contentRef || tr.traceId;
+        const s = Number(tr.currentStrength) || 0;
+        totalStrength += s;
+        if (tr.tier === 'ACTIVE') activeCount++;
+        if ((Number(tr.captureCount) || 0) > 0) capturedCount++;
+        tracesMap[key] = {
+          currentStrength: s,
+          tier: tr.tier,
+          captureBoost: tr.captureBoost || 0
+        };
+      }
+      memoryAccessibility = {
+        traces: tracesMap,
+        summary: {
+          count: all.length,
+          totalStrength: Number(totalStrength.toFixed(4)),
+          meanStrength: all.length ? Number((totalStrength / all.length).toFixed(4)) : 0,
+          activeCount,
+          capturedCount
+        }
+      };
+    }
 
     // 面对一致的环境刺激执行注意力闸门测试
     const candidate = {
@@ -650,18 +720,22 @@ function runPathDependencyExperiment(options = {}) {
       clock: execOpts.clock
     });
 
-    return {
+    const out = {
       internalRegulation: stateReg,
       behaviorDistribution: behaviorWeights,
       attentionResult,
       subjectState: stateValues
     };
+    if (memoryAccessibility) {
+      out.memoryAccessibility = memoryAccessibility;
+    }
+    return out;
   }
 
   const trajectoryA = executeTrajectory(sequenceA, isolatedDirA, effectiveConfigA, initialStateA, effectiveProbeA, { clock });
   const trajectoryB = executeTrajectory(sequenceB, isolatedDirB, effectiveConfigB, initialStateB, effectiveProbeB, { clock });
 
-  // 计算多维分化指标 (4D Divergence: InternalRegulation, Behavior, Attention, SubjectState)
+  // 计算多维分化指标 (4D + Memory Accessibility)
   const regDiff = {
     energyDelta: trajectoryA.internalRegulation.energy - trajectoryB.internalRegulation.energy,
     restPressureDelta: trajectoryA.internalRegulation.restPressure - trajectoryB.internalRegulation.restPressure,
@@ -685,13 +759,40 @@ function runPathDependencyExperiment(options = {}) {
     subjectStateDiff[trait] = Number((valA - valB).toFixed(4));
   }
 
+  let memoryAccessibilityDiff = null;
+  let hasMemoryAccessibilityDivergence = false;
+  if (trajectoryA.memoryAccessibility || trajectoryB.memoryAccessibility) {
+    const sumA = (trajectoryA.memoryAccessibility && trajectoryA.memoryAccessibility.summary) || {};
+    const sumB = (trajectoryB.memoryAccessibility && trajectoryB.memoryAccessibility.summary) || {};
+    const totalStrengthDelta = Number((((sumA.totalStrength) || 0) - ((sumB.totalStrength) || 0)).toFixed(4));
+    const meanStrengthDelta = Number((((sumA.meanStrength) || 0) - ((sumB.meanStrength) || 0)).toFixed(4));
+    const activeCountDelta = (sumA.activeCount || 0) - (sumB.activeCount || 0);
+    const capturedCountDelta = (sumA.capturedCount || 0) - (sumB.capturedCount || 0);
+    memoryAccessibilityDiff = {
+      summary: { totalStrengthDelta, meanStrengthDelta, activeCountDelta, capturedCountDelta }
+    };
+    if (Math.abs(totalStrengthDelta) > 0.0001 || activeCountDelta !== 0 || capturedCountDelta !== 0) {
+      hasMemoryAccessibilityDivergence = true;
+    }
+  }
+
   const hasRegDivergence = regDiff.energyDelta !== 0 || regDiff.restPressureDelta !== 0 || regDiff.arousalDelta !== 0;
   const hasBehaviorDivergence = Object.values(behaviorDiff).some(d => Math.abs(d) > 0.001);
   const hasAttentionDivergence = trajectoryA.attentionResult.status !== trajectoryB.attentionResult.status ||
                                 trajectoryA.attentionResult.attended !== trajectoryB.attentionResult.attended;
   const hasSubjectStateDivergence = Object.values(subjectStateDiff).some(d => Math.abs(d) > 0.0001);
 
-  const pathDependencyEstablished = hasRegDivergence || hasBehaviorDivergence || hasAttentionDivergence || hasSubjectStateDivergence;
+  const pathDependencyEstablished = hasRegDivergence || hasBehaviorDivergence || hasAttentionDivergence || hasSubjectStateDivergence || hasMemoryAccessibilityDivergence;
+
+  const divergence = {
+    internalRegulation: regDiff,
+    behaviorDistribution: behaviorDiff,
+    attentionDivergence: hasAttentionDivergence,
+    subjectState: subjectStateDiff
+  };
+  if (memoryAccessibilityDiff) {
+    divergence.memoryAccessibility = memoryAccessibilityDiff;
+  }
 
   return Object.freeze({
     valid: true,
@@ -699,12 +800,7 @@ function runPathDependencyExperiment(options = {}) {
     preconditions,
     trajectoryA,
     trajectoryB,
-    divergence: {
-      internalRegulation: regDiff,
-      behaviorDistribution: behaviorDiff,
-      attentionDivergence: hasAttentionDivergence,
-      subjectState: subjectStateDiff
-    },
+    divergence,
     pathDependencyEstablished
   });
 }

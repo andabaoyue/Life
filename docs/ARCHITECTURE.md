@@ -36,14 +36,15 @@ src/memory-observe-epoch.js      观察档时期印迹与补注入回声子存�
 src/memory-lexicon.js            语言指纹词库与词汇动力学子存储
 src/memory-expectations.js       预期与承诺时间矢量子存储
 src/memory-relational-anchor.js  互惠关系锚定子存储（稳定称呼与跨窗互惠事实沉淀）
-src/engram-graph.js              共激活记忆联想图谱子存储（幂等衰减与弱边修剪）
+src/memory-schemas.js            CLS 语义图式子存储（跨窗同化验证、资格迹 TTL、PE 门控非破坏再巩固）
+src/engram-graph.js              共激活记忆联想图谱与海马二分概念索引（幂等衰减、IDF 扩散、SHY 防饱和）
 src/self-ledger.js 版本化生命档案 + provenance + Current Self 投影
 src/experiences-archive.js experiences.jsonl 原始实验底座（Append-Only、容错与诊断读取）
 src/subject-state.js     主体状态五维模型、Provenance 强验证、确定性 Reducer 与离线 Replay v2
 src/experience-schema.js 经验与事实三层分离规范：Event / Observation / Interpretation
 src/state-change.js      状态跃迁记录与因果解释强核验（StateChange）
 src/canalization.js  沃丁顿发育景观与经历依赖塑性衰减模型（Waddington Canalization）
-src/memory-dynamics.js 零 API 成本记忆动力学与突触修剪（艾宾浩斯幂律、三级状态流转）
+src/memory-dynamics.js 零 API 成本记忆动力学与突触修剪（艾宾浩斯幂律、STC 回溯捕获、M5 干扰抑制门、三级流转）
 src/dream-system.js  成本门禁式弗洛伊德梦境系统（本地认知张力门禁、两道防线、DREAM_GENERATED_ARTIFACT）
 src/internal-regulation.js 内部状态调节中枢（短时调节与长期特质双轨分离、严格事件驱动、唤醒度与门限反向耦合）
 src/allostasis-prior.js    关系节奏先验（间隔预测误差 Winsorize 队列，仅作用于 internalRegulation）
