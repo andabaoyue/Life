@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用问答与交流讨论区 (Discussions)
+    url: https://github.com/andabaoyue/Life/discussions
+    about: 提问、交流使用心得、分享与初澜相处的观察，或提议新功能
+  - name: 安全漏洞私密报告 (Security Policy)
+    url: https://github.com/andabaoyue/Life/security/policy
+    about: 如发现 API Key 泄露、路径穿越或越权等安全隐患，请勿发公开 Issue，走私密渠道

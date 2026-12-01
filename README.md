@@ -158,6 +158,23 @@ She arrives with no pre-written backstory and no scripted personality. Instead o
 - **Honest expectations**: Text bubbles only (no voice/TTS, no Live2D), bring your own DeepSeek or OpenAI-compatible API key (optimised for prompt-cache savings), unsigned Windows x64 builds only, and no alarms or calendar reminders.
 - **Quick start**: Download `Life-2.2.2-win-x64-portable.exe` from [Releases](https://github.com/andabaoyue/Life/releases/latest), double-click to run, then right-click → Settings → paste your API key. For source builds, run `npm install && npm start` with Node.js 20+ (zero runtime npm dependencies).
 - **Docs & License**: Browse [`docs/README.md`](docs/README.md) for architecture, test inventory, and pixel-art specs. Released under the [PolyForm Noncommercial License 1.0.0](LICENSE) (free for personal study, research, and non-commercial modification; commercial use requires written authorization). See [`BRANDING.md`](BRANDING.md) for naming guidelines.
+- **Feedback**: Found a bug? Open an [issue](https://github.com/andabaoyue/Life/issues/new?template=bug_report.md). Have a question, a feature idea, or a behavioural observation to share? Join the [Discussions](https://github.com/andabaoyue/Life/discussions). For security issues, please follow [`SECURITY.md`](SECURITY.md) instead of filing a public issue.
+
+---
+
+## Bug 反馈与社区交流
+
+Life 是一个长期在打磨中的实验项目，问题反馈和实际使用体验对它很重要。遇到问题时：
+
+| 想做什么 | 去哪里 |
+| :--- | :--- |
+| **报告 Bug / 崩溃 / 渲染异常** | [提交 Bug Issue](https://github.com/andabaoyue/Life/issues/new?template=bug_report.md)（请附上操作系统、Node.js 版本与复现步骤） |
+| **提议新功能或交互改进** | [提交功能建议](https://github.com/andabaoyue/Life/issues/new?template=feature_request.md) |
+| **提问 / 交流使用心得 / 分享观察** | [GitHub Discussions](https://github.com/andabaoyue/Life/discussions) |
+| **提交像素画或美术素材** | [提交美术提案](https://github.com/andabaoyue/Life/issues/new?template=pixel_art_proposal.md)（规范见 [`CONTRIBUTING.md`](CONTRIBUTING.md) 第二节） |
+| **报告安全漏洞** | 请勿发公开 Issue，参阅 [`SECURITY.md`](SECURITY.md) 走私密披露 |
+
+如果是「她好像不太对劲」这类行为观察——比如记忆召回不自然、主动搭话时机奇怪、梦境内容异常——也欢迎来 Discussions 说。这类反馈往往比崩溃报告更有价值，但需要你描述清楚当时在做什么、她说了什么。
 
 ---
 
