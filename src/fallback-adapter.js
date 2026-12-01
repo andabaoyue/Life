@@ -69,13 +69,24 @@ function createFallbackAdapter({
     try {
       const r = await secondary.complete(msgs, opts);
       if (r && r.usage) lastUsage = r.usage;
+      /* 🔴 2026-12-01 审计 B3（P1）：回落成功后必须透出"实际是谁执行的"。
+       *   否则遥测固定按主配置（deepseek）算人民币成本 —— 回落到本地 Ollama 时
+       *   会记出一笔根本不存在的账单，回落到第三方则记成别的厂商的价。
+       *   与 `usedLocalFallback` 分开：那个只说"是不是本地"，这个说"是哪个 provider"。 */
+      const executedProvider = (secondary && secondary.providerId)
+        || (secondary && secondary.cfg && secondary.cfg.provider)
+        || null;
       if (typeof onFallback === 'function') {
         onFallback({
           reason: cause ? (cause.errorType || (cause.name === 'TimeoutError' ? 'timeout' : 'server_error')) : 'breaker_open',
           primaryFailed: Boolean(cause),
           at: Date.now(),
-          ...(isSecondaryLocal ? { usedLocalFallback: true } : {})
+          ...(isSecondaryLocal ? { usedLocalFallback: true } : {}),
+          ...(executedProvider ? { executedProvider } : {})
         });
+      }
+      if (executedProvider && r && typeof r === 'object') {
+        return { ...r, executedProvider };
       }
       return r;
     } catch (fallbackErr) {
@@ -91,16 +102,25 @@ function createFallbackAdapter({
     try {
       const r = await secondary.stream(msgs, onDelta, opts);
       if (r && r.usage) lastUsage = r.usage;
+      const executedProvider = (secondary && secondary.providerId)
+        || (secondary && secondary.cfg && secondary.cfg.provider)
+        || null;
       if (typeof onFallback === 'function') {
         onFallback({
           reason: cause ? (cause.errorType || (cause.name === 'TimeoutError' ? 'timeout' : 'server_error')) : 'breaker_open',
           primaryFailed: Boolean(cause),
           at: Date.now(),
-          ...(isSecondaryLocal ? { usedLocalFallback: true } : {})
+          ...(isSecondaryLocal ? { usedLocalFallback: true } : {}),
+          ...(executedProvider ? { executedProvider } : {})
         });
       }
-      if (isSecondaryLocal && r && typeof r === 'object') {
-        return { ...r, usedLocalFallback: true };
+      // 🔴 审计 B3：`usedLocalFallback` 与 `executedProvider` 同时标出，两类消费者各取所需。
+      if ((isSecondaryLocal || executedProvider) && r && typeof r === 'object') {
+        return {
+          ...r,
+          ...(isSecondaryLocal ? { usedLocalFallback: true } : {}),
+          ...(executedProvider ? { executedProvider } : {})
+        };
       }
       return r;
     } catch (fallbackErr) {
@@ -150,7 +170,24 @@ function createFallbackAdapter({
     },
 
     async complete(msgs, opts = {}) {
-      const blockLocalFallback = Boolean(opts && opts.allowLocalFallback === false && isSecondaryLocal);
+      /* 🔴 2026-12-01 审计 B2（P1）：本地回落门禁由"显式 false 才拦"改为 **fail-closed**。
+       *
+       * ## 原来的 bug（已复现）
+       *   `opts.allowLocalFallback === false` 才算"拦"，不传 = 放行。
+       *   于是任何一个漏传的调用点都会在云端降级时悄悄改用本地 SLM 生成正文 ——
+       *   而自主拟稿的三处（selfNote / observerJournal / proposalDraft）恰恰全漏传，
+       *   正文会写进沙盒、下次关窗永久铸入 experiences.jsonl 与 growSelf。
+       *
+       * ## 为什么改成"只有显式 true 才放行"
+       *   漏传是**最可能发生的错误**，默认值必须落在安全那侧。
+       *   现在三处自主拟稿、关窗小结、合并、成长、梦境**都已显式传参**（读同一个配置开关
+       *   `deferCloseWindowOnLocalFallback === false`），所以本改动对既有路径零行为变化；
+       *   将来新加的调用点若忘了传，得到的是"安静延后"而不是"本地小模型冒充她"。
+       *
+       * ⚠️ 只收 complete()，**不动 stream()**：流式对话走本地 SLM 是 v2.2-c 的设计本意
+       *    （离线轻陪伴），那里要的是"她还能说话"，不是"她写下的东西进档案"。
+       */
+      const blockLocalFallback = Boolean(isSecondaryLocal && !(opts && opts.allowLocalFallback === true));
 
       // 未配置备用：退化为纯熔断保护（快速失败，不改变既有单端点行为）
       if (!secondary) {

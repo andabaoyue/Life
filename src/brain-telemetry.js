@@ -120,8 +120,14 @@ class TelemetryTracker {
   /**
    * summary=true 时只累计花费，不计入命中率。
    * 小结/合并是另一套前缀，混进主线会让命中率的数字失真。
+   *
+   * @param {object|null} usage provider 原始 usage
+   * @param {boolean} [summary]
+   * @param {string} [bucket]
+   * @param {?string} [executedProvider] 审计 B3：**实际执行**这次请求的 providerId。
+   *   回落到本地 SLM 或第三方端点时由 fallback-adapter 透出；主路正常时为 undefined。
    */
-  track(usage, summary = false, bucket = summary ? 'summary' : 'chat') {
+  track(usage, summary = false, bucket = summary ? 'summary' : 'chat', executedProvider = null) {
     const b = this.brain;
     // v2.2-c: 本地 SLM / OpenAI 兼容流式响应可能省略 usage（返回 null）；
     // 仅如实累计请求次数，不崩溃、也不伪造 0 token / 0 成本遥测或覆盖命中率。
@@ -136,11 +142,33 @@ class TelemetryTracker {
       b.saveStats();
       return;
     }
-    const hit = usage.prompt_cache_hit_tokens || 0;
-    const miss = usage.prompt_cache_miss_tokens || 0;
-    const out = usage.completion_tokens || 0;
-    // P5-A: 成本统计由当前 providerId 的 Cost Strategy 决定（不再由 DeepSeek concrete costOf 记账）。
-    const providerIdForCost = b.cfg.provider || require('./provider-policy').providerFor(b.cfg.baseURL);
+    /* 🔴 2026-12-01 审计 B3（P1）：两处失真，同一个根因 —— **没人问"这次到底谁回答的"**。
+     *
+     * ## 失真一：账单
+     *   原来恒用 `b.cfg.provider`（主配置）选 Cost Strategy。
+     *   回落到本地 Ollama 后按 deepseek 单价记了一笔人民币成本 —— 用户看到的是虚假账单；
+     *   回落到第三方端点则记成别家的价（同样错，只是错得不那么显眼）。
+     *   现在优先用 `executedProvider`。
+     *
+     * ## 失真二：命中率
+     *   原来直读 `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens`。
+     *   OpenAI 标准格式把命中数放在 `prompt_tokens_details.cached_tokens` 里，
+     *   直读那两个字段恒得 0/0 ⇒ 命中率被算成 0，与 `normalizeUsage` 已有的映射脱节。
+     *   现在命中/未命中/输出**统一经 normalizeUsage** 取值（它只做字段映射，
+     *   不做推断、不猜数字；provider 没返回就是 null）。
+     *
+     * ⚠️ 成本与命中率用**同一个** effectiveProvider：
+     *   用 A 的口径算 token、用 B 的单价算钱，又会造出一种新的不一致。
+     */
+    const effectiveProvider = executedProvider
+      || b.cfg.provider
+      || require('./provider-policy').providerFor(b.cfg.baseURL);
+    const normalized = normalizeUsage(usage, effectiveProvider);
+    const hit = normalized.cacheHitTokens || 0;
+    const miss = normalized.cacheMissTokens || 0;
+    const out = normalized.completionTokens || 0;
+    // P5-A: 成本统计由**实际执行** provider 的 Cost Strategy 决定（不再由主配置记账）。
+    const providerIdForCost = effectiveProvider;
     const costStrategy = getCostStrategy(providerIdForCost);
     let c = null;
     if (costStrategy) {
@@ -149,7 +177,7 @@ class TelemetryTracker {
         ...peakValleyPrice,
         pricingVersion: (b.cfg.price && b.cfg.price.pricingVersion) || undefined
       };
-      c = costStrategy.calculate(normalizeUsage(usage, providerIdForCost), pricingContext).cost;
+      c = costStrategy.calculate(normalized, pricingContext).cost;
     }
     // E-02: 未知成本（null）不得伪装为 0 —— 不累加、history 显式记 null
     const costKnown = c !== null;
@@ -170,7 +198,9 @@ class TelemetryTracker {
       timestamp: Date.now(),
       windowNo: b.memory ? b.memory.data.windowNo : 1,
       requestType: bucket,
-      promptTokens: usage.prompt_tokens || hit + miss,
+      // 🔴 审计 B3：promptTokens 同样取归一化结果 —— 原始字段缺失时 DeepSeek 语义由
+      //   normalizeUsage 内部按 hit+miss 做过算术，这里再手写一遍会两套口径。
+      promptTokens: normalized.promptTokens != null ? normalized.promptTokens : (hit + miss),
       promptCacheHitTokens: hit,
       promptCacheMissTokens: miss,
       completionTokens: out,
@@ -182,7 +212,7 @@ class TelemetryTracker {
       t: Date.now(), hit, miss, out, cost: costKnown ? +c.toFixed(6) : null,
       rate: (hit + miss) ? +(hit / (hit + miss) * 100).toFixed(1) : 0,
       kind: bucket,
-      prompt: usage.prompt_tokens || hit + miss
+      prompt: normalized.promptTokens != null ? normalized.promptTokens : (hit + miss)
     });
     if (b.stats.history.length > 300) b.stats.history.shift();
 

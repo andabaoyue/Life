@@ -1163,7 +1163,33 @@ class Brain {
     }
   }
 
-  get ready() { return !!this.cfg.apiKey; }
+  /* 🔴 2026-12-01 审计 B1（P1）：无密钥本地主端点被 ready 拦死，激活后永远"还没填 API Key"。
+   *
+   * ## 原来的 bug（已复现）
+   *   `get ready() { return !!this.cfg.apiKey; }` —— 只认 apiKey。
+   *   而 connections.js:507-508 与 openai-compatible-adapter.js:58-59 **都放行免密本地端点**
+   *   （Ollama `http://127.0.0.1:11434/v1` 本来就不需要 Key）：
+   *   `if (!apiKey && !isLocal) return { ok:false, error:'CREDENTIAL_UNAVAILABLE' }`。
+   *   ⇒ 一条本地连接在设置页测试通过、热切换成功，可一开口就抛「还没填 API Key」。
+   *
+   * ## 判据必须与另外两处同源
+   *   这里刻意复用同一个 `providerFor(baseURL) === 'local'`（而不是自己再写一遍
+   *   `127.0.0.1` 字符串判断）—— 三处判据一旦各写一份，"谁能免密"就会分裂。
+   *   额外放行 `cfg.provider === 'local'`：connections 侧解析运行时 cfg 时也是这两个条件
+   *   并列（`connection.providerId === 'local' && providerFor(baseURL) === 'local'`），
+   *   这里用"或"是为了让老配置里 provider 已标 local、但 baseURL 写法的边界情况不至于两种口径打架。
+   *
+   * ⚠️ 只放宽 ready，**没有任何一处放宽安全边界**：
+   *   本地端点仍然要过 policy / 适配层的实际连通性校验；公网空 Key 依旧 ready === false。
+   */
+  get ready() {
+    if (this.cfg && this.cfg.apiKey) return true;
+    if (!this.cfg) return false;
+    // providerFor 在别处是函数内局部 require（见 :172），本 getter 自己取一次，
+    // 避免依赖"谁先调用了哪个方法"这种隐式初始化顺序。
+    const { providerFor } = require('./provider-policy');
+    return this.cfg.provider === 'local' || providerFor(this.cfg.baseURL) === 'local';
+  }
 
   shutdown() {
     this.shutdownRequested = true;
@@ -1660,12 +1686,15 @@ class Brain {
     const ctrl = new AbortController();
     this.ctrl = ctrl;
 
-    let text, usage;
+    let text, usage, executedProvider;
     try {
       const r = await this.api.stream(messages, onDelta, {
         signal: ctrl.signal
       });
       text = r.text; usage = r.usage;
+      // 🔴 2026-12-01 审计 B3：fallback-adapter 在回落成功时透出 executedProvider；
+      //   主路正常时它是 undefined（遥测回落主配置，行为不变）。
+      executedProvider = r && r.executedProvider ? r.executedProvider : null;
     } catch (err) {
       // 只有「还是本次请求」时才回滚，避免被后来的请求抢跑
       if (this.ctrl === ctrl && this.pendingUser) {
@@ -1758,7 +1787,8 @@ class Brain {
     const wearNote = wearNotes.join('；') || null;
     this.memory.append('assistant', (clean || text)
       + (wearNote ? '\n[系统] 换装执行结果：' + wearNote : ''));
-    this.track(usage);
+    // 🔴 2026-12-01 审计 B3：把「这次实际是谁回答的」透传给遥测，回落时不再按主配置计价。
+    this.track(usage, false, 'chat', executedProvider);
 
     // Phase 0.5: 内部调节中枢更新 (模型回复产出负荷)
     if (this.internalRegulation) {
@@ -2336,8 +2366,8 @@ class Brain {
    * summary=true 时只累计花费，不计入命中率。
    * 小结/合并是另一套前缀，混进主线会让命中率的数字失真。
    */
-  track(usage, summary = false, bucket = summary ? 'summary' : 'chat') {
-    return this._telemetry.track(usage, summary, bucket);
+  track(usage, summary = false, bucket = summary ? 'summary' : 'chat', executedProvider = null) {
+    return this._telemetry.track(usage, summary, bucket, executedProvider);
   }
 
   report() {

@@ -177,7 +177,24 @@
             const target = { ...cat.equip, [slot.id]: it.id };
             if (slot.id === 'dress') { target.top = null; target.bottom = null; }
             if (slot.id === 'top' || slot.id === 'bottom') { target.dress = null; }
-            const plan = planOutfit(cat.equip, target);
+            /* 🔴 2026-12-01 审计 B4（P1）：`planOutfit` 只遍历 BASIC_SLOTS
+             *   （socks / dress / top / bottom / outerwear / shoes），
+             *   对 hair / hairAccessory / accessory 恒返回空数组 `[]`。
+             *   于是这三类脱下之后在 UI 里**永远无法重新穿上**（点了没反应，连报错都没有）。
+             *
+             * ## 为什么只有上下装/连衣裙走 planOutfit
+             *   那个函数的全部价值在 dress ↔ top/bottom 的互斥序：
+             *   off_ 先行、逐槽落子，保证每个中间态都过既有校验器。
+             *   头发、发饰、颈饰不参与任何互斥，走它只会得到空计划。
+             *
+             * ## 为什么不直接对全槽位都调 wardrobeSet
+             *   那样会绕过互斥序：先穿 dress 再脱 top 的中间态会被校验器拒，
+             *   用户看到的是「一键成套后某件没穿上」——所以两个分支都在。
+             */
+            const MUTEX_SLOTS = ['dress', 'top', 'bottom'];
+            const plan = MUTEX_SLOTS.includes(slot.id)
+              ? planOutfit(cat.equip, target)
+              : [{ slot: slot.id, itemId: it.id }];
             let r = { ok: true };
             for (const op of plan) {
               r = await api.wardrobeSet(op.slot, op.itemId.startsWith('off_') ? null : op.itemId);

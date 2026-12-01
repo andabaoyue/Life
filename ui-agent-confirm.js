@@ -178,11 +178,32 @@ function bind(el, onDecision, t, bindOpts = {}) {
     }
   }
 
+  /* 🔴 2026-12-01 审计 B6（P1）：卡片显隐必须能通知宿主，否则窗口停在 256×320 裁切正文。
+   *
+   * ## 原来的 bug（已复现）
+   *   本模块只管把 `#agentConfirm` 的 hidden 摘掉/挂上，**对外零通知**。
+   *   pet.js 那边负责「有浮层就扩窗、就暂停运动」（syncPanelViewport / syncMotionPriority），
+   *   但它的调用点全挂在设置/衣橱/观测面板的开关上 —— 确认卡片亮起时两个都没被调。
+   *   结果是：未打开任何面板时弹卡，窗口仍是桌宠基准尺寸，卡片正文被裁掉；
+   *   而桌宠在用户审阅授权的这段时间里继续满桌面游走。
+   *
+   * ## 为什么用回调而不是让本模块直接去调那两个函数
+   *   本模块的契约是「渲染一张卡」，它不该知道窗口、更不该知道运动优先级
+   *   （与队列放在 pet.js 而不是这里同一条理由，见 pet.js 的 D-27 注释）。
+   *   所以只暴露一个"我显隐了"的信号，怎么反应由宿主决定。
+   */
+  const notifyVisibility = (visible) => {
+    if (!bindOpts || typeof bindOpts.onVisibilityChange !== 'function') return;
+    try { bindOpts.onVisibilityChange(visible); } catch { /* 宿主侧异常绝不影响卡片本身 */ }
+  };
+
   function hide() {
+    const wasVisible = !!current;
     current = null;
     resetContentDrawer();
     el.classList.add('hidden');
     el.setAttribute('aria-hidden', 'true');
+    if (wasVisible) notifyVisibility(false);
   }
 
   // 🔴 SEC-01：展开按钮单次绑定（纯 textContent 渲染防 XSS，带加载态与错误回退）
@@ -326,6 +347,8 @@ function bind(el, onDecision, t, bindOpts = {}) {
 
     el.classList.remove('hidden');
     el.setAttribute('aria-hidden', 'false');
+    // 🔴 审计 B6：卡片真的亮了才通知（`vm.visible === false` 的早退分支不会走到这里）。
+    notifyVisibility(true);
     return true;
   }
 

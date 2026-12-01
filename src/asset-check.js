@@ -10,8 +10,43 @@ const path = require('path');
  * 3. catalog（衣柜清单）：若提供，逐项检查已登记的服装各图层部件文件。
  */
 
+/* 🔴 2026-12-01 审计 C4（P2）：清单漏掉了**像素模式实际加载**的资源。
+ *
+ * ## 原来的问题
+ *   这两条清单还是大图时代的形状（`assets/pet.png` / `base/base.png`）。
+ *   v1.0 像素换代后，真正上屏的是
+ *     · `assets/character/base/base_pixel_chibi.png`（素体基座，恒定上屏）
+ *     · `assets/character/anim/{idle,walk,idle_base,walk_base}/` 各 4 帧（ui-pet-stage.js 里逐帧列出）
+ *   而它们**一个都不在检查清单里** ⇒ 打包漏掉这些文件时，启动检查照样报"资源齐全"，
+ *   用户看到的是空白桌宠，且没有任何一处会告诉我们为什么。
+ *
+ * ## 为什么放在 LAYER_ASSETS 而不是 CRITICAL_ASSETS
+ *   CRITICAL 的语义是「缺了就彻底无法显示」。像素基座缺了确实会退到大图兜底
+ *   （pet.js 有 base.png 兜底路径），所以归在"分层渲染基础"这一档更准确，
+ *   由调用方按既有规则告警而不是硬失败 —— 不改变任何既有的失败等级语义。
+ */
 const CRITICAL_ASSETS = ['assets/pet.png'];
-const LAYER_ASSETS = ['assets/character/base/base.png'];
+const LAYER_ASSETS = [
+  'assets/character/base/base.png',
+  'assets/character/base/base_pixel_chibi.png',
+  // 帧动画：四个动作各 4 帧，与 ui-pet-stage.js 的帧表逐项对应
+  'assets/character/anim/idle/idle_0.png',
+  'assets/character/anim/idle/idle_1.png',
+  'assets/character/anim/idle/idle_2.png',
+  'assets/character/anim/idle/idle_3.png',
+  'assets/character/anim/walk/walk_0.png',
+  'assets/character/anim/walk/walk_1.png',
+  'assets/character/anim/walk/walk_2.png',
+  'assets/character/anim/walk/walk_3.png',
+  'assets/character/anim/idle_base/idle_base_0.png',
+  'assets/character/anim/idle_base/idle_base_1.png',
+  'assets/character/anim/idle_base/idle_base_2.png',
+  'assets/character/anim/idle_base/idle_base_3.png',
+  'assets/character/anim/walk_base/walk_base_0.png',
+  'assets/character/anim/walk_base/walk_base_1.png',
+  'assets/character/anim/walk_base/walk_base_2.png',
+  'assets/character/anim/walk_base/walk_base_3.png',
+];
 
 /**
  * 检查应用资源完整性

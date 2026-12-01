@@ -242,7 +242,19 @@ class PermissionPolicy {
     } catch {
       return false;
     }
-    if (this.followSymlink) return true;                 // 显式放开（调用方自负风险）
+    /* 🔴 2026-12-01 审计 C1（P2）：followSymlink 的短路让白名单整个失效。
+     *
+     * ## 原来的 bug
+     *   `if (this.followSymlink) return true;` 在**词法路径比对之前**就返回了。
+     *   而 followSymlink 的语义本该是"允许穿过符号链接去看真实目标"，
+     *   不是"允许任意 scope"。实测：`authorize('workspace.write', 'C:\\Windows\\x.txt')`
+     *   在 followSymlink=true 时 allowed:true —— 白名单形同虚设。
+     *
+     * ## 改法
+     *   删掉这条短路。词法路径**始终先命中 roots**；符号链接的物理边界由
+     *   agent-executor 的 realpath 强校验（SEC-02，无论 followSymlink 为何都执行）负责。
+     *   这样 followSymlink 只剩它真正该管的那一层语义，不再是一个万能放行开关。
+     */
     const target = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
     return roots.some((root) => {
       const r = process.platform === 'win32' ? root.toLowerCase() : root;

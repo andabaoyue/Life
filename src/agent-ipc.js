@@ -1075,6 +1075,25 @@ function registerAgentIpc(ipcGuard, agentContext, options = {}) {
             confirmation.revoke(proposalId, snap.retryCount > 1 ? 'RETRY_EXHAUSTED' : (result.code || 'EXECUTION_FAILED'));
           }
         }
+      } else if (!notYetAuthorized) {
+        /* 🔴 2026-12-01 审计 A2（P1）：非 workspace.write 执行失败时授权没被撤销，120s TTL 内可重放。
+         *
+         * ## 原来的 bug（已复现）
+         *   上面整段撤权逻辑包在 `if (snap)` 里，而**只有 workspace.write 会写 contentSnapshotStore**
+         *   （建案期 `contentMeta` 仅在 requiresContentSnapshot 能力上生成）。
+         *   于是 `workspace.remove` / `workspace.move` / `workspace.read` 失败时走的是 snap === undefined，
+         *   什么也不撤 —— 用户看到「删除失败」，但那条授权仍然有效，TTL 内可以再点一次、
+         *   或由任何能调 agent:execute 的一方重放。
+         *
+         * ## 为什么判据与上面那支**逐字一致**
+         *   撤权的语义是「这次失败是不是终态」。这里刻意复用同一个 `notYetAuthorized`：
+         *     · NOT_CONFIRMED（用户还没点）⇒ 不是失败，**绝不能**撤 —— 撤了用户就再也点不了；
+         *     · 其余（NOT_FOUND / SYMLINK_ESCAPE / AUTHORIZED_REJECTED …）⇒ 终态，撤。
+         *   若在这里另写一套判据，两支迟早漂移，而漂移的那侧就是"授权留着但内容已经不可信"。
+         */
+        if (confirmation && typeof confirmation.revoke === 'function') {
+          confirmation.revoke(proposalId, result.code || 'EXECUTION_FAILED');
+        }
       }
       const { ok, code, ...rest } = result;
       return { ok: false, ...rest, error: code };

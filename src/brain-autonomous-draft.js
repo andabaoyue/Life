@@ -253,7 +253,13 @@ class AutonomousDraftService {
       const res = await b.api.complete(
         [{ role: 'system', content: WANT_TO_LEAVE_SYS },
          { role: 'user', content: userContent }],
-        { maxTokens: 400, temperature: 0.7 }
+        /* 🔴 2026-12-01 审计 B2（P1）：漏传 allowLocalFallback ⇒ 云端降级时用本地 SLM 拟出正文。
+         *   正文会写进沙盒，下次关窗永久铸入 experiences.jsonl 与 growSelf ——
+         *   等于让本地小模型冒充"她自己写下的字"，直接击穿 v2.2-c 的双过程隔离。
+         *   判据与关窗/合并/成长/梦境四处**逐字一致**（都读同一个配置开关），
+         *   否则同一次关窗里"小结不许本地写、便签却许"，隔离就是破的。 */
+        { maxTokens: 400, temperature: 0.7,
+          allowLocalFallback: Boolean(b.cfg && b.cfg.deferCloseWindowOnLocalFallback === false) }
       );
       const text = String((res && res.text) || '').trim();
       if (res && res.usage) b.track(res.usage, true, 'selfNote');
@@ -326,7 +332,9 @@ class AutonomousDraftService {
       const res = await b.api.complete(
         [{ role: 'system', content: OBSERVER_JOURNAL_SYS },
          { role: 'user', content: userContent }],
-        { maxTokens: 400, temperature: 0.7 }
+        // 🔴 2026-12-01 审计 B2（P1）：同 askForSelfNote —— 漏传会让本地 SLM 冒充她的观察日记。
+        { maxTokens: 400, temperature: 0.7,
+          allowLocalFallback: Boolean(b.cfg && b.cfg.deferCloseWindowOnLocalFallback === false) }
       );
       const text = String((res && res.text) || '').trim();
       if (res && res.usage) b.track(res.usage, true, 'observerJournal');
@@ -401,7 +409,9 @@ class AutonomousDraftService {
       const res = await b.api.complete(
         [{ role: 'system', content: PROPOSAL_DRAFT_SYS },
          { role: 'user', content: sections.join('\n') }],
-        { maxTokens: 1600, temperature: 0.6 }
+        // 🔴 2026-12-01 审计 B2（P1）：同 askForSelfNote —— 拟稿正文最终也会落进沙盒。
+        { maxTokens: 1600, temperature: 0.6,
+          allowLocalFallback: Boolean(b.cfg && b.cfg.deferCloseWindowOnLocalFallback === false) }
       );
       const text = String((res && res.text) || '').trim();
       if (res && res.usage) b.track(res.usage, true, 'proposalDraft');

@@ -96,7 +96,12 @@ async function runConnectionTest(dir, connectionId, opts = {}) {
     return { ok: true, status: 'unverified', phase: 'validateConfig', reason: 'NO_PROBE_FOR_PROTOCOL: ' + conn.protocol };
   }
   try {
-    await adapter.complete([{ role: 'user', content: 'ping' }], { maxTokens: 1, temperature: 0 });
+    /* 🔴 2026-12-01 审计 B2 关联：complete() 的本地回落门禁已改为 fail-closed
+     *   （fallback-adapter 里只有显式 `allowLocalFallback: true` 才放行本地备用）。
+     *   连这条链路本身就是在问"这个端点通不通"，不是让谁生成要落档的正文，
+     *   所以显式放行 —— 否则一旦 adapter 被包成 fallback 链，探测会静默变成 PROBE_INCONCLUSIVE。
+     */
+    await adapter.complete([{ role: 'user', content: 'ping' }], { maxTokens: 1, temperature: 0, allowLocalFallback: true });
     return { ok: true, status: 'verified', phase: 'authProbe' };
   } catch (e) {
     const c = classifyTestError(e);

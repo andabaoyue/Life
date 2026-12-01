@@ -376,7 +376,25 @@ class ResearchService {
         }
 
         // P0-03 & P0-04: 执行严格 Archive Schema 强校验，未知或非法结构直接熔断
-        const vResult = validateArchiveRecord(normalized);
+        /* 🔴 2026-12-01 审计 A6（P1）：Replay 未放行 legacy，历史归档必触发 Fail-Stop。
+         *
+         * ## 原来的 bug（已复现）
+         *   这里调 `validateArchiveRecord(normalized)` 不传 `{ allowLegacy: true }`，
+         *   而 v0.9.3 / v0.9.4 时期的旧记录没有 schemaVersion
+         *   ⇒ 恒报 `MISSING_OR_INVALID_SCHEMA_VERSION` ⇒ Fail-Stop 熔断，
+         *   下面第 393 行那个 `isLegacyAdaptedRecord` 分支**永远走不到**（死代码）。
+         *   后果：任何含早期记录的归档都 replay 不出来 —— 而早期记录恰恰是最不该被丢的那批。
+         *
+         * ## 为什么判据要和 ArchiveIntegrityService.checkRecords 逐字对齐
+         *   同一个 `validateArchiveRecord` 在两个入口用了两套判据，就等于同一个归档
+         *   "体检合格、回放不合格"。这里直接复用 checkRecords 的两段式：
+         *     `isLegacyAdaptedRecord(...) && legacyStatus !== 'LEGACY_UNKNOWN'`
+         *   —— LEGACY_UNKNOWN 是"看得出像旧记录但认不出是哪个版本"，
+         *     **不能**凭这个就放行（那是拿"不认识"当"合法"）。
+         */
+        const legacyAdapted = isLegacyAdaptedRecord(normalized);
+        const allowLegacy = legacyAdapted && normalized.legacyStatus !== 'LEGACY_UNKNOWN';
+        const vResult = validateArchiveRecord(normalized, allowLegacy ? { allowLegacy: true } : undefined);
         if (!vResult.valid) {
           corruptDetected = true;
           failureInfo = {

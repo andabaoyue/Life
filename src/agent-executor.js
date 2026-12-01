@@ -282,7 +282,14 @@ class ControlledAgentExecutor {
         const roots = (this.policy.scopeRoots && typeof this.policy.scopeRoots.get === 'function')
           ? (this.policy.scopeRoots.get('workspace.write') || [])
           : [];
-        if (!roots.length) return true;
+        /* 🔴 2026-12-01 审计 C1（P2）：空根白名单 fail-open。
+         *
+         * `if (!roots.length) return true;` 的语义是"没配白名单 = 哪儿都能写"——
+         * 而 `_scopeAllowed` 对同样情形是 `return false`（未配置根目录 = 不得使用）。
+         * 两处口径相反，等于默认事务管理器比显式策略更宽松。
+         * 这类"忘了配"是最可能发生的状态，默认值必须落在安全那侧 ⇒ false。
+         */
+        if (!roots.length) return false;
         return roots.some((r) => isPathInsideRoot(real, this.resolveRealPath(r, this.fs) || path.resolve(r)));
       } : null,
     });
@@ -439,7 +446,27 @@ class ControlledAgentExecutor {
       structureEntries = extracted.items;
     }
 
-    const verdict = this.policy.authorize(proposal.capability, proposal.scope);
+    /* 🔴 2026-12-01 审计 A1（P1）：批量结构操作省略顶层 `scope` 时执行期必被 AUTHORIZED_REJECTED 拦死。
+     *
+     * ## 原来的 bug（已复现）
+     *   `workspace.mkdir` / `workspace.move` / `workspace.remove` 传 `targets: [...]` 而省略顶层
+     *   `scope` 时，建案与确认**都成功**（`evaluateProposal` 走 targets 分支逐项授权，
+     *   `createActionProposal` 把 `scope` 冻结成空串），执行到这里却无条件拿空串授权：
+     *   `_scopeAllowed` 对 `''` 直接 `return false` ⇒ 恒 deny ⇒ 用户点了【授权】也永远执行不了。
+     *
+     * ## 为什么 `${structureEntries[0].src}` 是对的、而不是"随手挑一个"
+     *   ① 它只用于**顶层**授权以获得 `verdict.matchedRoot`（下面 `roots` 要用），
+     *      真正的安全判定是紧接着 `for (const entry of structureEntries)` 的**全量逐项**授权，
+     *      一项不过就整单拒 —— 所以挑哪一项做顶层都不会放宽边界；
+     *   ② 挑第一项而不挑"最宽的那项"，是为了让 `matchedRoot` 与后面逐项校验的根一致：
+     *      若挑一个跨到另一个白名单根的项，`roots` 会错位，`isValidStructureScope` 随后就会误判。
+     *   ③ **只在 `!hasTopScope` 时才这么走**：带顶层 `scope` 的提案行为逐字节不变。
+     */
+    const hasTopScope = typeof proposal.scope === 'string' && proposal.scope.trim().length > 0;
+    const authScope = (isStructure && !hasTopScope && structureEntries && structureEntries.length > 0)
+      ? structureEntries[0].src
+      : proposal.scope;
+    const verdict = this.policy.authorize(proposal.capability, authScope);
     if (!verdict || verdict.allowed !== true) {
       this._audit({
         outcome: 'rejected',
@@ -1222,7 +1249,37 @@ class ControlledAgentExecutor {
     return { movedCount: moved.length, items: moved };
   }
 
-  _collectRemovePlan(targetPath, plan) {
+  /* 🔴 2026-12-01 审计 A2（P1）：删除计划未去重 —— 父子重叠路径会二次 unlink 抛 ENOENT，导致部分删除。
+   *
+   * ## 原来的 bug（已复现）
+   *   `_removeEntries` 先把**所有** target 的计划收集完，再统一删盘。
+   *   于是 `targets: ['nested', 'nested/a.txt']` 时：
+   *     收集阶段两项都还在盘上 ⇒ `nested/a.txt` 被写进计划**两次**；
+   *     删除阶段第一次 unlink 成功，第二次 ENOENT ⇒ 抛错。
+   *   危害不是"报个错"而是**删了一半停下来**：`nested` 目录已经空了但没 rmdir，
+   *   而授权在 120s TTL 内仍有效（见 agent-ipc.js 的 A2 修复）。
+   *
+   * ## 为什么用 seen 集合而不是"先排序去重"
+   *   排序去重只能处理"完全相同的路径"，处理不了父子重叠
+   *   （`nested` 与 `nested/a.txt` 是两个不同的字符串，但前者包含后者）。
+   *   `seen` 在**递归入口**拦，父目录递归时自然把子孙全部标记，
+   *   于是后到的子项直接返回 —— 任意顺序传入都只删一次，且顺序天然是"先子后父"。
+   */
+  _collectRemovePlan(targetPath, plan, seen) {
+    /* Windows 下同一个路径可以有多种写法（盘符大小写、分隔符），
+     * 与 `_scopeAllowed` 的口径保持一致：归一化绝对路径 + win32 小写。 */
+    let normKey = null;
+    try {
+      const abs = path.resolve(targetPath);
+      normKey = process.platform === 'win32' ? abs.toLowerCase() : abs;
+    } catch {
+      normKey = String(targetPath);
+    }
+    if (seen) {
+      if (seen.has(normKey)) return;
+      seen.add(normKey);
+    }
+
     let st;
     try {
       st = this._lstatBest(targetPath);
@@ -1243,7 +1300,7 @@ class ControlledAgentExecutor {
         if (ent && typeof ent.isSymbolicLink === 'function' && ent.isSymbolicLink()) {
           throw Object.assign(new Error('SYMLINK_ESCAPE'), { code: 'SYMLINK_ESCAPE' });
         }
-        this._collectRemovePlan(path.join(targetPath, name), plan);
+        this._collectRemovePlan(path.join(targetPath, name), plan, seen);
       }
       plan.push({ path: targetPath, isDir: true });
     } else {
@@ -1260,8 +1317,10 @@ class ControlledAgentExecutor {
   _removeEntries(resolvedItems) {
     const plan = [];
     const removedNames = [];
+    // 🔴 审计 A2：整批共用一个 seen —— 每次 `_removeEntries` 是一次独立的删除动作。
+    const seen = new Set();
     for (const item of resolvedItems || []) {
-      this._collectRemovePlan(item.src, plan);
+      this._collectRemovePlan(item.src, plan, seen);
       removedNames.push(item.srcRel);
     }
     for (const node of plan) {

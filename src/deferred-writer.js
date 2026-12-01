@@ -98,8 +98,25 @@ class DeferredWriter {
     this._dirty = false;
     try {
       this._writeFn();
+      this._retryCount = 0;
     } catch (err) {
+      /* 🔴 2026-12-01 审计 C3（P2）：flush 失败曾把调度一起丢掉。
+       *
+       * ## 原来的 bug
+       *   `flush()` 开头 `cancel()` 清掉了定时器，失败时只把 `_dirty` 恢复成 true，
+       *   **没有重新安排**。于是调用方 catch 掉异常之后，数据就永久停在脏状态：
+       *   下一次 markDirty 之前，没有任何定时器会来写它。
+       *   真实后果是「磁盘写满那一刻的账目，等下次有人再标记才落盘」——
+       *   而正好那次可能就是进程退出。
+       *
+       * ## 该重排到多快
+       *   用指数退避的当前档（与后台重试同一个算法），但**必须重新排**。
+       *   只排一次、不循环 —— markDirty 仍然可以取消/重置它，语义不变。
+       */
       this._dirty = true;
+      this._retryCount = (this._retryCount || 0) + 1;
+      const retryDelay = Math.min(30000, this._retryBaseMs * Math.pow(2, Math.min(4, this._retryCount - 1)));
+      this._schedule(retryDelay);
       throw err;
     }
   }

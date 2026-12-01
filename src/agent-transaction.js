@@ -304,32 +304,62 @@ class WriteTransactionManager {
     if (tx.rolledBack) return true;
     this._assertValidTarget(tx.target, 'rollback');
 
-    if (tx.isNew) {
-      // 不变式 1：新建的回滚是删除。
-      if (fs.existsSync(tx.target)) fs.unlinkSync(tx.target);
-    } else {
-      //还原源二选一：落盘备份（正常模式）或内存原字节（无 dir 退化模式）。
-      let originalBytes = null;
-      if (tx.backupPath && fs.existsSync(tx.backupPath)) {
-        originalBytes = fs.readFileSync(tx.backupPath);
-      } else if (tx.originalBytes) {
-        originalBytes = tx.originalBytes;
+    /* 🔴 2026-12-01 审计 A3（P1）：OS I/O 异常未被识别为 ROLLBACK_FAILED，上层会误判"回滚成功"。
+     *
+     * ## 原来的 bug（已复现）
+     *   下面这段主体若抛 `ENOSPC` / `EPERM` / `EACCES` / WAL 写失败，
+     *   错误原样穿透 —— 它的 `code` 是 OS 的 code（或根本没有 code）。
+     *   而上层 `agent-executor.js` 判「回滚失败」只认三种：
+     *     ROLLBACK_HASH_MISMATCH / BACKUP_MISSING / /ROLLBACK/i.test(code)
+     *   ⇒ ENOSPC 落不进任何一支 ⇒ `rollbackFailed: false` ⇒ `agent-ipc.js` 把它当
+     *     **可重试 I/O 故障**，保留快照与授权 —— 而此时目标文件正处于"删了一半"的脏态。
+     *
+     * ## 判据为什么是"白名单原样重抛 + 其余一律包装"
+     *   反过来（黑名单：只把已知 OS 错误包起来）永远漏 —— 没列进去的新 errno 又会穿透。
+     *   这里只放行两类**本来就该原样上抛**的：
+     *     · BACKUP_MISSING / ROLLBACK_HASH_MISMATCH —— 已带明确语义，上层据此判定；
+     *     · 任何 `/ROLLBACK/i` 的 code —— 已经是本层自己包装过的（如上面重命名路径的回滚）。
+     *   其余（含无 code 的原始 Error）统一包成 ROLLBACK_FAILED，**宁严勿宽**：
+     *   把一次真实的可重试故障判成不可重试，代价是用户再点一次；
+     *   把一次脏态判成可重试，代价是在半个文件上继续写。
+     */
+    try {
+      if (tx.isNew) {
+        // 不变式 1：新建的回滚是删除。
+        if (fs.existsSync(tx.target)) fs.unlinkSync(tx.target);
       } else {
-        throw Object.assign(new Error('BACKUP_MISSING'), { code: 'BACKUP_MISSING' });
+        //还原源二选一：落盘备份（正常模式）或内存原字节（无 dir 退化模式）。
+        let originalBytes = null;
+        if (tx.backupPath && fs.existsSync(tx.backupPath)) {
+          originalBytes = fs.readFileSync(tx.backupPath);
+        } else if (tx.originalBytes) {
+          originalBytes = tx.originalBytes;
+        } else {
+          throw Object.assign(new Error('BACKUP_MISSING'), { code: 'BACKUP_MISSING' });
+        }
+        writeFileAtomic(tx.target, originalBytes);
+        // 不变式 2：哈希闭环校验，字节级一致才算还原成功。
+        const after = sha256OfFile(tx.target);
+        if (after !== tx.originalHash) {
+          throw Object.assign(new Error('ROLLBACK_HASH_MISMATCH'), { code: 'ROLLBACK_HASH_MISMATCH' });
+        }
       }
-      writeFileAtomic(tx.target, originalBytes);
-      // 不变式 2：哈希闭环校验，字节级一致才算还原成功。
-      const after = sha256OfFile(tx.target);
-      if (after !== tx.originalHash) {
-        throw Object.assign(new Error('ROLLBACK_HASH_MISMATCH'), { code: 'ROLLBACK_HASH_MISMATCH' });
-      }
-    }
 
-    tx.status = 'rolled_back';
-    tx.rolledBack = true;
-    this._appendWal({
-      txId: tx.txId, target: tx.target, status: 'rolled_back', at: Date.now(),
-    });
+      tx.status = 'rolled_back';
+      tx.rolledBack = true;
+      this._appendWal({
+        txId: tx.txId, target: tx.target, status: 'rolled_back', at: Date.now(),
+      });
+    } catch (err) {
+      const code = err && err.code ? String(err.code) : '';
+      if (code === 'BACKUP_MISSING' || code === 'ROLLBACK_HASH_MISMATCH' || /ROLLBACK/i.test(code)) {
+        throw err;
+      }
+      throw Object.assign(
+        new Error('ROLLBACK_FAILED: ' + String((err && err.message) || err)),
+        { code: 'ROLLBACK_FAILED', cause: err }
+      );
+    }
     if (tx.backupPath && tx.persist) {
       try { fs.unlinkSync(tx.backupPath); } catch { /* 同上 */ }
     }

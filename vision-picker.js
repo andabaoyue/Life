@@ -42,19 +42,36 @@
    *     ③ window.close() —— 即使 IPC 全挂，浏览器原生关闭仍有效
    */
   function finish() {
-    let viaIpc = false;
+    /* 🔴 2026-12-01 审计 B5（P1）：closePicker 是**异步**的，原来的写法让保底永远走不到。
+     *
+     * ## 原来的 bug（已复现）
+     *   `api.vision.closePicker(); viaIpc = true;` —— 同步调用后立刻把 viaIpc 置真。
+     *   而 closePicker 返回的是 Promise：它 reject 时，`!viaIpc` 已经是 false，
+     *   `window.close()` 那条保底**一次都不会执行** ⇒ 全屏透明遮罩永久滞留，
+     *   用户只能强杀进程（2026-10-21 那次事故的同型复发）。
+     *
+     * ## 现在的三层
+     *   ① 同步 throw（api 不存在 / 不是函数）→ 直接 window.close()；
+     *   ② 异步 reject → `.catch()` 里才 window.close()；
+     *   ③ 成功 → 由主进程 destroy，本窗自然消失（补一次 close 是空操作，无害）。
+     *   `Promise.resolve(...)` 包一层是为了同时兼容"返回 undefined 的旧实现"。
+     */
+    let closePromise = null;
     try {
       if (api && api.vision && typeof api.vision.closePicker === 'function') {
-        api.vision.closePicker();
-        viaIpc = true;
+        closePromise = Promise.resolve(api.vision.closePicker());
       }
-    } catch (e) { viaIpc = false; }
-
-    // 无论 IPC 是否成功，都再补一次原生关闭：
-    // 主进程 destroy 后本行是空操作；若 IPC 失败，它就是唯一的逃生门。
-    if (!viaIpc) {
-      try { window.close(); } catch (e) { /* 最后手段，失败也不再抛 */ }
+    } catch (e) {
+      closePromise = null;
     }
+
+    if (!closePromise) {
+      try { window.close(); } catch (e) { /* 最后手段，失败也不再抛 */ }
+      return;
+    }
+    closePromise.catch(() => {
+      try { window.close(); } catch (e) { /* 同上 */ }
+    });
   }
 
   document.addEventListener('mousedown', (e) => {
@@ -94,33 +111,55 @@
     }
 
     // 🔴 本窗就是全屏，clientX/Y 即屏幕坐标 —— 不需要加窗口偏移；透传所在显示器 displayId 给主进程对齐多屏
-    const displayId = new URLSearchParams(window.location.search).get('displayId');
-    const res = api && api.vision
-      ? await api.vision.capture({
-          rect: { x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) },
-          ...(displayId ? { displayId } : {})
-        })
-      : null;
+    /* 🔴 2026-12-01 审计 B5（P1）：capture / stage 任一 reject 都会跳过 finish()，遮罩永久滞留。
+     *
+     * ## 原来的 bug（已复现）
+     *   这一段是 `await api.vision.capture(...)` 与 `await api.vision.stage(...)` 裸在外面，
+     *   没有 try/catch。只要任一 Promise reject（IPC 通道没注册、主进程截图抛错、
+     *   权限被拒……），异常就冲出这个 async 监听器 ⇒ `finish()` 根本不执行 ⇒
+     *   全屏透明窗盖住整个桌面，ESC 也在同一个窗口里被一起吞掉。
+     *
+     * ## 规矩
+     *   捕获与暂存是**可能失败的外设操作**，不是不变量；它们的失败必须止步于
+     *   「给用户一行客观提示」，绝不能让收尾动作跟着一起跳过。
+     *   所以整段包 try / catch / finally，收尾放 finally —— **无论走哪条路都会关窗**。
+     */
+    try {
+      const displayId = new URLSearchParams(window.location.search).get('displayId');
+      const res = api && api.vision
+        ? await api.vision.capture({
+            rect: { x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) },
+            ...(displayId ? { displayId } : {})
+          })
+        : null;
 
-    if (res && res.ok) {
-      const staged = await api.vision.stage({
-        dataUrl: res.dataUrl, width: res.width, height: res.height
-      });
-      // 🔴 成功也要回执：否则主窗不知道"图已经存好了"，用户看不出有没有生效
-      if (api && typeof api.visionNotify === 'function') {
-        api.visionNotify({
-          ok: !!(staged && staged.ok),
-          errorType: staged && staged.ok ? null : 'stage_failed'
+      if (res && res.ok) {
+        const staged = await api.vision.stage({
+          dataUrl: res.dataUrl, width: res.width, height: res.height
         });
+        // 🔴 成功也要回执：否则主窗不知道"图已经存好了"，用户看不出有没有生效
+        if (api && typeof api.visionNotify === 'function') {
+          api.visionNotify({
+            ok: !!(staged && staged.ok),
+            errorType: staged && staged.ok ? null : 'stage_failed'
+          });
+        }
+      } else {
+        // 失败也要让用户知道，但只一行客观事实，不弹窗
+        if (api && typeof api.visionNotify === 'function') {
+          api.visionNotify({ ok: false, errorType: (res && res.errorType) || 'capture_failed' });
+        }
       }
-    } else {
-      // 失败也要让用户知道，但只一行客观事实，不弹窗
-      if (api && typeof api.visionNotify === 'function') {
-        api.visionNotify({ ok: false, errorType: (res && res.errorType) || 'capture_failed' });
-      }
+    } catch (err) {
+      // 异常本身也是一条"没成功"的事实，照样回执，绝静默
+      try {
+        if (api && typeof api.visionNotify === 'function') {
+          api.visionNotify({ ok: false, errorType: 'ipc_error' });
+        }
+      } catch { /* 回执也失败就只能静默 —— 但下面 finally 仍会关窗 */ }
+    } finally {
+      finish();
     }
-
-    finish();
   });
 
   // ESC / 右键 = 取消（不截图）

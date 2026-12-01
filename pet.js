@@ -312,7 +312,33 @@ const agentConfirmCard = (typeof window.AgentConfirm !== 'undefined' && window.A
     {
       onFetchContent: (proposalId) => (api && api.agent && typeof api.agent.getProposalContent === 'function'
         ? api.agent.getProposalContent(proposalId)
-        : null)
+        : null),
+      /* 🔴 2026-12-01 审计 B6（P1）：确认卡片显隐要联动扩窗与运动优先级。
+       *
+       * ## 原来的 bug（已复现）
+       *   未打开设置/衣橱/观测面板时弹卡，`#agentConfirm` 摘掉 hidden 之后
+       *   **没有任何人调 syncPanelViewport() / syncMotionPriority()**：
+       *     · 窗口停在桌宠基准 256×320 ⇒ 卡片正文被裁，用户看不到"要授权的是什么"；
+       *     · 桌宠在用户审阅授权的这段时间里继续满桌面游走，卡片跟着窗口一起飘。
+       *
+       * ## 为什么延迟一拍
+       *   `ui-agent-confirm` 的 show() 是先摘 hidden 再回调、hide() 是先置 current=null
+       *   再挂 hidden —— 回调触发的那一刻 DOM class 未必已经定型。延时到宏任务再同步，
+       *   读到的就是最终状态（与 drainCardsNextTick 用 setTimeout(0) 是同一套路）。
+       *   ⚠️ 这**不是轮询**（D-001 禁的是连续定时器）：每次显隐只排一次，不循环。
+       *
+       * ## 两个同步函数内部都自己再判一次可见态
+       *   syncPanelViewport 用 anyOverlayOpen()（已含 agentConfirm），
+       *   syncMotionPriority 用同一个判据 —— 所以这里不需要传参，也就不会传错。
+       */
+      onVisibilityChange: () => {
+        try {
+          setTimeout(() => {
+            try { syncPanelViewport(); } catch { /* 视窗同步失败不影响卡片 */ }
+            try { syncMotionPriority(); } catch { /* 同上 */ }
+          }, 0);
+        } catch { /* 静默 */ }
+      }
     }
   )
   : null;
@@ -499,6 +525,14 @@ function syncPanelViewport() {
       || (panel && !panel.classList.contains('hidden'))) w = 560;
   // v1.0 拓宽（用户拍板）：个体观测 620 —— 六分区一行横排 + 内容区宽敞
   if (researchPanel && !researchPanel.classList.contains('hidden')) w = 620;
+  /* 🔴 2026-12-01 审计 B6（P1）：`#agentConfirm` 也要纳入扩窗判断。
+   *   原来 `open` 来自 anyOverlayOpen()（那里**已经**把 agentConfirm 算进去了），
+   *   所以窗口会"打开"——但宽度停在 440，而卡片正文按 560 设计 ⇒ 右侧被裁。
+   *   这里与衣橱同为 560：卡片与衣橱是同一档宽度的正文型浮层。
+   *   ⚠️ 判据用**可见态**而不是 open：设置/观测在场时宽度由它们决定（更宽者胜）。 */
+  const acEl = document.getElementById('agentConfirm');
+  if (acEl && !acEl.classList.contains('hidden')
+      && !(researchPanel && !researchPanel.classList.contains('hidden'))) w = Math.max(w, 560);
   // v1.0 缩放退役：收口不再手动 resize —— panel-viewport(open=false) 自带基准复位
   api.panelViewport(open, w, 680);
 }

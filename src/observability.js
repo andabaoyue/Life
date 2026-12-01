@@ -164,7 +164,7 @@ const OBSERVABILITY_SPECS = Object.freeze([
     group: 'vitals',
     labelKey: 'obs.vitals.mood',
     text: '心境底色（48h 半衰）',
-    range: [-100, 100],
+    range: [0, 100],
     read: safeRead((ctx) => {
       const reg = ctx && ctx.brain && ctx.brain.internalRegulation;
       if (!reg || typeof reg.getMood !== 'function') return null;
@@ -300,7 +300,27 @@ const OBSERVABILITY_SPECS = Object.freeze([
         fulfilled,
         broken,
         words: lexicon.length,
-        reusedWords: lexicon.filter((x) => x && Array.isArray(x.uses) && x.uses.length > 0).length
+        /* 🔴 2026-12-01 审计 C3（P2）：`reusedWords` 曾恒为 0 —— 判据问了一个永远不成立的字段。
+         *
+         * ## 原来的 bug
+         *   `lexicon.filter((x) => Array.isArray(x.uses) && x.uses.length > 0).length`
+         *   而 `memory-lexicon.js` 建条目时写的是 `uses: []`，之后**再也没有任何地方往里 push**
+         *   ⇒ 条件恒假 ⇒ 面板永远显示 0。它不是"当前没有复用"，是"这个数字从来没算过"。
+         *
+         * ## 改成读真实维护的字段
+         *   词条真正被复用时会做两件事（memory-lexicon.js:43/45）：
+         *     · `weight` 从 1 起每次 +0.2（上限 3）
+         *     · `lastUsedWindow` 刷新到当前窗口
+         *   所以"被复用过的词" = **权重已高于初始值 1**，或**最后一次使用窗口已越过创建窗口**。
+         *   两个判据都指向同一批词，用或连起来是为了兼容旧档里只写了一边的条目。
+         * ⚠️ 不新增写入路径：面板只报"词表自己维护的事实"，绝不为了一个数字去改词表语义。
+         */
+        reusedWords: lexicon.filter((x) => x && (
+          Number(x.weight) > 1
+          || (Number.isFinite(Number(x.lastUsedWindow))
+            && Number.isFinite(Number(x.windowNo))
+            && Number(x.lastUsedWindow) > Number(x.windowNo))
+        )).length
       };
     })
   },

@@ -99,13 +99,58 @@ function createConnectionsController(ctx) {
       const patch = safeObj(safeOpts.patch);
       const credential = safeOpts.credential;
       const hasNewCred = typeof credential === 'string' && credential.trim().length > 0;
-      const r = connectionsMod.updateConnection(app.getPath('userData'), connectionId, patch, {
+      const dir = app.getPath('userData');
+      /* 🔴 2026-12-01 审计 A4（P1）：跨域改 baseURL 后凭据写失败时，配置停在"新端点 + 旧密钥"。
+       *
+       * ## 原来的 bug（已复现）
+       *   hasNewCred 时先以 allowOriginChange: true 把新 baseURL 落盘（下面第 102 行），
+       *   再写凭据；凭据写失败就 `return { ok:false, error:'CREDENTIAL_WRITE_FAILED' }`——
+       *   **配置不回滚**。结果是：连接已指向 origin-b，磁盘里仍是 origin-a 的旧 API Key。
+       *   下一次连接测试/激活就会**把旧端点的密钥发去新端点**。
+       *
+       * ## 修法三段（顺序不可换）
+       *   ① 更新前先读当前连接快照 `prevConn`（必须是**更新前**那份，否则拿到的是已改过的）；
+       *   ② 凭据写失败 ⇒ 立刻用同一份 prev 字段回滚配置（allowOriginChange: true，
+       *      因为此时的"上次 origin"就是 prev 那个，回滚动作本身不该再被 origin 闸门拦）；
+       *   ③ 回滚也失败（或压根没取到 prevConn）⇒ **fail-closed 删旧凭据**，而不是留下它。
+       *      理由：留下旧密钥只会让下一次请求把它发去一个未知端点；
+       *      删掉最坏是用户要重新填一次 Key —— 两个坏结果里这个可恢复。
+       */
+      const stBefore = hasNewCred ? connectionsMod.loadStore(dir) : null;
+      const prevConn = (stBefore && stBefore.ok && stBefore.store)
+        ? stBefore.store.connections.find((x) => x.connectionId === connectionId) || null
+        : null;
+
+      const r = connectionsMod.updateConnection(dir, connectionId, patch, {
         allowOriginChange: hasNewCred
       });
       if (!r.ok) return r;
       if (hasNewCred) {
-        const w = secureCreds.setCredential(r.connection.credentialRef, credential.trim(), { dir: app.getPath('userData'), getSS });
-        if (!w.ok) return { ok: false, error: 'CREDENTIAL_WRITE_FAILED: ' + (w.error || '') };
+        const w = secureCreds.setCredential(r.connection.credentialRef, credential.trim(), { dir, getSS });
+        if (!w.ok) {
+          let rolledBack = false;
+          if (prevConn) {
+            try {
+              const rb = connectionsMod.updateConnection(dir, connectionId, {
+                displayName: prevConn.displayName,
+                providerId: prevConn.providerId,
+                protocol: prevConn.protocol,
+                baseURL: prevConn.baseURL,
+                activeModel: prevConn.activeModel,
+              }, { allowOriginChange: true });
+              rolledBack = Boolean(rb && rb.ok);
+            } catch {
+              rolledBack = false;
+            }
+          }
+          if (!rolledBack) {
+            // fail-closed：配置停在新端点而旧密钥还在盘上 ⇒ 必须把旧密钥清掉，绝不让它被发出去。
+            try {
+              secureCreds.deleteCredential(r.connection.credentialRef, { dir, getSS });
+            } catch { /* 删不掉也只能如实报错，绝不假装成功 */ }
+          }
+          return { ok: false, error: 'CREDENTIAL_WRITE_FAILED: ' + (w.error || '') };
+        }
       }
       return { ok: true };
     });

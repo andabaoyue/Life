@@ -97,7 +97,7 @@ const READ_VERBS = [
 ];
 
 /** 目标提示词：出现其一即认为「提到了具体位置」。 */
-const TARGET_HINTS = ['桌面', 'lifeandbox', '沙盒', '桌面上'];
+const TARGET_HINTS = ['桌面', 'lifesandbox', '沙盒', '桌面上'];
 
 /**
  * 🔴 D-6a 修法：文件名判据从「句尾有扩展名」换成「**白名单扩展名**」。

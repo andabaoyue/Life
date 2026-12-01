@@ -1381,6 +1381,29 @@ ArchiveIntegrityService._applyGenesisAnchorCheck = function (report, archiveFile
 
   const genesis = anchor && anchor.genesis;
 
+  /* 🔴 2026-12-01 审计 C3（P2）：`corrupt` 必须先于 `!genesis` 判定。
+   *
+   * ## 原来的顺序为什么是 fail-open
+   *   锚点文件读坏/不是 JSON 时 `anchor` 为 null ⇒ `genesis` 也为 null ⇒
+   *   先命中下面的 `if (!genesis)` 分支，被当成「旧版只有 Tail Anchor、尚未记录 Genesis」——
+   *   那是**允许继续读、只降级为 UNCERTIFIED** 的良性状态。
+   *   于是一个被写坏的锚点文件（真实损坏）被静默当成"老版本"放过去了。
+   *
+   * ## 两种情形的处置必须不同
+   *   · 锚点文件读不出来 → 我们**不知道**原本有没有 genesis，属于不可证 ⇒ INVALID；
+   *   · 锚点完好但没有 genesis 字段 → 确知是旧版格式 ⇒ UNCERTIFIED（可读不可认证）。
+   *   先判 corrupt，这两种才不会串。
+   */
+  if (corrupt) {
+    const corruptResult = Object.assign({}, report, {
+      genesis_anchor: 'invalid',
+      genesis_anchor_diagnostics: [{ error: 'GENESIS_ANCHOR_CORRUPTED' }]
+    });
+    corruptResult.integrity = INTEGRITY_STATUS.INVALID;
+    corruptResult.replayStatus = REPLAY_STATUS.INVALID;
+    return corruptResult;
+  }
+
   // 旧版只有 Tail Anchor、尚未记录 Genesis：可继续读取，但不能认证。
   if (!genesis) {
     const result = Object.assign({}, report, {
@@ -1394,8 +1417,7 @@ ArchiveIntegrityService._applyGenesisAnchorCheck = function (report, archiveFile
     return result;
   }
 
-  if (corrupt ||
-      !Number.isInteger(genesis.archiveSeq) ||
+  if (!Number.isInteger(genesis.archiveSeq) ||
       genesis.archiveSeq < 1 ||
       typeof genesis.recordId !== 'string' ||
       !genesis.recordId.trim() ||

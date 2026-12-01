@@ -96,6 +96,25 @@ class ExperiencesArchive {
     this._appendCache = null;
 
     const { records, diagnostics } = this.readAllWithDiagnostics();
+    /* 🔴 2026-12-01 审计 A5（P1）：读盘瞬态失败被当成"空归档"，fail-open 续写会覆写链外锚点。
+     *
+     * ## 原来的 bug（已复现）
+     *   `readAllWithDiagnostics` 的 catch 分支返回 `{ records: [], skippedCount: 0 }`——
+     *   与"文件存在但一条记录都没有"**形状完全相同**。而下面只查 `skippedCount > 0`：
+     *   EBUSY / EACCES / EMFILE 时 skippedCount 恰好是 0 ⇒ 走到 `return { valid: true, last: null }`
+     *   （第 116 行的 legacy 分支在 records.length === 0 时不会进，于是落到"纯现代链"路径、
+     *   `previous` 为 null、最终 `{ valid: true, last: null }`）。
+     *   若随后 openSync('a') 成功，就会向**已有文件**末尾追加 archiveSeq: 1 / prevHash: 'GENESIS'，
+     *   并覆写 `.anchor.json` —— 整条哈希链从此不可验证。
+     *
+     * ## 判据
+     *   "读不出来"和"读出来是空的"是两件事，必须用不同的字段表达。
+     *   所以在 diagnostics 里加 readError（只有 catch 分支写），这里**优先**拦截它：
+     *   宁可不追加（本轮放弃），也不能在看不见已有什么的情况下往后面写。
+     */
+    if (diagnostics.readError) {
+      return { valid: false, reason: 'ARCHIVE_READ_FAILED' };
+    }
     if (diagnostics.skippedCount > 0) {
       return { valid: false, reason: 'ARCHIVE_TAIL_SYNTAX_CORRUPTED' };
     }
@@ -198,6 +217,26 @@ class ExperiencesArchive {
            a.genesis.recordHash !== firstSequenced.recordHash)) {
         return { valid: false, reason: 'ARCHIVE_GENESIS_ANCHOR_MISMATCH' };
       }
+    } else {
+      /* 🔴 2026-12-01 审计 A5（P1）：归档为空（或只剩 legacy 前缀）却留着 `.anchor.json` ⇒ 必须 fail-closed。
+       *
+       * ## 原来的 bug（已复现）
+       *   上面整段锚点校验都在 `if (previous)` 里。当 experiences.jsonl 被清空
+       *   （真实场景：用户手工删了、或磁盘写满后写了一半被截断）而 `.anchor.json` 还在时，
+       *   `previous` 为 null ⇒ 这里一个分支都不走 ⇒ 返回 `{ valid: true, last: null }`。
+       *   随后追加第一条记录会写出 `archiveSeq: 1, prevHash: 'GENESIS'`，
+       *   并把**还带着上一代 genesis 的**锚点覆写成新链 —— 旧链的认证信息被静默丢弃。
+       *
+       * ## 两种损坏要分开报，否则排障会走错方向
+       *   · 锚点本身读不出来（JSON 坏了）→ ARCHIVE_ANCHOR_CORRUPTED：文件被外部写坏；
+       *   · 锚点完好但记录没了         → ARCHIVE_ANCHOR_WITHOUT_RECORDS：记录被删除/截断，
+       *     这是"数据丢失"而不是"锚点损坏"，处置完全不同（前者查锚点，后者查记录）。
+       */
+      const anchorState = this._readTailAnchor();
+      if (anchorState.present) {
+        if (anchorState.corrupt) return { valid: false, reason: 'ARCHIVE_ANCHOR_CORRUPTED' };
+        return { valid: false, reason: 'ARCHIVE_ANCHOR_WITHOUT_RECORDS' };
+      }
     }
     const resState = { valid: true, last: previous, legacyPrefix: firstModernIdx > 0, legacyPrefixCount: firstModernIdx };
     if (previous) {
@@ -217,6 +256,12 @@ class ExperiencesArchive {
         this._appendCache = {
           archiveStat,
           anchorStat,
+          /* 🔴 2026-12-01 审计 A5 关联 P3：漏填 anchorRaw ⇒ 上面第 87 行的
+           *   `this._appendCache.anchorRaw === anchorRaw` 永远拿 undefined 比真实 anchorRaw，
+           *   缓存**一次都不会命中**（每次 append 都要全量读盘 + 全链重算哈希）。
+           *   这是纯性能缺陷、不影响正确性，但它让缓存层形同虚设 —— 若不填这一行，
+           *   下面 lastLineBuf 的尾巴字节校验也就白做了。 */
+          anchorRaw,
           last: previous,
           legacyPrefix: resState.legacyPrefix,
           legacyPrefixCount: resState.legacyPrefixCount,
@@ -748,6 +793,10 @@ class ExperiencesArchive {
           totalLines: 0,
           validCount: 0,
           skippedCount: 0,
+          /* 🔴 2026-12-01 审计 A5：这里是"读不出来"，不是"读出来是空的"。
+           *   必须单独留字段表达 —— 否则 skippedCount: 0 与空归档形状完全相同，
+           *   调用方（_getValidatedAppendState）就会当成空归档继续追加。 */
+          readError: e.message || String(e),
           errors: [{ lineNumber: 0, snippet: '', error: e.message }]
         }
       };

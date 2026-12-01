@@ -86,6 +86,20 @@ class ObservationLog {
     });
 
     this.events.push(record);
+    /* 🔴 2026-12-01 审计 C1（P2）：内存 events 无界增长。
+     *
+     * ## 原来的 bug
+     *   盘上 `_rotateIfNeeded` 会按 maxLines 裁剪，但**内存数组只 push 不裁**
+     *   （全仓只有 `_rotateIfNeeded` 里那个 `kept.slice(-maxLines)` 是裁盘上的行）。
+     *   观察档是长期的（可能挂几天），每条记录还带完整正文 —— 进程常驻内存跟着无限长。
+     *
+     * ## 为什么用同一把尺子（this.maxLines）
+     *   内存视图存在的意义是"刚发生的那些"，与盘上保留的行数对齐才不会出现
+     *   「盘上 200 条、内存 5000 条」这种两套口径。调用方要全量就走 readAll()。
+     */
+    if (this.events.length > this.maxLines) {
+      this.events.splice(0, this.events.length - this.maxLines);
+    }
     let persisted = null;
     if (this.persist) persisted = this._appendAndRotate(record);
     return { ok: true, persisted };

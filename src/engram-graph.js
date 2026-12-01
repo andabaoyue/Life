@@ -341,6 +341,12 @@ class EngramGraph {
   }
 
   getEdge(id1, id2) {
+    /* 🔴 2026-12-01 审计 C3（P2）：停用态读接口未隔离（D-009 基线隔离）。
+     *   `enabled=false` 时写路径全都 `return` 了，但两个读接口照旧返回内存里的旧边。
+     *   而 `setEnabled(false)` **不清 edges**（这是刻意的：重新启用时不必重载）。
+     *   于是基线/消融组的观测面板会读到实验组的图谱统计 —— 对照组被污染。
+     *   停用态语义就是「这个能力不存在」，读也必须是空。 */
+    if (!this.enabled) return null;
     const key = edgeKey(id1, id2);
     if (!key) return null;
     const edge = this.edges.get(key);
@@ -349,6 +355,8 @@ class EngramGraph {
 
   /** 只读统计 */
   getStats() {
+    // 🔴 审计 C3：同 getEdge —— 停用态返回空统计，绝不让对照组读到实验组数据。
+    if (!this.enabled) return { edgeCount: 0, maxWeight: 0 };
     let maxWeight = 0;
     for (const edge of this.edges.values()) {
       if (edge.weight > maxWeight) maxWeight = edge.weight;
