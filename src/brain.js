@@ -1883,8 +1883,17 @@ class Brain {
           allowLocalFallback: Boolean(this.cfg && this.cfg.deferCloseWindowOnLocalFallback === false)
         }
       );
-      const { text, usage, observedModel } = apiCompleteRes;
-      this.track(usage, true, 'merge');
+      /* 🔴 2026-12-01 后续收口 F1（P3）：`complete()` 也必须在回落时透出 executedProvider。
+       *
+       * 上一轮只改了 chat 的**流式**路径（`this.api.stream` 那条），
+       * 而 fallback-adapter 的 `complete()` 同样会在回落成功时返回 `{ ...r, executedProvider }`。
+       * 这 4 处（merge / growth / summary / dream）与 3 处自主拟稿漏传第 4 参数，
+       * 后果是：云端→第三方云端回落、或用户显式关掉 deferCloseWindowOnLocalFallback 时，
+       * 这些非对话调用仍按**主 Provider** 计价 —— 而 chat 已经按实际执行者计价，
+       * 同一份账单里两套口径，比全错更难查。
+       */
+      const { text, usage, observedModel, executedProvider: execProv } = apiCompleteRes;
+      this.track(usage, true, 'merge', execProv || null);
       this._notePossibleTruncation(usage, 400, '记忆合并');
       // v0.9.9: 计数即落盘（同 summary 口径），防进程退出漏记
       this.saveStats(true);
@@ -2247,8 +2256,8 @@ class Brain {
           allowLocalFallback: Boolean(this.cfg && this.cfg.deferCloseWindowOnLocalFallback === false)
         }
       );
-      const { text, usage, observedModel } = apiCompleteRes;
-      this.track(usage, true, 'growth');
+      const { text, usage, observedModel, executedProvider: execProv } = apiCompleteRes;
+      this.track(usage, true, 'growth', execProv || null);
       if (this.shutdownRequested) return 0;
       this.stats.growthCalls = (this.stats.growthCalls || 0) + 1;
       this._notePossibleTruncation(usage, this.cfg.growthMaxTokens || 4000, '成长提炼');

@@ -228,7 +228,23 @@ class EngramGraph {
     if (!key) return null;
     const curWin = Number.isFinite(currentWindow) ? currentWindow : 1;
     const prev = this.edges.get(key);
-    if (prev && prev.lastCoactivatedWindow === curWin) {
+    /* 🔴 2026-12-01 后续收口 P2-6b（P2）：必须防**逆序窗口**。
+     *
+     * ## 原来的 bug（已复现）
+     *   只判 `=== curWin`（同窗幂等），没判 `curWin < prev.lastCoactivatedWindow`。
+     *   于是先 `recordCoactivation(a, b, 5)` 再 `recordCoactivation(a, b, 3)` 时，
+     *   `lastCoactivatedWindow` 会被**倒退**成 3 —— 而它是衰减计算的时间基准
+     *   （`decayAllEdges` 按 `lastDecayedWindow` 算 0.92^N）。
+     *   时间基准倒退，后续衰减就会算出负数/巨额的荒谬增量。
+     *
+     * ## 判据用 `<=` 而不是单独加一条 `<`
+     *   两种情形处置完全相同：**这一窗不该再累加**。
+     *   · `=== ` 同窗重复调用 → 幂等（原有语义，不能重复加分）
+     *   · `<`  逆序回放/乱序输入 → 同样不累加，且绝不回退时间戳
+     *   合成一条 `<=` 比两个条件更不容易漏，语义也更清楚：
+     *   「只有**更晚**的窗口才能推动这条边」。
+     */
+    if (prev && curWin <= prev.lastCoactivatedWindow) {
       return null;
     }
 

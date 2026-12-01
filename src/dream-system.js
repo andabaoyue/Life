@@ -641,6 +641,11 @@ async function synthesizeDream(apiClient, promptMessages, context = {}, options 
       observedModel: generationContext.observedModel,
       modelVersion: generationContext.modelVersion,
       usage: res.usage || null,
+      /* 🔴 2026-12-01 后续收口 F1（P3）：回落时把"实际是谁生成的"随梦境记录带出。
+       *   不带的话，`brain-window-pipeline` 的 `b.track(dreamRecord.usage, ...)` 只能按主 Provider 计价，
+       *   与 chat / summary / merge / growth 四处的口径分裂。
+       *   ⚠️ 只作计价依据，不进 payload、不进提示词 —— 它是成本事实，不是梦境内容。 */
+      executedProvider: (res && res.executedProvider) ? res.executedProvider : null,
       content,
       narrative: content,
       promptHash,

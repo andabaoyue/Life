@@ -262,7 +262,7 @@ class AutonomousDraftService {
           allowLocalFallback: Boolean(b.cfg && b.cfg.deferCloseWindowOnLocalFallback === false) }
       );
       const text = String((res && res.text) || '').trim();
-      if (res && res.usage) b.track(res.usage, true, 'selfNote');
+      if (res && res.usage) b.track(res.usage, true, 'selfNote', res.executedProvider || null);
       if (b.shutdownRequested) return null;
 
       // 判据 1：她说「不」就是不留
@@ -337,7 +337,7 @@ class AutonomousDraftService {
           allowLocalFallback: Boolean(b.cfg && b.cfg.deferCloseWindowOnLocalFallback === false) }
       );
       const text = String((res && res.text) || '').trim();
-      if (res && res.usage) b.track(res.usage, true, 'observerJournal');
+      if (res && res.usage) b.track(res.usage, true, 'observerJournal', res.executedProvider || null);
       if (b.shutdownRequested) return null;
 
       // 判据 1：她说「不」即拒绝
@@ -414,11 +414,22 @@ class AutonomousDraftService {
           allowLocalFallback: Boolean(b.cfg && b.cfg.deferCloseWindowOnLocalFallback === false) }
       );
       const text = String((res && res.text) || '').trim();
-      if (res && res.usage) b.track(res.usage, true, 'proposalDraft');
+      if (res && res.usage) b.track(res.usage, true, 'proposalDraft', res.executedProvider || null);
       if (b.shutdownRequested) return { status: 'unavailable', reason: 'SHUTDOWN' };
 
       return classifyProposalDraftResult(text, res);
     } catch (err) {
+      /* 🔴 2026-12-01 后续收口 F2（P3）：LOCAL_FALLBACK_DEFERRED 不该埋进通用 EXCEPTION。
+       *
+       * 它是 v2.2-c 双过程隔离的**正常延后**（云端降级 + 本地回落被 fail-closed 拦住），
+       * 不是故障。混进 `reason: 'EXCEPTION'` 之后，排障时无法区分
+       * 「她这次被安全地挡在本地小模型之外」与「代码真的抛了异常」——两者处置完全不同。
+       * 另两处（selfNote / observerJournal）的 catch 是无脑 `return null`，
+       * 本来就不带 reason，所以它们不需要这一支。
+       */
+      if (err && err.code === 'LOCAL_FALLBACK_DEFERRED') {
+        return { status: 'unavailable', reason: 'LOCAL_FALLBACK_DEFERRED' };
+      }
       return { status: 'unavailable', reason: 'EXCEPTION', error: String((err && err.message) || '').slice(0, 200) };
     }
   }

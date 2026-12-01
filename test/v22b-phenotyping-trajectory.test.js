@@ -161,12 +161,41 @@ function check(name, cond, extra) {
     const cdVal = findVal(r1, 'phenotyping.canalizationDamping');
     const epVal = findVal(r1, 'phenotyping.empowermentProxy');
 
-    check('2.3 真实上下文下 5 项新 spec 返回准确统计标量',
+    /* 🔴 2026-12-01 后续收口 P2-6a：本行的期望值改过一次，改的是**错误的那一侧**，理由必须留档。
+     *
+     * ## 原来钉的是什么
+     *   `cdVal.plasticityMultiplier === computePlasticityMultiplier(5)`
+     *   —— 裸调、默认 `enabled: true`，即恒等于 0.690636。
+     *
+     * ## 为什么那条是错的
+     *   本段用的是 `experimentMode: 'experimental'` + `{...DEFAULTS.experimentModules}`
+     *   且只显式打开了 memoryDynamics / engramGraph / epistemicForaging，
+     *   而 `DEFAULTS.experimentModules.biographicalCanalization === false`（config.js:146）。
+     *   生产路径（brain.js:2155）恰恰读同一个开关：
+     *     `canalization: this.isExperimentModuleActive('biographicalCanalization')`
+     *   ⇒ 这一组**实际生效的倍率是 1.0（无阻尼）**，而面板却报 0.69。
+     *   旧断言把「面板报了生产里没发生的效应」钉成了预期行为，是断言错而不是代码错。
+     *
+     * ## 现在的判据与生产同源
+     *   期望值也走 `isExperimentModuleActive` 那套语义（未开启 ⇒ 1.0），
+     *   这样两边一旦再分裂，这条断言会立刻红，而不是继续替错误口径背书。
+     */
+    const canalizationActive = Boolean(obsBrain.isExperimentModuleActive('biographicalCanalization'));
+    const expectedMultiplier = computePlasticityMultiplier(5, { enabled: canalizationActive });
+    check('2.3 真实上下文下 5 项新 spec 返回准确统计标量（发育阻尼按实验开关取值）',
       egVal && egVal.edgeCount === 1 && egVal.maxWeight === 1 &&
       cfVal && cfVal.trackedCount === 1 && cfVal.touchedCount === 1 && cfVal.maxGain > 1 &&
       pcVal && pcVal.verified === 1 && pcVal.rejected === 1 && pcVal.closureRatio === 0.5 &&
-      cdVal && cdVal.windowNo === 6 && cdVal.completedWindows === 5 && cdVal.plasticityMultiplier === computePlasticityMultiplier(5) &&
+      cdVal && cdVal.windowNo === 6 && cdVal.completedWindows === 5 && cdVal.plasticityMultiplier === expectedMultiplier &&
       epVal && epVal.expectationFulfillRate === 0.5 && epVal.selfNoteEngraveRate === 1 && epVal.sampleSize === 3);
+
+    /* 🔴 后续收口 P2-6a 的**判别力**断言：上面那行在"开关关着报 1.0"和
+     *   "开关开着报真值"两种配置下必须给出**不同的数**，否则它测不出任何东西
+     *   （这正是旧断言的问题：默认 enabled=true，它与"开关是否生效"完全无关）。 */
+    check('2.3b 发育阻尼对实验开关有判别力（关=1.0 与 开<1 必须是两个不同的数）',
+      canalizationActive === false &&
+      computePlasticityMultiplier(5, { enabled: false }) === 1 &&
+      computePlasticityMultiplier(5, { enabled: true }) < 1);
 
     check('2.4 连读两次 groups 逐字节相等（只读零副作用）',
       JSON.stringify(r1.groups) === JSON.stringify(r2.groups));

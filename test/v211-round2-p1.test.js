@@ -582,8 +582,20 @@ function cleanup(dir) {
   {
     const petSrc = fs.readFileSync(path.join(ROOT, 'pet.js'), 'utf8');
     const resSrc = fs.readFileSync(path.join(ROOT, 'ui-research.js'), 'utf8');
+    /* 🔴 2026-12-01 修正切片口径（与 P2-3 同一轮）：原来固定切 4000 字符。
+     *   那是"够长就行"的经验值，而 startReplay 实际有 5.7k 字符 ——
+     *   只要有人在这个函数里补一段注释，`catch (pollErr)` 就会被挤出窗口，
+     *   于是**断言因为注释变长而红**，看上去像代码坏了。实测踩到过。
+     *   现在按函数边界切：从 startReplay 起到下一个 4 空格缩进的函数声明为止，
+     *   断言只对"这个函数的实现"负责，与它写多长无关。 */
     const repIdx = resSrc.indexOf('async function startReplay');
-    const repSlice = repIdx >= 0 ? resSrc.slice(repIdx, repIdx + 4000) : '';
+    let repSlice = '';
+    if (repIdx >= 0) {
+      const afterHead = resSrc.slice(repIdx + 10);
+      const nextFn = afterHead.match(/\n {4}(async )?function [A-Za-z0-9_]+/);
+      const end = nextFn ? repIdx + 10 + nextFn.index : resSrc.length;
+      repSlice = resSrc.slice(repIdx, end);
+    }
     const unloadIdx = petSrc.indexOf("window.addEventListener('beforeunload'");
     const unloadSlice = unloadIdx >= 0 ? petSrc.slice(unloadIdx, unloadIdx + 450) : '';
     check('R2-P1-17 startReplay 轮询 try/catch 保护、!taskId 复原按钮且 beforeunload 清理定时器',

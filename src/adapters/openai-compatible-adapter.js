@@ -294,7 +294,26 @@ function createOpenAICompatibleAdapter(cfg = {}, opts = {}) {
               streamFinished = true;
               break;
             }
-            parser.feed(dec.decode(value, { stream: true }));
+            /* 🔴 2026-12-01 后续收口 P2-7b（P2）：parser.feed 抛错时必须掐断底层连接。
+             *
+             * ## 原来的 bug（已复现）
+             *   `parser.feed(...)` 在 SSE buffer 超限时会抛 `ResponseTooLargeError`
+             *   （sse-parser.js:54-61）。原来这个异常直接冲出 `for (;;)`，
+             *   只靠外层 `finally` 里的 `reader.cancel()` 收尾 —— 而**请求本身没有 abort**：
+             *   上游还在继续推流，连接挂在后台直到空闲超时。
+             *   超限是明确的安全边界（防无界缓冲），此刻应当立刻断开而不是"读完再断"。
+             *
+             * ## 为什么 abort 之后还要 rethrow
+             *   `ctrl.abort(err)` 只是让 signal 带上原因，不会自己终止当前栈；
+             *   不重抛的话这个循环会接着读下一块。重抛走外层 catch，
+             *   那里会 `toUnifiedError` 归一并带上 partial/outputYielded。
+             */
+            try {
+              parser.feed(dec.decode(value, { stream: true }));
+            } catch (sseErr) {
+              try { ctrl.abort(sseErr); } catch { /* abort 失败也要把原始错误抛出去 */ }
+              throw sseErr;
+            }
             if (streamError) {
               // 已报错就不再读（也避免挂到连接超时）；post-yield 绝不重启
               try { await reader.cancel(); } catch {}
@@ -306,9 +325,20 @@ function createOpenAICompatibleAdapter(cfg = {}, opts = {}) {
             try { await reader.cancel(); } catch {}
           }
         }
-        const tail = dec.decode();
-        if (tail) parser.feed(tail);
-        parser.flush();
+        /* 🔴 收口 P2-7b：出错之后**不得再喂尾巴**。
+         *
+         * 原来的写法是无条件执行 `dec.decode()` + `parser.feed(tail)` + `parser.flush()`。
+         * 一旦 `streamError` 已置（malformed / provider error / too-large），
+         * 这三步不仅没有意义，还可能**用新的异常覆盖原始 streamError**
+         * （比如 flush 里再次触发 buffer 上限，或 decoder 抛），
+         * 于是上层看到的是一个跟真实原因无关的错误。
+         * 判据：错误已经确定时，收尾动作必须是"什么都不做并如实抛出"。
+         */
+        if (!streamError) {
+          const tail = dec.decode();
+          if (tail) parser.feed(tail);
+          parser.flush();
+        }
 
         if (streamError) {
           streamError.partial = full;

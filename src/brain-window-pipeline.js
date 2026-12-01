@@ -153,8 +153,9 @@ class WindowClosingPipeline {
              : '暂无') }],
         { maxTokens: summaryMaxTokens, temperature: 0.2, allowLocalFallback }
       );
-      const { text, usage, observedModel } = apiCompleteRes;
-      b.track(usage, true, 'summary');
+      const { text, usage, observedModel, executedProvider: execProv } = apiCompleteRes;
+      // 🔴 2026-12-01 后续收口 F1（P3）：与 merge / growth / chat 同一口径 —— 回落时按实际执行者计价。
+      b.track(usage, true, 'summary', execProv || null);
       b._notePossibleTruncation(usage, summaryMaxTokens, '关窗小结');
       b.saveStats(true);
       if (b.shutdownRequested) return false;
@@ -1019,7 +1020,8 @@ class WindowClosingPipeline {
             b.memory.save(true);
           }
           if (dreamRecord.usage) {
-            b.track(dreamRecord.usage, true, 'dream');
+            // 🔴 后续收口 F1（P3）：同 summary / merge / growth —— 回落时按实际执行者计价。
+            b.track(dreamRecord.usage, true, 'dream', dreamRecord.executedProvider || null);
             b.saveStats(true);
           }
         }

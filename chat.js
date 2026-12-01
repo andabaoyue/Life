@@ -64,6 +64,46 @@ function applyTexts() {
 }
 applyTexts();
 
+/* 🔴 2026-12-01 后续收口 P2-5③（P2）：独立对话窗要跟着主窗的语言切换。
+ *
+ * ## 原来的 bug（已复现）
+ *   `chat.html` 关掉只是隐藏、进程不销毁。用户在设置页切换语言后
+ *   主窗（index.html）的界面立刻变了，而本窗**全程不知情**——
+ *   再打开还是旧语言，直到重启。它只在脚本加载时读过一次 `uiLocale`。
+ *
+ * ## 为什么用 `storage` 事件
+ *   `ui-i18n.js` 的 `setLocale()` 会写 `localStorage.uiLocale`；
+ *   storage 事件是浏览器原生跨窗口广播（同源、同进程多窗口都收得到），
+ *   比另开一条 IPC 通道轻且不需要 src/ 改动。
+ *
+ * ## 两条边界
+ *   1. **busy 时只刷文案、不动消息列表。** `renderChat()` 会清空 chatList，
+ *      而流式中的 streamNode 正挂在那儿（与 P2-4 同一个坑）。
+ *      所以流式期间只调 applyTexts()（标题/占位符/按钮提示），消息列表等 finally 对账。
+ *   2. **ev.key 为空串时也要处理**：`localStorage.clear()` 触发的 storage 事件
+ *      `key` 是 null（不是 'uiLocale'），那也是语言状态可能变化的情形。
+ */
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (ev) => {
+    if (ev && ev.key && ev.key !== 'uiLocale') return;
+    /* ui-i18n.js 在 chat.html 里先于本文件加载，`setLocale` 是它的顶层函数声明
+     * （即全局），所以这里必然可用 —— 不做存在性判断，省掉一层永远为真的分支
+     * （那种"防御"只会让后来者以为它可能不存在）。
+     * 直接读 localStorage 的当前值传进去，而不是猜：我们收到的是
+     * "某个窗口写了 key"这个事实，真值仍以存储里那份为准。 */
+    let loc = 'zh-CN';
+    try {
+      loc = (window.localStorage && window.localStorage.getItem('uiLocale') === 'en') ? 'en' : 'zh-CN';
+    } catch { loc = 'zh-CN'; }
+    try { setLocale(loc); } catch { /* 语言切换失败不阻断下面的文案刷新 */ }
+    try { applyTexts(); } catch { /* 文案刷新失败不影响消息区 */ }
+    // 流式期间只刷文案，不动消息列表（chatList 一清空，streamNode 就成孤儿了）
+    if (!busy) {
+      try { renderChat(); } catch { /* 同上 */ }
+    }
+  });
+}
+
 function buildBubble(v, extraCls) {
   const row = document.createElement('div');
   row.className = 'b-row ' + v.cls + (v.bridge ? ' b-bridged' : '') + (extraCls ? ' ' + extraCls : '');
@@ -190,7 +230,13 @@ if (api && api.onBedsideUnreadOnWake) {
     const n = Number(p && p.count) || 0;
     if (n <= 0) return;               // 没有未接 → 界面安静如常（默认路径）
     chatNotice = t('chat.bedsideUnreadOnWake');
-    renderChat();
+    /* 🔴 2026-12-01 后续收口 P2-4（P2）：流式期间绝不能重绘。
+     *   `renderChat()` 内部会 `chatList.textContent = ''`，而 onDelta 正往
+     *   `streamNode`（已挂在 chatList 下）里逐字写 —— 一清空就等于把正在接收的节点
+     *   从 DOM 上摘下来，之后的流式文字全写进一个孤儿节点，用户屏幕上什么都不动。
+     *   busy 时只记 notice，由 submit() 的 finally 统一重绘（那里才是"这一轮流完了"）。
+     *   这与 onChatHistoryChanged 已有的 `if (busy) return;` 是同一条边界，只是那处早写了。 */
+    if (!busy) renderChat();
   });
 }
 
@@ -217,7 +263,10 @@ if (api && api.onChatFailed) {
       chatNotice = t('chat.proactiveNetworkFailed',
         '（她想开口，但当时连不上服务端）');
     }
-    renderChat();
+    /* 🔴 后续收口 P2-4（P2）：同 onBedsideUnreadOnWake —— busy 时只记 notice。
+     *   主动搭话失败往往**正好发生在**用户正在对话的过程中（她在旁边试了一句没说成），
+     *   这时无条件 renderChat() 会把用户那半截正在流的回复一并清掉。 */
+    if (!busy) renderChat();
   });
 }
 

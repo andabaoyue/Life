@@ -862,6 +862,10 @@ function updateMenuI18n() {
   const menuActs = {
     talk: 'menu.talk',
     wardrobe: 'menu.wardrobe',
+    /* 🔴 2026-12-01 后续收口 P2-5②：漏了这一项，右键菜单「看看这个…」切英文后不翻译。
+     *   字典里 `vision.menu` 两侧都早就有（'看看这个…' / 'Look at this…'），
+     *   只是这张映射表没登记它 —— 属于"翻译存在但没人调用"，比缺翻译更难查。 */
+    vision: 'vision.menu',
     panel: 'menu.panel',
     research: 'menu.research',
     outline: 'menu.outline',

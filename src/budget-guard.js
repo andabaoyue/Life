@@ -19,7 +19,27 @@ function assertBudget({ maxTokens = 0, attempt = 0, maxRetries = 0, budgetMaxOut
   if (!Number.isFinite(budgetMaxOutputTokens) || budgetMaxOutputTokens <= 0) {
     return { ok: true, reason: 'NO_BUDGET_CONFIGURED' };
   }
-  const per = Number.isFinite(maxTokens) && maxTokens > 0 ? Math.floor(maxTokens) : 0;
+  /* 🔴 2026-12-01 后续收口 P2-7a（P2）：配置了预算却没给 max_tokens ⇒ fail-closed。
+   *
+   * ## 原来的 bug（已复现）
+   *   已配 `budgetMaxOutputTokens > 0`，但调用方没传 `maxTokens`（或传 0）时，
+   *   下一行把它兜成 `per = 0` ⇒ `worstCase = 0` ⇒ **直接放行一个没有任何输出上限的请求**。
+   *   这正是这道闸门存在的意义被绕开的地方：它只在"你告诉我上限"时才算得动，
+   *   而"不告诉上限"恰恰是最该被拦住的那一种。
+   *
+   * ## 为什么判据放在 budgetMaxOutputTokens 检查**之后**
+   *   未配置预算时（`NO_BUDGET_CONFIGURED`）本来就"不设限"，那条路径必须原样保留 ——
+   *   否则会误伤所有没配预算的用户。只有在"配了预算却算不出来"时才该拒。
+   *
+   * ## 现有调用点是否被误伤（已逐一核对）
+   *   `openai-transport.js:200` 传的是 `body && body.max_tokens`，
+   *   而请求体里 `max_tokens: callOpts.maxTokens ?? 1200`（openai-compatible-adapter.js:203）
+   *   —— 即**恒有值**。所以本改动只影响"真的没上限"的畸形请求。
+   */
+  if (!Number.isFinite(maxTokens) || maxTokens <= 0) {
+    return { ok: false, reason: 'MAX_TOKENS_UNSPECIFIED', budgetMaxOutputTokens };
+  }
+  const per = Math.floor(maxTokens);
   const retries = Number.isFinite(maxRetries) && maxRetries > 0 ? Math.floor(maxRetries) : 0;
   const worstCase = per * (retries + 1);
   const committed = per * (Math.floor(Math.max(0, attempt)) + 1);

@@ -542,10 +542,27 @@ const OBSERVABILITY_SPECS = Object.freeze([
       const { computePlasticityMultiplier } = require('./canalization');
       const w = Math.floor(winNo);
       const completedWindows = Math.max(0, w - 1);
+      /* 🔴 2026-12-01 后续收口 P2-6a（P2）：必须尊重实验开关，否则对照组看到的是实验组的值。
+       *
+       * ## 原来的 bug（已复现）
+       *   这里裸调 `computePlasticityMultiplier(completedWindows)`，
+       *   而它的默认值是 `enabled: true`（canalization.js:41）。
+       *   于是在 `experimentMode === 'baseline'` 或
+       *   `experimentModules.biographicalCanalization === false` 时，
+       *   面板仍报出 0.6337 这样的衰减值 —— 而那一组**实际生效的是 1.0（无阻尼）**。
+       *   这不是"显示不准"，是让观测者看到一个系统里并未发生的效应。
+       *
+       * ## 判据必须与真实生效路径同源
+       *   这里读的是 `cfg.experimentMode` / `cfg.experimentModules`，
+       *   与 canalization 在生产路径上的开关是同一份配置；不自己另算一套。
+       */
+      const cfg = ctx && ctx.brain && ctx.brain.cfg;
+      const enabled = !(cfg && cfg.experimentMode === 'baseline')
+        && !(cfg && cfg.experimentModules && cfg.experimentModules.biographicalCanalization === false);
       return {
         windowNo: w,
         completedWindows,
-        plasticityMultiplier: computePlasticityMultiplier(completedWindows)
+        plasticityMultiplier: computePlasticityMultiplier(completedWindows, { enabled })
       };
     })
   },

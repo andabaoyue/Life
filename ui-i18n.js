@@ -439,6 +439,10 @@ const I18N = {
     'research.trajectory.title': '双尺度历时轨迹（只读）',
     'research.trajectory.loading': '正在加载历时轨迹...',
     'research.trajectory.empty': '暂无已归档窗口轨迹数据',
+ /* 🔴 2026-12-01 后续收口 P2-2②：全空曲线的空态文案。
+  *   原来这种情况什么都不提示，直接画一条标着 `-10~10` 的假坐标轴 ——
+  *   空态必须说"没有数据"，而不是给一个看起来像"值都是 0"的图。 */
+ 'research.trajectory.noData': '暂无可用数据点',
     'research.trajectory.preview': '预览模式：至少需要 1 个真实窗口归档后展示微观与宏观轨迹。',
     'research.trajectory.loadFailed': '加载历时轨迹失败: ',
     'research.trajectory.microTitle': '微观窗口脉络（1 窗起即生效）',
@@ -503,6 +507,10 @@ const I18N = {
     'obs.group.phenotyping': '能动性表型',
     'obs.group.provider': '供应商与容错',
     'obs.group.agent': '受控执行器',
+ /* 🔴 2026-12-01 后续收口 P2-5①：`ui-settings.js:341` 在用 `t('obs.groupCount', '{n} 项', ...)`，
+  *   但两张表都缺这个键 ⇒ 英文模式下遥测分组计数恒回退成中文「N 项」。
+  *   回退值能显示所以不崩，但它是"默写错"而不是"翻译漏"——最难被发现的失真。 */
+ 'obs.groupCount': '{n} 项',
     'obs.vitals.core': '精力 / 疲惫 / 觉醒',
     'obs.vitals.mood': '心境底色（48h 半衰）',
     'obs.vitals.social': '社交密度 / 认知负荷 / 显著性',
@@ -1077,6 +1085,8 @@ const I18N = {
     'research.trajectory.title': 'Dual-Scale Trajectory (Read-only)',
     'research.trajectory.loading': 'Loading trajectory...',
     'research.trajectory.empty': 'No archived window trajectory data yet',
+ // 🔴 后续收口 P2-2②：与 zh-CN 同键（en 表键集必须 100% 对称）
+ 'research.trajectory.noData': 'No data points available',
     'research.trajectory.preview': 'Preview mode: requires at least 1 archived window to display micro and macro trajectories.',
     'research.trajectory.loadFailed': 'Failed to load trajectory: ',
     'research.trajectory.microTitle': 'Micro Window Dynamics (Active from 1 window)',
@@ -1141,6 +1151,8 @@ const I18N = {
     'obs.group.phenotyping': 'Agency Phenotyping',
     'obs.group.provider': 'Provider',
     'obs.group.agent': 'Agent',
+ // 🔴 后续收口 P2-5①：与 zh-CN 同键（en 表键集必须 100% 对称，测试机械死守）
+ 'obs.groupCount': '{n} items',
     'obs.vitals.core': 'Energy / Rest pressure / Arousal',
     'obs.vitals.mood': 'Mood undertone (48h half-life)',
     'obs.vitals.social': 'Social density / Cognitive load / Salience',

@@ -16,7 +16,25 @@
     let currentSelectedWindowNo = 1;
     let currentSelectedSegIndex = 1;
 
+    /* 🔴 2026-12-01 后续收口 P2-3（P2）：Replay 轮询的代际号必须提到闭包级。
+     *
+     * ## 原来的 bug（已复现）
+     *   `replayPollingStopped` 是 `startReplay()` 的**局部变量**，`stopReplayPolling()`
+     *   只 clearTimeout，碰不到它。于是一个正在 `await api.research.replayStatus(...)`
+     *   的 in-flight 轮询在面板关闭（或第二次 startReplay）之后 resolve 时：
+     *     · 它看到的 `replayPollingStopped` 还是自己那一轮的 false ⇒ 照样 `setTimeout(pollReplay, 150)`
+     *   ⇒ 关掉面板后定时器**复活**，或两轮轮询**并存**各写一半进度条。
+     *
+     * ## 为什么用代际号而不是多一个布尔
+     *   布尔只能表达"停没停"，无法区分"停的是我这一轮、还是别人那一轮"。
+     *   代际号每次 stop 递增，轮询函数记住自己出生时的号 —— 号变了就说明
+     *   "我已经不是当前这一轮了"，无论谁在 await 中间把它换了。
+     */
+    let replayPollGen = 0;
+
     function stopReplayPolling() {
+      // 先递增代际：任何 in-flight 的 await 返回后都会因号不符而退出
+      replayPollGen++;
       if (activeReplayPollingTimer) {
         clearTimeout(activeReplayPollingTimer);
         activeReplayPollingTimer = null;
@@ -65,16 +83,67 @@
       return el;
     }
 
+    /* 🔴 2026-12-01 后续收口 P2-2（P2）：轨迹图的四种边界。
+     *
+     * ## 四个真问题（逐个复现过）
+     *   1. **乱序点直接拼 path 会画出折返折线** —— `points` 的顺序来自上游查询，
+     *      并不保证按 windowNo 升序；折返线在视觉上像「她退回过」，是错误事实。
+     *   2. **全空数据仍画假坐标轴** —— 所有 value 为 null/NaN 时，
+     *      原来照样渲染标着 `W#1~W#2`、`-10~10` 的空轴，看起来像「有数据但都是 0」。
+     *   3. **单点紧压左轴 + 两个相同 X 标签** —— `minW === maxW` 时
+     *      `(p.windowNo - minW)/spanW` 恒为 0，圆点贴在 Y 轴上；
+     *      而 X 轴两端各打一个 `W#n`，同一个 n 出现两次。
+     *   4. **`PAD_L = 34` 装不下负浮点刻度** —— 刻度是 end 锚定在 `PAD_L - 4`，
+     *      `-123.45` 这种宽字符串会伸到 x < 0 被 viewBox 裁掉。
+     *
+     * ## 为什么排序放在 renderTrajectoryData 的取数处、而不是 buildTrendSvg 里
+     *   这个函数是「按给定系列画图」的纯渲染层，它**不该猜**上游数据的时序语义；
+     *   但 `windowNo` 升序是数据本身的语义（窗口号就是时间轴），
+     *   所以在喂给它之前整理好。渲染层只负责画，不负责解释。
+     */
+    function sortByWindowNo(points) {
+      return (Array.isArray(points) ? points.slice() : []).sort((a, b) => {
+        const aw = Number(a && a.windowNo);
+        const bw = Number(b && b.windowNo);
+        if (aw !== bw) return aw - bw;
+        return 0;
+      });
+    }
+
     function buildTrendSvg(seriesList, yMin, yMax) {
       const W = 320;
       const H = 112;
-      const PAD_L = 34;
+      // 🔴 P2-2④：34 → 44，给负浮点刻度（如 -123.45）留出宽度，刻度文字右对齐锚在 PAD_L - 4
+      const PAD_L = 44;
       const PAD_R = 10;
       const PAD_T = 10;
       const PAD_B = 18;
       const plotW = W - PAD_L - PAD_R;
       const plotH = H - PAD_T - PAD_B;
       const svg = createSvgEl('svg', { class: 'r-traj-svg', viewBox: `0 0 ${W} ${H}` });
+
+      const allWins = [];
+      let validPointTotal = 0;
+      for (const s of seriesList) {
+        for (const p of (s.points || [])) {
+          if (Number.isFinite(p.windowNo)) allWins.push(p.windowNo);
+          if (Number.isFinite(p.windowNo) && Number.isFinite(p.value)) validPointTotal++;
+        }
+      }
+
+      /* 🔴 P2-2②：一个有效点都没有 ⇒ 只给空态文案，**不画坐标轴**。
+       *   画一条标着 `-10~10` 的空轴等于告诉她"有数据，值都在 0 附近" —— 那是伪造事实。 */
+      if (validPointTotal === 0) {
+        const empty = createSvgEl('text', {
+          x: W / 2, y: H / 2, 'text-anchor': 'middle', 'font-size': 11,
+          fill: 'rgba(200,214,240,0.5)'
+        });
+        empty.textContent = (typeof t === 'function')
+          ? t('research.trajectory.noData', '暂无可用数据点')
+          : '暂无可用数据点';
+        svg.appendChild(empty);
+        return svg;
+      }
 
       svg.appendChild(createSvgEl('line', {
         x1: PAD_L, y1: PAD_T, x2: PAD_L, y2: H - PAD_B,
@@ -85,16 +154,13 @@
         stroke: 'rgba(255,255,255,0.16)', 'stroke-width': 1
       }));
 
-      const allWins = [];
-      for (const s of seriesList) {
-        for (const p of (s.points || [])) {
-          if (Number.isFinite(p.windowNo)) allWins.push(p.windowNo);
-        }
-      }
       const minW = allWins.length ? Math.min(...allWins) : 1;
       const maxW = allWins.length ? Math.max(...allWins) : 2;
       const spanW = Math.max(1, maxW - minW);
       const spanY = Math.max(1e-6, yMax - yMin);
+      /* 🔴 P2-2③：只有一个窗口时，所有点都会落在 x = PAD_L（紧贴 Y 轴），
+       *   且 X 轴两端会打出同一个 W#n。改为把单点放到绘图区水平中点、只打一个标签。 */
+      const singleWindow = (minW === maxW);
 
       const fmtAxisNum = (v) => (Number.isInteger(v) ? String(v) : String(Number(v.toFixed(2))));
       const addAxisLabel = (x, y, anchor, text) => {
@@ -110,14 +176,23 @@
       };
       addAxisLabel(PAD_L - 4, PAD_T + 3, 'end', fmtAxisNum(yMax));
       addAxisLabel(PAD_L - 4, H - PAD_B, 'end', fmtAxisNum(yMin));
-      addAxisLabel(PAD_L, H - 4, 'start', 'W#' + minW);
-      addAxisLabel(W - PAD_R, H - 4, 'end', 'W#' + maxW);
+      if (singleWindow) {
+        addAxisLabel(PAD_L + plotW / 2, H - 4, 'middle', 'W#' + minW);
+      } else {
+        addAxisLabel(PAD_L, H - 4, 'start', 'W#' + minW);
+        addAxisLabel(W - PAD_R, H - 4, 'end', 'W#' + maxW);
+      }
 
       for (const s of seriesList) {
-        const pts = (s.points || []).filter((p) => Number.isFinite(p.windowNo) && Number.isFinite(p.value));
+        const pts = sortByWindowNo(
+          (s.points || []).filter((p) => Number.isFinite(p.windowNo) && Number.isFinite(p.value))
+        );
         if (!pts.length) continue;
         const coords = pts.map((p) => {
-          const x = PAD_L + ((p.windowNo - minW) / spanW) * plotW;
+          // 🔴 P2-2③：单窗口居中，而不是恒挤在 PAD_L
+          const x = singleWindow
+            ? PAD_L + plotW / 2
+            : PAD_L + ((p.windowNo - minW) / spanW) * plotW;
           const clampedY = Math.max(yMin, Math.min(yMax, p.value));
           const y = (H - PAD_B) - ((clampedY - yMin) / spanY) * plotH;
           return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
@@ -965,17 +1040,21 @@
         }
 
         stopReplayPolling();
-        let replayPollingStopped = false;
+        /* 🔴 P2-3：记住自己这一轮出生时的代际号。stopReplayPolling() 已经把它递增过一次，
+         *   所以 myGen 就是"当前这一轮"的号；之后任何人再 stop，号就会变，
+         *   本轮所有 await 返回后都能据此退出（不再靠一个够不着的局部布尔）。 */
+        const myGen = replayPollGen;
         const pollReplay = async () => {
           try {
             const st = await api.research.replayStatus(taskId);
-            if (!st || replayPollingStopped) return;
+            // await 之后先校验代际：期间被 stop 过就不再往下走
+            if (myGen !== replayPollGen) return;
+            if (!st) return;
             if (fill) fill.style.width = (st.percent || 0) + '%';
             if (pctEl) pctEl.textContent = (st.percent || 0) + '%';
             if (stageEl) stageEl.textContent = `${st.stage} (${st.currentWindow}/${st.totalWindows} Windows)`;
 
             if (st.status === 'completed' || st.status === 'cancelled' || st.status === 'failed') {
-              replayPollingStopped = true;
               stopReplayPolling();
               if (cancelBtn) cancelBtn.disabled = true;
 
@@ -1017,11 +1096,13 @@
               }
               return;
             }
-            if (!replayPollingStopped) {
+            // 🔴 P2-3：再校验一次代际 —— 上面那段渲染期间也可能被 stop（用户关面板）
+            if (myGen === replayPollGen) {
               activeReplayPollingTimer = setTimeout(pollReplay, 150);
             }
           } catch (pollErr) {
-            replayPollingStopped = true;
+            // 代际已变 ⇒ 这是上一轮轮询的收尾异常，不该覆盖新一轮的 UI
+            if (myGen !== replayPollGen) return;
             stopReplayPolling();
             if (cancelBtn) cancelBtn.disabled = true;
             if (card) card.textContent = t('research.replay.exceptionPrefix', 'Replay 异常: ') + (pollErr && pollErr.message ? pollErr.message : String(pollErr));
@@ -1040,11 +1121,30 @@
       }
     }
 
+    /* 🔴 2026-12-01 后续收口 P2-1（P2）：导出正文必须留一份**未经换行改写**的原文。
+     *
+     * ## 原来的 bug（已复现）
+     *   `setOut` 对非 JSON 文本执行
+     *     `text.split(/\r?\n/).filter(l => l.trim() !== '').join('\n\n')`
+     *   —— 那是为了预览区的行距好看，但保存文件（rExportSave）与复制（rExportCopy）
+     *   读的都是 `out.value`，于是**落到磁盘的 CSV 每行之间被强行插了一个空行**。
+     *   更糟的是带引号内换行的单元格：RFC 4180 允许 `"a\nb"`，
+     *   而 `.split(/\r?\n/)` 把单元格内部的换行也当成行边界劈开，再各插一个空行，
+     *   导出文件已经不是合法 CSV 了。
+     *
+     * ## 修法
+     *   `rawExportText` 保存**未经任何改写**的原文，保存/复制一律用它；
+     *   `out.value` 只是给人看的预览。行距改由 CSS 控制（见 style.css 的 .r-export-textarea），
+     *   不再通过篡改内容来伪造排版 —— 「显示层排版」和「文件内容」必须是两个东西。
+     */
+    let rawExportText = '';
+
     function updateExportMeta() {
       const meta = document.getElementById('rExportMeta');
       const out = document.getElementById('rExportOutput');
       if (!meta || !out) return;
-      const v = String(out.value || '');
+      // 行数按**原文**算：预览里多出来的空行不是数据行
+      const v = String(rawExportText || '');
       const head = v.trimStart();
       if (!head) { meta.textContent = t('research.export.metaEmpty', '尚未生成'); return; }
       if (head === t('research.export.generating', '正在生成导出数据...')) { meta.textContent = t('research.export.generatingShort', '生成中…'); return; }
@@ -1060,7 +1160,11 @@
         const head = text.trimStart();
         if (head.startsWith('{') || head.startsWith('[')) {
           try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* 非法 JSON 原样展示 */ }
+          rawExportText = text;
         } else {
+          /* 🔴 P2-1：原文先存下来（保存/复制只认它），再单独做预览排版。
+           *   JSON 分支也赋一次 —— 否则切到 CSV 再切回来时 rawExportText 会停在旧值。 */
+          rawExportText = text;
           text = text.split(/\r?\n/).filter((l) => l.trim() !== '').join('\n\n');
         }
         out.value = text;
@@ -1190,7 +1294,8 @@
       const out = document.getElementById('rExportOutput');
       const btn = document.getElementById('rExportSave');
       if (!out || !btn) return;
-      const v = String(out.value || '');
+      // 🔴 P2-1：落盘用**原文**，绝不用预览区的 `out.value`（那里有排版用的双换行）
+      const v = String(rawExportText || '');
       if (!v) return;
       const head = v.trimStart();
       const ext = (head.startsWith('{') || head.startsWith('[')) ? 'json' : 'csv';
@@ -1214,7 +1319,8 @@
       if (!out || !btn) return;
       try {
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(out.value || '');
+          // 🔴 P2-1：复制同样只认原文 —— 粘到别处的东西不该带着预览区的空行
+          await navigator.clipboard.writeText(rawExportText || '');
         }
         btn.textContent = t('status.copiedCheck', '已复制 ✓');
       } catch (e) {
