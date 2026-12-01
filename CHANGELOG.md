@@ -5,6 +5,57 @@
 
 ---
 
+## [2.2.2.2] - 2026-12-01
+
+> **相比 `v2.2.2`**，本版是 **安全与可靠性修订版**（不升 `v2.2.3`：无新增能力、无架构变更，只有审计收口）。两轮全库深度审计共收口 **12 项 P1 + 25 项 P2/P3**，全部补齐正反例回归测试。包版本号仍为 `2.2.2`（严守 3 段 SemVer，`npm ci` / `electron-builder` / `release-check.js` 均按 3 段校验），仅以 Tag 与 Release 区分本修订。
+
+### 🛡️ 主进程安全、Agent 事务与归档完整性（Batch A）
+
+- **批量结构操作执行期授权修复**：`workspace.mkdir` / `move` / `remove` 传 `targets` 而省略顶层 `scope` 时，`ControlledAgentExecutor` 曾拿空串调 `policy.authorize('')` ⇒ 恒 `AUTHORIZED_REJECTED`（建案与确认都成功，用户点了【授权】却永远执行不了）。改为 `!hasTopScope` 时以 `structureEntries[0].src` 取顶层授权，后续逐项全量授权校验与 `realpath` 沙盒边界**零放宽**。
+- **非写能力失败自动撤权**：撤权逻辑原整段包在 `if (snap)` 内，而只有 `workspace.write` 会写 `contentSnapshotStore` ⇒ `remove` / `move` / `read` 失败时授权未被撤销，120s TTL 内可重放。补 `else if (!notYetAuthorized)` 分支，判据与写路径逐字一致（`NOT_CONFIRMED` 仍绝不撤权）。
+- **删除重叠路径去重**：`_collectRemovePlan` 新增整批共享 `seen` 集合（归一化绝对路径 + win32 小写），父子重叠 target 任意顺序均只删一次，杜绝中途 `ENOENT` 造成"删了一半就停"。
+- **事务回滚异常统一封装**：`WriteTransactionManager.rollback()` 遇 `ENOSPC` / `EPERM` / `EACCES` / WAL 写失败时，原样穿透的错误码（无 `ROLLBACK` 字样）被上层误判为"可重试 I/O 故障"而保留脏态授权。改为白名单原样重抛（`BACKUP_MISSING` / `ROLLBACK_HASH_MISMATCH` / `/ROLLBACK/i`）、其余统一包成 `ROLLBACK_FAILED` 并挂 `cause`。
+- **跨域写凭据失败配置回滚**：`connections:update` 同时提交新 `baseURL` 与新凭据时，凭据写失败曾直接返回错误而不回滚配置 ⇒ 连接已指向新端点、磁盘仍留旧 Key，下次测试/激活会把旧密钥发去新端点。改为更新前快照 `prevConn`、失败即回滚配置，回滚亦失败时 **fail-closed 删除旧凭据**。
+- **归档读盘瞬态异常 fail-closed**：`readAllWithDiagnostics` 的 `catch` 曾返回 `{ records: [], skippedCount: 0 }`，与"空归档"形状完全相同 ⇒ `EBUSY` / `EACCES` 时被当成空归档续写，向已有文件追加 `archiveSeq: 1 / prevHash: 'GENESIS'` 并覆写 `.anchor.json`。新增 `readError` 字段并优先拦截为 `ARCHIVE_READ_FAILED`。
+- **孤立锚点与损坏锚点分报**：记录被清空而 `.anchor.json` 仍在时曾判 `valid: true` 续写新链，现分别报 `ARCHIVE_ANCHOR_WITHOUT_RECORDS`（记录丢失）与 `ARCHIVE_ANCHOR_CORRUPTED`（锚点损坏）——两种成因处置完全不同故不合并。
+- **`anchorRaw` 缓存修复**（关联 P3）：`_appendCache` 回填漏 `anchorRaw`，导致缓存**一次都不命中**（每次 append 全量读盘 + 全链重算哈希）。
+- **异步 Replay 兼容 legacy**：`_executeReplayTask` 裸调 `validateArchiveRecord` 未传 `allowLegacy`，含 v0.9.3 / v0.9.4 旧记录时恒报 `MISSING_OR_INVALID_SCHEMA_VERSION` 触发 Fail-Stop，使 `isLegacyAdaptedRecord` 分支成为死代码。改为与 `ArchiveIntegrityService.checkRecords` 同源的两段式判据，并显式排除 `LEGACY_UNKNOWN`。
+
+### 🔌 本地 SLM 隔离、遥测计费与前端主路径（Batch B + 尾项）
+
+- **免密本地主端点放行**：`Brain.prototype.ready` 原仅判 `!!cfg.apiKey`，而 `connections.js` 与 `openai-compatible-adapter.js` 均放行免密本地端点（Ollama）⇒ 本地连接测试通过、热切换成功，一开口却抛「还没填 API Key」。改为放行 `provider === 'local'` 或 `providerFor(baseURL) === 'local'`，公网空 Key 仍 `false`。
+- **自主拟稿双过程隔离**：`askForSelfNote` / `askForObserverJournal` / `askForProposalContent` 三处 `api.complete()` 漏传 `allowLocalFallback`，云端降级时会用本地 SLM 生成正文并写进沙盒、下次关窗永久铸入 `experiences.jsonl` 与 `growSelf`。三处补齐同一配置开关，并将 `fallback-adapter.complete()` 本地回落门禁改为 **fail-closed**（仅显式 `allowLocalFallback: true` 才放行）；`stream()` 保持原样（离线轻陪伴的设计本意）。
+- **`LOCAL_FALLBACK_DEFERRED` 与真实异常区分**：`askForProposalContent` 原将它归入通用 `EXCEPTION`，排障时无法与真实网络/代码异常区分；现单独识别。
+- **全链路计费按实际执行者**：`stream()` 与 7 处 `complete()` 调用（chat / merge / growth / summary / dream / 三处自主拟稿）统一透传 `executedProvider`，回落至本地或第三方时不再按主 Provider 单价记账；成本与命中率统一经 `normalizeUsage` 取值，OpenAI `prompt_tokens_details.cached_tokens` 正确计入缓存命中。
+- **衣橱重新穿戴修复**：`planOutfit` 只遍历基础槽（`socks / dress / top / bottom / outerwear / shoes`），对 `hair` / `hairAccessory` / `accessory` 恒返回空计划 ⇒ 这三类脱下后**在 UI 里永远无法重新穿上**。改为仅互斥槽位走 `planOutfit`，其余直接 `wardrobeSet`。
+- **框选窗防锁屏兜底**：`mouseup` 内 `capture` / `stage` 无 `try/catch/finally`，任一 reject 即跳过 `finish()` 导致全屏透明窗永久滞留；且 `finish()` 同步调用异步 `closePicker()` 后立刻置 `viaIpc = true`，异步 rejection 永远进不了 `window.close()` 兜底。改为整段 `try/catch/finally` + `Promise.resolve(...).catch()` 兜底。
+- **确认卡片联动扩窗与运动暂停**：未打开面板时弹高危确认卡，`showAgentProposal()` 未触达 `syncPanelViewport()` / `syncMotionPriority()` ⇒ 窗口停在 `256×320` 裁切卡片正文，且桌宠在用户审阅授权期间继续满桌面游走。新增卡片显隐信号与宿主联动，扩窗判断纳入 `#agentConfirm`。
+
+### 🧩 轻量可靠性与 UI 打磨（Batch C）
+
+- **空根白名单 fail-closed**：默认事务管理器 `validateTarget` 在未配 `roots` 时曾 `return true`（"哪儿都能写"），与 `_scopeAllowed` 的 `return false` 口径相反 ⇒ 改为 `false`。
+- **`followSymlink` 白名单防绕过**：`PermissionPolicy._scopeAllowed` 曾在词法路径比对**之前** `return true`，使白名单形同虚设（实测沙盒外路径 `allowed: true`）；移除该短路，符号链接物理边界由执行器 `realpath` 强校验独立负责。
+- **`ObservationLog` 内存上限**：盘上按 `maxLines` 轮转而内存数组只 push 不裁，观察档长期运行导致进程常驻内存无界增长；改为同尺裁剪。
+- **Genesis 锚点损坏优先判定**：锚点文件读坏时 `anchor` 与 `genesis` 同为 `null`，曾先命中"旧版未记录 Genesis"分支（良性 `UNCERTIFIED`）而被静默放过；现将 `corrupt` 判定前置为 `INVALID`。
+- **`DeferredWriter.flush()` 失败重排**：`flush()` 开头 `cancel()` 清掉定时器，失败时只恢复 `_dirty` 而不重排 ⇒ 数据永久停在脏状态，直到下次 `markDirty`。改为按指数退避重排。
+- **`EngramGraph` 停用读隔离与逆序窗口守卫**：`getEdge` / `getStats` 在 `enabled === false` 时仍返回内存旧边（`setEnabled(false)` 刻意不清 `edges`）⇒ 基线/消融组读到实验组图谱；现停用态返回空。`recordCoactivation` 原仅判 `=== curWin`，逆序窗口输入会把 `lastCoactivatedWindow` **倒退**（衰减时间基准），改为 `curWin <= prev.lastCoactivatedWindow` 即拒。
+- **`observability` 三项对齐**：`memory.relation.reusedWords` 判据读 `uses[]`（该字段建条目时为空数组且再无写入）⇒ 该数字曾恒为 0，改读词表真实维护的 `weight > 1` 或 `lastUsedWindow > windowNo`；`vitals.mood` 的 `range` 由 `[-100, 100]` 修正为 `[0, 100]`（与 `REGULATION_BOUNDS` 一致）；`phenotyping.canalizationDamping` 裸调 `computePlasticityMultiplier`（默认 `enabled: true`），在 `baseline` 或 `biographicalCanalization === false` 时仍报 0.63 这类**生产路径并未发生**的效应，现按实验开关取值（关闭时报 `1.0`）。
+- **`budget-guard` 缺省 `max_tokens` fail-closed**：已配 `budgetMaxOutputTokens` 却未传 `maxTokens` 时 `per = 0` ⇒ `worstCase = 0` 直接放行无输出上限的请求；现返回 `MAX_TOKENS_UNSPECIFIED`（未配置预算时仍不设限，不误伤默认路径）。
+- **流式异常清理**：`parser.feed` 抛 `ResponseTooLargeError` 时未 `ctrl.abort()` 掐断底层连接（上游继续推流至空闲超时）；且 `streamError` 已置后仍无条件 `feed(tail)` + `flush()`，可能用新异常覆盖原始错误。现即抛即断，且错误已定时跳过尾巴处理。
+- **CSV 导出保留原文**：`setOut` 对非 JSON 文本插双换行（预览行距），而保存/复制读 `out.value` ⇒ 落盘 CSV 每行夹空行，且 RFC 4180 的引号内换行被 `split` 劈开。改为 `rawExportText` 存原文、保存与复制一律用原文，行距交由 CSS。
+- **轨迹 SVG 四边界**：乱序点直接拼 `<path>` 画出折返折线（视觉上像"她退回过"，是错误事实）；全空数据仍画标着 `-10~10` 的假坐标轴；单点（`minW === maxW`）紧压左 Y 轴且 X 轴左右打两个相同 `W#n`；`PAD_L = 34` 装不下负浮点刻度被 `viewBox` 裁切。现按 `windowNo` 升序、全空态渲染空文案、单点居中且只打一个标签、`PAD_L` 放宽至 `44`。
+- **Replay 轮询代际锁**：`replayPollingStopped` 曾是 `startReplay()` 局部变量而 `stopReplayPolling()` 只 `clearTimeout`，in-flight `await replayStatus()` 返回后仍会 `setTimeout` ⇒ 关面板后轮询复活或双轮询并存。改为闭包级 `replayPollGen` 代际号，`await` 前后均校验。
+- **对话流式期 DOM 保护**：`onBedsideUnreadOnWake` / `onChatFailed` 在 `busy === true` 时仍调 `renderChat()`（内部 `chatList.textContent = ''`）⇒ 销毁正在接收 `onDelta` 的 `streamNode`，后续流式文字全写入孤儿节点。改为 `busy` 时只更新 `chatNotice`，由 `submit()` 的 `finally` 统一重绘。
+- **资产门禁补全**：`src/asset-check.js` 的清单仍是大图时代形状，遗漏像素模式**实际加载**的 `base_pixel_chibi.png` 与 `anim/{idle,walk,idle_base,walk_base}` 各 4 帧（共 17 项）⇒ 打包漏文件时启动检查仍报"资源齐全"。现全部纳入。
+- **双语与多窗同步**：`ui-i18n.js` 补 `obs.groupCount`（英文模式原恒回落中文「N 项」）与 `research.trajectory.noData`；`pet.js` `updateMenuI18n` 的 `menuActs` 补 `vision: 'vision.menu'`（该键双语早已存在，只是映射表没登记，属"翻译在但没人调用"）；`chat.js` 监听 `storage` 事件跟随主窗语言（独立窗关闭仅隐藏不销毁，原永久滞留旧语言）。
+
+### 📊 门禁规模
+
+- 已标项数门禁扩展至 **157 个套件 / 5795 项断言**（`test/docs.test.js` 全量执行 `executed=157` 0 FAIL，含 `ui_test.py` 171/171；本轮新增 `v222-batch-ab-remediation` 59 项、`v222-batch-c-remediation` 28 项、`v222-followup-polish` 63 项；详见 [`docs/TEST-INVENTORY.md`](docs/TEST-INVENTORY.md)）。
+- 两处既有测试的不成立断言一并更正，并在测试内留档理由：`v22b-phenotyping-trajectory` 2.3（原把"面板报了生产未发生的阻尼"钉成预期，项数 16→17）、`v211-round2-p1` R2-P1-17（原固定切 4000 字符，函数实有 5.7k，补注释即误红；改为按函数边界切片）。
+
+---
+
 ## [2.2.2] - 2026-11-27
 
 > **相比 `v2.1.2`**，本版完整收官 `v2.2` 系列四个演进里程碑（`v2.2-a / b / c` 与 `v2.2.2`），围绕共激活联想记忆、认知觅食、能动性表型观测、本地 SLM 离线轻陪伴与互惠关系锚定构建闭环，并保持零运行时依赖与前缀缓存不变式。以下按子里程碑归纳：
