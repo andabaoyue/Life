@@ -677,6 +677,10 @@ const I18N = {
     'tts.saved': '已保存',
     'tts.saveFailed': '声音输出设置保存失败',
     'tts.previewFailed': '试听失败',
+    'tts.previewing': '正在试听…',
+    'tts.previewDone': '试听完成',
+    'tts.previewStopped': '已停止试听',
+    'tts.previewNeedMode': '请先选择输出模式（云端 / 本地 / 浏览器内置）后再试听',
     'research.snapshot.loading': 'Snapshot: 正在加载数据...',
     'research.integrityAlert': '警告：检测到实验数据发生变更！\n',
     // Dreams panel
@@ -1353,6 +1357,10 @@ const I18N = {
     'tts.saved': 'Saved',
     'tts.saveFailed': 'Could not save voice output settings',
     'tts.previewFailed': 'Preview failed',
+    'tts.previewing': 'Previewing…',
+    'tts.previewDone': 'Preview finished',
+    'tts.previewStopped': 'Preview stopped',
+    'tts.previewNeedMode': 'Select an output mode (Cloud / Local / Browser) before previewing',
     'research.snapshot.loading': 'Snapshot: Loading data...',
     'research.integrityAlert': 'Warning: Experimental data mutation detected!\n',
     // Dreams panel

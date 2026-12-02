@@ -71,8 +71,8 @@ function makeFakeIpcGuard() {
   return {
     handle: (ch, fn) => handles.set(ch, fn),
     on: (ch, fn) => listeners.set(ch, fn),
-    invoke: (ch, arg) => handles.get(ch)({}, arg),
-    emit: (ch, arg) => listeners.get(ch)({}, arg)
+    invoke: (ch, arg, sender) => handles.get(ch)({ sender }, arg),
+    emit: (ch, arg, sender) => listeners.get(ch)({ sender }, arg)
   };
 }
 
@@ -86,7 +86,7 @@ function makeFakeIpcGuard() {
   registerTtsIpc(guard, {
     app: { getPath: () => dir },
     getSS: () => makeFakeSafeStorage(true),
-    broadcastToWindows: (ch, payload) => broadcasts.push({ ch, payload })
+    broadcastToWindows: (ch, payload, opts) => broadcasts.push({ ch, payload, opts })
   });
 
   const initCfg = await guard.invoke('tts:get-config');
@@ -428,6 +428,141 @@ function makeFakeIpcGuard() {
   check('23 mode=off 时即使 autoSpeak=true 也绝不朗读且不回退浏览器引擎',
     offSynthCalls === 0 && offBrowserSpoken === 0 && previewOk === false,
     `synth=${offSynthCalls}, browser=${offBrowserSpoken}, previewOk=${previewOk}`);
+
+  // 24. 🔴 tts:stop 广播排除发起窗口，防止 speakPreview 被自己回声杀停静音
+  broadcasts.length = 0;
+  const senderWin = { id: 'main-webContents' };
+  const otherWin = { id: 'chat-webContents' };
+  guard.emit('tts:stop', { reason: 'preview' }, senderWin);
+  const stopBcast = broadcasts.find((b) => b.ch === 'tts-stop');
+  const winIpcSrc = fs.readFileSync(path.join(ROOT, 'src', 'main-window-ipc.js'), 'utf8');
+  const winIpcFiltersSender = /excludeWebContents/.test(winIpcSrc) && /w\.webContents !== exclude/.test(winIpcSrc);
+  const mainForwardsBroadcastOpts = /const\s+broadcastToWindows\s*=\s*\(\s*channel\s*,\s*payload\s*,\s*opts\s*\)\s*=>\s*windowMgr\.broadcastToWindows\(\s*channel\s*,\s*payload\s*,\s*opts\s*\)/.test(mainSrc);
+
+  // 模拟真实双窗异步回传：未排除 otherWin 收到 onStop，发起者 senderWin 不收到自己的 tts-stop
+  let senderOnStopCb = null;
+  let otherOnStopCb = null;
+  let senderStartCalls = 0;
+  let senderEndCalls = 0;
+  const senderSpoken = [];
+  let senderCanceled = 0;
+  const senderSynth = {
+    getVoices: () => [{ name: 'Microsoft Huihui Desktop', voiceURI: 'huihui', lang: 'zh-CN' }],
+    speak: (u) => {
+      senderSpoken.push(u);
+      setTimeout(() => { if (u.onend) u.onend(); }, 15);
+    },
+    cancel: () => { senderCanceled++; },
+    speaking: false,
+    pending: false
+  };
+  let otherStoppedCount = 0;
+  const senderPlayer = createTtsPlayer({
+    api: {
+      tts: {
+        getConfig: async () => ({ ok: true, mode: 'browser', autoSpeak: true }),
+        stop: (reason) => {
+          setTimeout(() => {
+            if (otherOnStopCb) otherOnStopCb({ reason });
+            // senderPlayer 不应被自己的 tts:stop 回播打断
+          }, 2);
+        },
+        onStop: (cb) => { senderOnStopCb = cb; return () => {}; }
+      }
+    },
+    stripState,
+    speechSynthesisObj: senderSynth,
+    UtteranceCtor: FakeUtterance,
+    onStart: () => { senderStartCalls++; },
+    onEnd: () => { senderEndCalls++; }
+  });
+  const otherPlayer = createTtsPlayer({
+    api: {
+      tts: {
+        getConfig: async () => ({ ok: true, mode: 'browser', autoSpeak: true }),
+        onStop: (cb) => { otherOnStopCb = cb; return () => {}; }
+      }
+    },
+    stripState,
+    speechSynthesisObj: { cancel: () => { otherStoppedCount++; }, speaking: true, pending: false },
+    UtteranceCtor: FakeUtterance
+  });
+  await senderPlayer.refreshConfig();
+  await otherPlayer.refreshConfig();
+  otherPlayer.speakPreview('对话窗原有播报');
+  senderPlayer.speakPreview('你好呀，我是初澜。');
+  await new Promise((r) => setTimeout(r, 40));
+  check('24 🔴 tts:stop 广播排除发起窗口（防止 speakPreview 被自己回声杀停静音）',
+    Boolean(stopBcast && stopBcast.opts && stopBcast.opts.excludeWebContents === senderWin)
+    && winIpcFiltersSender
+    && mainForwardsBroadcastOpts
+    && typeof senderOnStopCb === 'function'
+    && senderSpoken.length === 1
+    && senderSpoken[0].voice && senderSpoken[0].voice.voiceURI === 'huihui'
+    && senderStartCalls === 1 && senderEndCalls === 1 && senderCanceled === 0
+    && otherStoppedCount >= 1,
+    `spoken=${senderSpoken.length}, start=${senderStartCalls}, end=${senderEndCalls}, canceled=${senderCanceled}, otherStopped=${otherStoppedCount}`);
+
+  // 25. 🔴 实时开关：切 off / 取消 autoSpeak 立即停播并同步生效，且不依赖另点保存
+  await guard.invoke('tts:set-config', { mode: 'browser', autoSpeak: true });
+  broadcasts.length = 0;
+  await guard.invoke('tts:set-config', { mode: 'browser', autoSpeak: false });
+  const autoOffStop = broadcasts.some((b) => b.ch === 'tts-stop' && b.payload && b.payload.reason === 'autospeak_off');
+  const autoOffCfg = broadcasts.some((b) => b.ch === 'tts-config-changed' && b.payload && b.payload.autoSpeak === false);
+
+  await guard.invoke('tts:set-config', { mode: 'browser', autoSpeak: true });
+  broadcasts.length = 0;
+  await guard.invoke('tts:set-config', { mode: 'off', autoSpeak: true });
+  const modeOffStop = broadcasts.some((b) => b.ch === 'tts-stop' && b.payload && b.payload.reason === 'mode_off');
+  const modeOffCfg = broadcasts.some((b) => b.ch === 'tts-config-changed' && b.payload && b.payload.mode === 'off');
+
+  let rtCfgChangedCb = null;
+  let rtCancelCalls = 0;
+  let rtSpokenCalls = 0;
+  const rtSynth = {
+    getVoices: () => [{ name: 'Mock Voice', voiceURI: 'mock', lang: 'zh-CN' }],
+    speak: (u) => { rtSpokenCalls++; setTimeout(() => { if (u.onend) u.onend(); }, 40); },
+    cancel: () => { rtCancelCalls++; },
+    speaking: true,
+    pending: false
+  };
+  const rtPlayer = createTtsPlayer({
+    api: {
+      tts: {
+        // 刻意延迟 getConfig，验证 onConfigChanged 同步字段生效不依赖异步回读
+        getConfig: () => new Promise((r) => setTimeout(() => r({ ok: true, mode: 'browser', autoSpeak: true }), 80)),
+        onConfigChanged: (cb) => { rtCfgChangedCb = cb; return () => {}; }
+      }
+    },
+    stripState,
+    speechSynthesisObj: rtSynth,
+    UtteranceCtor: FakeUtterance
+  });
+  await rtPlayer.refreshConfig();
+  rtPlayer.feedStreamText('正在朗读的一句话。');
+  const spokenBefore = rtSpokenCalls;
+  // 取消 autoSpeak：必须同步 stopLocal 且后续流式输出不再朗读
+  rtCfgChangedCb({ mode: 'browser', autoSpeak: false });
+  const cancelAfterAutoOff = rtCancelCalls;
+  rtPlayer.feedStreamText('正在朗读的一句话。关闭后不应再播。');
+  rtPlayer.flushStream('正在朗读的一句话。关闭后不应再播。尾巴也不播');
+  const spokenAfterAutoOff = rtSpokenCalls;
+  // 再恢复 autoSpeak 后立刻切 mode=off
+  rtCfgChangedCb({ mode: 'browser', autoSpeak: true });
+  rtCfgChangedCb({ mode: 'off', autoSpeak: true });
+  rtPlayer.feedStreamText('彻底关闭后。');
+  rtPlayer.flushStream('彻底关闭后。尾巴');
+  const spokenAfterModeOff = rtSpokenCalls;
+
+  const settingsModeAutoRealtime = /ttsModeEl\.addEventListener\('change'[\s\S]*?saveTtsConfig\(\s*\{\s*silentStatus:\s*true\s*\}\s*\)/.test(settingsSrc)
+    && /ttsAutoEl\.addEventListener\('change'[\s\S]*?saveTtsConfig\(\s*\{\s*silentStatus:\s*true\s*\}\s*\)/.test(settingsSrc);
+
+  check('25 🔴 实时开关：切 off / 取消 autoSpeak 立即停播并同步生效，且不依赖另点保存',
+    autoOffStop && autoOffCfg && modeOffStop && modeOffCfg
+    && spokenBefore === 1 && cancelAfterAutoOff >= 1
+    && spokenAfterAutoOff === 1 && spokenAfterModeOff === 1
+    && settingsModeAutoRealtime,
+    `spoken=${spokenBefore}->${spokenAfterAutoOff}->${spokenAfterModeOff}, cancel=${cancelAfterAutoOff}, ui=${settingsModeAutoRealtime}`);
 
   console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));
   process.exit(failures ? 1 : 0);

@@ -337,7 +337,7 @@ const setPinnedBounds = (x, y) => windowMgr.setPinnedBounds(x, y);
 const saveChatBoundsImmediate = () => windowMgr.saveChatBoundsImmediate();
 const showChatWindow = () => windowMgr.showChatWindow();
 const toggleChatWindow = () => windowMgr.toggleChatWindow();
-const broadcastToWindows = (channel, payload) => windowMgr.broadcastToWindows(channel, payload);
+const broadcastToWindows = (channel, payload, opts) => windowMgr.broadcastToWindows(channel, payload, opts);
 
 ipcGuard.on('activity', (e, type, details) => {
   if (tracker) tracker.record(type, undefined, details);

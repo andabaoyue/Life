@@ -171,6 +171,18 @@ function registerTtsIpc(ipcGuard, ctx) {
       encrypted = w.encrypted === true;
     }
 
+    const turnedOff = saved.mode === 'off' || (cur.autoSpeak !== false && saved.autoSpeak === false);
+    if (turnedOff) {
+      for (const ctrl of activeControllers) {
+        try { ctrl.abort(); } catch {}
+      }
+      activeControllers.clear();
+      if (typeof broadcastToWindows === 'function') {
+        const stopReason = saved.mode === 'off' ? 'mode_off' : 'autospeak_off';
+        try { broadcastToWindows('tts-stop', { reason: stopReason }); } catch {}
+      }
+    }
+
     if (typeof broadcastToWindows === 'function') {
       try { broadcastToWindows('tts-config-changed', { mode: saved.mode, autoSpeak: saved.autoSpeak }); } catch {}
     }
@@ -240,7 +252,11 @@ function registerTtsIpc(ipcGuard, ctx) {
     activeControllers.clear();
     if (typeof broadcastToWindows === 'function') {
       const reason = payload && typeof payload.reason === 'string' ? payload.reason.slice(0, 32) : 'user';
-      try { broadcastToWindows('tts-stop', { reason }); } catch {}
+      // 排除发起静音的当前窗口，防止 speakPreview() 同步发 tts:stop 后被异步回声杀停自己刚起播的声音
+      const excludeWebContents = e && e.sender ? e.sender : null;
+      try {
+        broadcastToWindows('tts-stop', { reason }, excludeWebContents ? { excludeWebContents } : undefined);
+      } catch {}
     }
   });
 }

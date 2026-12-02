@@ -107,9 +107,12 @@ function createWindowManager(ctx) {
     return { x: Math.round(x), y: Math.round(y), width: cw, height: ch };
   }
 
-  function broadcastToWindows(channel, payload) {
+  function broadcastToWindows(channel, payload, opts = null) {
+    const exclude = opts && opts.excludeWebContents ? opts.excludeWebContents : null;
     for (const w of [getWin(), chatWin]) {
-      if (w && !w.isDestroyed()) w.webContents.send(channel, payload);
+      if (w && !w.isDestroyed() && (!exclude || w.webContents !== exclude)) {
+        w.webContents.send(channel, payload);
+      }
     }
   }
 

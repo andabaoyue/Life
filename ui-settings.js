@@ -632,7 +632,13 @@
       const apiBox = document.getElementById('ttsApiFields');
       const browserBox = document.getElementById('ttsBrowserFields');
       if (apiBox) apiBox.style.display = (mode === 'cloud' || mode === 'local') ? '' : 'none';
-      if (browserBox) browserBox.style.display = (mode === 'browser') ? '' : 'none';
+      if (browserBox) {
+        browserBox.style.display = (mode === 'browser') ? '' : 'none';
+        if (mode === 'browser') {
+          const voiceSel = document.getElementById('ttsBrowserVoice');
+          populateBrowserVoices(voiceSel ? voiceSel.value : '');
+        }
+      }
     }
 
     async function refreshTtsPanel() {
@@ -1461,13 +1467,38 @@
       refreshSttPanel();
     }
 
+    let previewStatusState = 'idle';
     const previewPlayer = (typeof window !== 'undefined' && window.TtsPlayer && typeof window.TtsPlayer.createTtsPlayer === 'function')
       ? window.TtsPlayer.createTtsPlayer({
           api,
           stripState: typeof stripState === 'function' ? stripState : null,
+          onStart: () => {
+            if (previewStatusState !== 'error') {
+              previewStatusState = 'playing';
+              const st = document.getElementById('ttsStatus');
+              if (st) {
+                st.style.color = '';
+                st.textContent = t('tts.previewing', '正在试听…');
+              }
+            }
+          },
+          onEnd: () => {
+            if (previewStatusState === 'playing') {
+              previewStatusState = 'idle';
+              const st = document.getElementById('ttsStatus');
+              if (st) {
+                st.style.color = '';
+                st.textContent = t('tts.previewDone', '试听完成');
+              }
+            }
+          },
           onError: (errType) => {
+            previewStatusState = 'error';
             const st = document.getElementById('ttsStatus');
-            if (st) st.textContent = t('tts.previewFailed', '试听失败') + ' (' + errType + ')';
+            if (st) {
+              st.style.color = '#e09f3e';
+              st.textContent = t('tts.previewFailed', '试听失败') + ' (' + errType + ')';
+            }
           }
         })
       : null;
@@ -1491,7 +1522,8 @@
       return patch;
     }
 
-    async function saveTtsConfig() {
+    async function saveTtsConfig(opts = {}) {
+      const silentStatus = Boolean(opts && opts.silentStatus);
       if (!api || !api.tts || typeof api.tts.setConfig !== 'function') return false;
       const patch = readTtsFormPatch();
       let r = null;
@@ -1504,7 +1536,7 @@
         if (previewPlayer && typeof previewPlayer.refreshConfig === 'function') {
           await previewPlayer.refreshConfig();
         }
-        if (statusEl) statusEl.textContent = t('tts.saved', '已保存');
+        if (!silentStatus && statusEl) statusEl.textContent = t('tts.saved', '已保存');
         return true;
       }
       if (statusEl) {
@@ -1520,17 +1552,50 @@
     }
 
     async function previewTts() {
-      // 试听前先保存当前表单配置，随后直接走 TtsPlayer 试听短句（绝不调用 api.send / Brain.ask）
-      const ok = await saveTtsConfig();
-      if (!ok || !previewPlayer) return;
+      // 试听前先静默保存当前表单配置，随后直接走 TtsPlayer 试听短句（绝不调用 api.send / Brain.ask）
       const patch = readTtsFormPatch();
-      if (patch.mode === 'off') return;
+      const statusEl = document.getElementById('ttsStatus');
+      if (patch.mode === 'off') {
+        if (statusEl) statusEl.textContent = t('tts.previewNeedMode', '请先选择输出模式（云端 / 本地 / 浏览器内置）后再试听');
+        return;
+      }
+      const ok = await saveTtsConfig({ silentStatus: true });
+      if (!ok || !previewPlayer) return;
+      previewStatusState = 'playing';
+      if (statusEl) {
+        statusEl.style.color = '';
+        statusEl.textContent = t('tts.previewing', '正在试听…');
+      }
       previewPlayer.speakPreview(t('tts.previewSample', '你好呀，我是初澜。这段声音来自本地试听，不会写入记忆。'), patch);
     }
 
     {
       const ttsModeEl = document.getElementById('ttsMode');
-      if (ttsModeEl) ttsModeEl.addEventListener('change', syncTtsModeVisibility);
+      if (ttsModeEl) {
+        ttsModeEl.addEventListener('change', () => {
+          syncTtsModeVisibility();
+          if (ttsModeEl.value === 'off') {
+            previewStatusState = 'idle';
+            if (previewPlayer) previewPlayer.stop('mode_off');
+          }
+          saveTtsConfig({ silentStatus: true });
+        });
+      }
+      const ttsAutoEl = document.getElementById('ttsAutoSpeak');
+      if (ttsAutoEl) {
+        ttsAutoEl.addEventListener('change', () => {
+          saveTtsConfig({ silentStatus: true });
+        });
+      }
+      for (const id of ['ttsBrowserVoice', 'ttsBrowserRate', 'ttsBrowserPitch']) {
+        const ctrl = document.getElementById(id);
+        if (ctrl) {
+          ctrl.addEventListener('change', () => {
+            const m = document.getElementById('ttsMode');
+            if (m && m.value === 'browser') saveTtsConfig({ silentStatus: true });
+          });
+        }
+      }
       const ttsPresetEl = document.getElementById('ttsPreset');
       if (ttsPresetEl) {
         ttsPresetEl.addEventListener('change', () => {
@@ -1545,14 +1610,20 @@
         });
       }
       const ttsSaveBtn = document.getElementById('ttsSave');
-      if (ttsSaveBtn) ttsSaveBtn.addEventListener('click', saveTtsConfig);
+      if (ttsSaveBtn) ttsSaveBtn.addEventListener('click', () => saveTtsConfig());
       const ttsPreviewBtn = document.getElementById('ttsPreview');
       if (ttsPreviewBtn) ttsPreviewBtn.addEventListener('click', previewTts);
       const ttsStopBtn = document.getElementById('ttsStopPreview');
       if (ttsStopBtn) {
         ttsStopBtn.addEventListener('click', () => {
+          previewStatusState = 'stopped';
           if (previewPlayer) previewPlayer.stop('preview_stop');
           else if (api && api.tts && typeof api.tts.stop === 'function') api.tts.stop('preview_stop');
+          const st = document.getElementById('ttsStatus');
+          if (st) {
+            st.style.color = '';
+            st.textContent = t('tts.previewStopped', '已停止试听');
+          }
         });
       }
       const ttsClearBtn = document.getElementById('ttsClearKey');

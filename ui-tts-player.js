@@ -133,6 +133,8 @@
       ? opts.UtteranceCtor
       : (typeof SpeechSynthesisUtterance !== 'undefined' ? SpeechSynthesisUtterance : null);
     const onError = typeof opts.onError === 'function' ? opts.onError : (() => {});
+    const onStart = typeof opts.onStart === 'function' ? opts.onStart : (() => {});
+    const onEnd = typeof opts.onEnd === 'function' ? opts.onEnd : (() => {});
 
     let config = {
       mode: 'off',
@@ -146,6 +148,8 @@
     let generation = 0;
     let activeAudio = null;
     let activeBlobUrl = null;
+    let activeUtterance = null;
+    let lastCancelAt = 0;
     let streamConsumedLen = 0;
     let streamPending = '';
 
@@ -168,8 +172,14 @@
       streamConsumedLen = 0;
       streamPending = '';
       revokeActiveAudio();
-      if (speechSynth && typeof speechSynth.cancel === 'function') {
-        try { speechSynth.cancel(); } catch {}
+      const shouldCancelSynth = speechSynth && typeof speechSynth.cancel === 'function'
+        && (Boolean(speechSynth.speaking) || Boolean(speechSynth.pending) || Boolean(activeUtterance));
+      activeUtterance = null;
+      if (shouldCancelSynth) {
+        try {
+          speechSynth.cancel();
+          lastCancelAt = Date.now();
+        } catch {}
       }
       playing = false;
     }
@@ -199,36 +209,62 @@
           resolve();
           return;
         }
-        let voices = [];
-        try {
-          if (typeof speechSynth.getVoices === 'function') voices = speechSynth.getVoices() || [];
-        } catch {}
-        // 若已知语音包为空且没有显式内置兼容实现，也继续尝试 speak（由 onerror 兜底）
         let settled = false;
-        const done = () => {
+        const done = (uttRef = null) => {
+          if (uttRef && activeUtterance === uttRef) activeUtterance = null;
           if (settled) return;
           settled = true;
           resolve();
         };
-        try {
-          const utt = new UtteranceCtor(text);
-          utt.lang = 'zh-CN';
-          utt.rate = Number.isFinite(Number(cfg.browserRate)) ? Number(cfg.browserRate) : 1.0;
-          utt.pitch = Number.isFinite(Number(cfg.browserPitch)) ? Number(cfg.browserPitch) : 1.0;
-          if (cfg.browserVoice && Array.isArray(voices)) {
-            const matched = voices.find((v) => v && (v.voiceURI === cfg.browserVoice || v.name === cfg.browserVoice));
-            if (matched) utt.voice = matched;
-          }
-          utt.onend = done;
-          utt.onerror = () => {
-            if (gen === generation) onError('browser_speak_failed');
-            done();
-          };
+        const speakNow = () => {
           if (gen !== generation) { done(); return; }
-          speechSynth.speak(utt);
-        } catch {
-          onError('browser_unavailable');
-          done();
+          let voices = [];
+          try {
+            if (typeof speechSynth.getVoices === 'function') voices = speechSynth.getVoices() || [];
+          } catch {}
+          try {
+            if (speechSynth.paused && typeof speechSynth.resume === 'function') {
+              speechSynth.resume();
+            }
+          } catch {}
+          try {
+            const utt = new UtteranceCtor(text);
+            activeUtterance = utt;
+            const hasChinese = /[\u4e00-\u9fff]/.test(text);
+            utt.lang = hasChinese ? 'zh-CN' : 'en-US';
+            utt.rate = Number.isFinite(Number(cfg.browserRate)) ? Number(cfg.browserRate) : 1.0;
+            utt.pitch = Number.isFinite(Number(cfg.browserPitch)) ? Number(cfg.browserPitch) : 1.0;
+            if (Array.isArray(voices) && voices.length > 0) {
+              if (cfg.browserVoice) {
+                const matched = voices.find((v) => v && (v.voiceURI === cfg.browserVoice || v.name === cfg.browserVoice));
+                if (matched) utt.voice = matched;
+              } else if (hasChinese) {
+                const zhVoice = voices.find((v) => v && typeof v.lang === 'string' && /^zh/i.test(v.lang));
+                if (zhVoice) utt.voice = zhVoice;
+              }
+            }
+            utt.onend = () => done(utt);
+            utt.onerror = (ev) => {
+              const code = ev && ev.error ? String(ev.error) : '';
+              if (gen === generation && code !== 'canceled' && code !== 'interrupted') {
+                onError(code ? ('browser_speak_failed:' + code) : 'browser_speak_failed');
+              }
+              done(utt);
+            };
+            if (gen !== generation) { done(utt); return; }
+            speechSynth.speak(utt);
+          } catch {
+            if (gen === generation) onError('browser_unavailable');
+            done();
+          }
+        };
+
+        // Windows Chromium 同 tick 先 cancel() 后立即 speak() 容易被 SAPI 吞音；不足 60ms 时短暂让出事件循环
+        const elapsedSinceCancel = Date.now() - lastCancelAt;
+        if (lastCancelAt > 0 && elapsedSinceCancel < 60) {
+          setTimeout(speakNow, 60 - elapsedSinceCancel);
+        } else {
+          speakNow();
         }
       });
     }
@@ -297,6 +333,7 @@
       playing = true;
       const gen = generation;
       try {
+        try { onStart(); } catch {}
         while (queue.length > 0 && gen === generation) {
           const item = queue.shift();
           if (!item || !item.text) continue;
@@ -308,7 +345,10 @@
           }
         }
       } finally {
-        if (gen === generation) playing = false;
+        if (gen === generation) {
+          playing = false;
+          try { onEnd(); } catch {}
+        }
       }
     }
 
@@ -371,7 +411,16 @@
         api.tts.onStop(() => { stopLocal(); });
       }
       if (typeof api.tts.onConfigChanged === 'function') {
-        api.tts.onConfigChanged(() => { refreshConfig(); });
+        api.tts.onConfigChanged((payload) => {
+          if (payload && typeof payload === 'object') {
+            if (typeof payload.mode === 'string') config = { ...config, mode: payload.mode };
+            if (typeof payload.autoSpeak === 'boolean') config = { ...config, autoSpeak: payload.autoSpeak };
+            if (config.mode === 'off' || config.autoSpeak === false) {
+              stopLocal();
+            }
+          }
+          refreshConfig();
+        });
       }
     }
 
