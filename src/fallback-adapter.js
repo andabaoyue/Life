@@ -142,7 +142,15 @@ function createFallbackAdapter({
     get isSecondaryLocal() { return isSecondaryLocal; },
 
     isPrimaryDegraded() {
-      return Boolean(activeBreaker && typeof activeBreaker.getState === 'function' && activeBreaker.getState().state === 'open');
+      if (!activeBreaker) return false;
+      if (typeof activeBreaker.isCoolingDown === 'function') {
+        return activeBreaker.isCoolingDown();
+      }
+      if (typeof activeBreaker.getState !== 'function') return false;
+      const st = activeBreaker.getState();
+      if (!st || st.state !== 'open') return false;
+      if (Number.isFinite(st.cooldownUntil) && Date.now() >= st.cooldownUntil) return false;
+      return true;
     },
 
     validateConfig() {

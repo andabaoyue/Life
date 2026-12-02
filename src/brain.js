@@ -184,24 +184,9 @@ class Brain {
     // P5-B4: provider dispatch 经 Registry —— provider 来自 config（缺省经 providerFor 解析），
     // 未知 provider fail-closed；无品牌 if/else。
     // v1.5-a: Provider 容灾自动回落与熔断包装（未配置备用时退化为纯熔断保护）
-    const primaryAdapter = createAdapter(this.cfg.provider || providerFor(this.cfg.baseURL), this.cfg);
-    const secondaryAdapter = this._buildFallbackAdapter(this.cfg);
-    this.providerBreaker = createCircuitBreaker({
-      failureThreshold: this.cfg.fallbackFailureThreshold || 3,
-      cooldownMs: this.cfg.fallbackCooldownMs || 30000,
-    });
-    this.api = secondaryAdapter
-      ? createFallbackAdapter({
-          primary: primaryAdapter,
-          secondary: secondaryAdapter,
-          breaker: this.providerBreaker,
-          onFallback: (info) => this._noteFallback(info)
-        })
-      : createFallbackAdapter({
-          primary: primaryAdapter,
-          secondary: null,
-          breaker: this.providerBreaker
-        });
+    this._inFlight = 0;
+    this._pendingApiRebuild = false;
+    this._rebuildApi();
     this.persona = PERSONA;
 
     // Phase 0.5: 历史优先恢复顺序 (Archive -> SubjectState -> Memory Dynamics -> Internal Regulation -> Self Projection)
@@ -917,6 +902,33 @@ class Brain {
   }
 
   /**
+   * v2.2.2.2.2.1 A4④：根据当前 this.cfg 重建主/备 adapter 与熔断器实例。
+   * 路由或熔断参数变更时丢弃旧熔断器状态（用户改配置等价于重置熔断，避免新端点继承旧失败计数/冷却期）。
+   */
+  _rebuildApi() {
+    const { providerFor } = require('./provider-policy');
+    const primaryAdapter = createAdapter(this.cfg.provider || providerFor(this.cfg.baseURL), this.cfg);
+    const secondaryAdapter = this._buildFallbackAdapter(this.cfg);
+    this.providerBreaker = createCircuitBreaker({
+      failureThreshold: this.cfg.fallbackFailureThreshold || 3,
+      cooldownMs: this.cfg.fallbackCooldownMs || 30000,
+    });
+    this.api = secondaryAdapter
+      ? createFallbackAdapter({
+          primary: primaryAdapter,
+          secondary: secondaryAdapter,
+          breaker: this.providerBreaker,
+          onFallback: (info) => this._noteFallback(info)
+        })
+      : createFallbackAdapter({
+          primary: primaryAdapter,
+          secondary: null,
+          breaker: this.providerBreaker
+        });
+    return this.api;
+  }
+
+  /**
    * 热重载配置（v0.7，配合 config.js 每次都真读盘）。
    *
    * 为什么放在 ask 开头而不是搞 fs.watch：一轮对话本来就要发一次请求，
@@ -936,6 +948,16 @@ class Brain {
     if (!next) return false;
     const apiKey = this.cfg.apiKey;
     const oldPersona = this.memory ? this.memory.persona : null;
+    const ROUTING_KEYS = [
+      'provider',
+      'baseURL',
+      'credentialType',
+      'fallbackConnectionId',
+      'fallbackFailureThreshold',
+      'fallbackCooldownMs'
+    ];
+    const prevRouting = {};
+    for (const k of ROUTING_KEYS) prevRouting[k] = this.cfg[k];
 
     // Phase 0 / 0.5: 窗口级实验快照冻结不变量。
     // 当前窗口活跃期间，禁止外部热重载篡改当前窗口的 experimentMode 与 experimentModules。
@@ -968,7 +990,16 @@ class Brain {
       }
     }
 
-    // 3. DeepSeek API 运行时参数同步（超时时间、模型名等）
+    // 3. DeepSeek / Provider API 运行时参数同步（超时时间、模型名等）与路由变化重建
+    const routingChanged = ROUTING_KEYS.some((k) => prevRouting[k] !== this.cfg[k]);
+    if (routingChanged || this._pendingApiRebuild) {
+      if ((this._inFlight || 0) > 0 || Boolean(this.ctrl)) {
+        this._pendingApiRebuild = true;
+      } else {
+        this._pendingApiRebuild = false;
+        this._rebuildApi();
+      }
+    }
     if (this.api && this.api.cfg) {
       this.api.cfg.requestTimeoutMs = this.cfg.requestTimeoutMs;
       this.api.cfg.streamIdleTimeoutMs = this.cfg.streamIdleTimeoutMs;
@@ -1377,6 +1408,10 @@ class Brain {
     // 每轮开头热读一次配置（改文件不必重启）。
     // 对缓存无害：model 变了不影响 system 文本，窗口参数也不进 prompt。
     this.refreshConfig();
+    // v2.2.2.2.2.1 A4②：ask() 入口冻结本轮窗口号快照，防止异步期间关窗导致同轮内前后口径漂移
+    const requestWindowNo = (this.memory && this.memory.data && Number.isFinite(this.memory.data.windowNo))
+      ? this.memory.data.windowNo
+      : 1;
     if (!this.ready) throw new Error('还没填 API Key');
     // 防并发重入：若仍有上一轮在飞请求，先同步中止并回滚，避免产生连续双 user
     if (this.ctrl) this.abort();
@@ -1532,7 +1567,7 @@ class Brain {
     let involuntarySnippet = '';
     let assocCueSnippet = '';
     if (this.memory && !proactive) {
-      const reactivated = this.memory.reactivateByContext(userText, this.memory.data.windowNo);
+      const reactivated = this.memory.reactivateByContext(userText, requestWindowNo);
       // v2.1-d：记忆再巩固只读观测埋点（仅记录 FADING/DORMANT 跨窗唤醒，baseline 跳过，绝不写入 agent-observations.jsonl）
       if (Array.isArray(reactivated) && reactivated.length > 0 && this.cfg && this.cfg.experimentMode !== 'baseline') {
         for (const trItem of reactivated) {
@@ -1543,7 +1578,7 @@ class Brain {
               sourceWindowNo: Number.isFinite(trItem.sourceWindowNo)
                 ? trItem.sourceWindowNo
                 : (Number.isFinite(trItem.createdWindow) ? trItem.createdWindow : null),
-              reactivatedWindowNo: this.memory.data ? this.memory.data.windowNo : null,
+              reactivatedWindowNo: requestWindowNo,
               prevTier: trItem.tier
             });
           }
@@ -1552,14 +1587,14 @@ class Brain {
       if (this.memory.isMemoryDynamicsActive) {
         // v1.0.5: 普鲁斯特式非自愿回忆浮现 (仅在非主动搭话的自然交互中触发，避开 proactive 误消耗冷却)
         const inv = typeof this.memory.triggerInvoluntaryRecall === 'function'
-          ? this.memory.triggerInvoluntaryRecall(this.memory.data.windowNo)
+          ? this.memory.triggerInvoluntaryRecall(requestWindowNo)
           : null;
         if (inv && inv.text) {
           involuntarySnippet = inv.text;
         }
       }
       if (typeof this.memory.takeAssociativeCue === 'function') {
-        assocCueSnippet = this.memory.takeAssociativeCue(this.memory.data.windowNo, !involuntarySnippet);
+        assocCueSnippet = this.memory.takeAssociativeCue(requestWindowNo, !involuntarySnippet);
       }
       const hop2Obs = typeof this.memory.consumeLastHop2Observation === 'function'
         ? this.memory.consumeLastHop2Observation()
@@ -1575,7 +1610,7 @@ class Brain {
         const cueBlockedByMutex = !cueSurfaced && hadQueuedOrFlood;
         this.appendTelemetry({
           recordType: 'associative_cue_observed',
-          windowNo: this.memory.data ? this.memory.data.windowNo : 1,
+          windowNo: requestWindowNo,
           hop2HitCount: hop2Obs ? hop2Obs.hop2HitCount : 0,
           dormantHop2Count: hop2Obs ? hop2Obs.dormantHop2Count : 0,
           cueSurfaced,
@@ -1734,6 +1769,7 @@ class Brain {
     this.ctrl = ctrl;
 
     let text, usage, executedProvider;
+    this._inFlight = (this._inFlight || 0) + 1;
     try {
       const r = await this.api.stream(messages, onDelta, {
         signal: ctrl.signal
@@ -1754,6 +1790,12 @@ class Brain {
       if (this.ctrl === ctrl) this.ctrl = null;
       // 遥测刻意**不**回滚：没 commit 就等于没消费，这些事件下次如实补报。
       throw err;
+    } finally {
+      this._inFlight = Math.max(0, (this._inFlight || 1) - 1);
+      if (this._inFlight === 0 && this._pendingApiRebuild) {
+        this._pendingApiRebuild = false;
+        this._rebuildApi();
+      }
     }
 
     const isCurrentReq = (this.ctrl === ctrl);

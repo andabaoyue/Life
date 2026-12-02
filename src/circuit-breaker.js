@@ -66,6 +66,10 @@ function createCircuitBreaker({ failureThreshold = 3, cooldownMs = 30000, now = 
     }
   }
 
+  function isCoolingDown() {
+    return state === 'open' && Number.isFinite(cooldownUntil) && now() < cooldownUntil;
+  }
+
   function getState() {
     // 刻意只暴露运行状态，不含任何 provenance 字段
     return {
@@ -76,7 +80,7 @@ function createCircuitBreaker({ failureThreshold = 3, cooldownMs = 30000, now = 
     };
   }
 
-  return { allowAttempt, recordSuccess, recordFailure, releaseHalfOpenProbe, getState };
+  return { allowAttempt, recordSuccess, recordFailure, releaseHalfOpenProbe, isCoolingDown, getState };
 }
 
 module.exports = { createCircuitBreaker };
