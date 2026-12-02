@@ -629,10 +629,14 @@ const OBSERVABILITY_SPECS = Object.freeze([
       if (!mem || !mem.isMemoryDynamicsActive || !mem.engramManager) {
         return null;
       }
+      const { computeEffectiveSuppression } = require('./memory-dynamics');
       const traces = mem.engramManager.getAllTraces();
       const capturedTraces = traces.filter((t) => t && Number(t.captureCount) > 0).length;
       const awakeTaggedTraces = traces.filter((t) => t && Number.isInteger(t.awakeTaggedWindow)).length;
-      const suppressedTraces = traces.filter((t) => t && Number.isFinite(Number(t.suppressionFactor)) && Number(t.suppressionFactor) < 1.0).length;
+      const curWin = mem.data && Number.isFinite(mem.data.windowNo) ? mem.data.windowNo : undefined;
+      const suppressedTraces = traces.filter(
+        (t) => t && computeEffectiveSuppression(t, curWin, mem.engramManager.config) < 1.0
+      ).length;
       const conceptCount = (mem.isHippocampalIndexingActive && mem.engramGraph && typeof mem.engramGraph.getConceptStats === 'function')
         ? mem.engramGraph.getConceptStats().conceptCount
         : 0;

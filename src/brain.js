@@ -1561,6 +1561,28 @@ class Brain {
       if (typeof this.memory.takeAssociativeCue === 'function') {
         assocCueSnippet = this.memory.takeAssociativeCue(this.memory.data.windowNo, !involuntarySnippet);
       }
+      const hop2Obs = typeof this.memory.consumeLastHop2Observation === 'function'
+        ? this.memory.consumeLastHop2Observation()
+        : null;
+      if (
+        this.cfg && this.cfg.experimentMode !== 'baseline' &&
+        ((hop2Obs && hop2Obs.hop2HitCount > 0) || Boolean(assocCueSnippet))
+      ) {
+        const cueSurfaced = Boolean(assocCueSnippet);
+        const hadQueuedOrFlood = Boolean(
+          hop2Obs && (hop2Obs.queuedCueWindowNo !== null || hop2Obs.cueBlockedByWindowFlood)
+        );
+        const cueBlockedByMutex = !cueSurfaced && hadQueuedOrFlood;
+        this.appendTelemetry({
+          recordType: 'associative_cue_observed',
+          windowNo: this.memory.data ? this.memory.data.windowNo : 1,
+          hop2HitCount: hop2Obs ? hop2Obs.hop2HitCount : 0,
+          dormantHop2Count: hop2Obs ? hop2Obs.dormantHop2Count : 0,
+          cueSurfaced,
+          cueBlockedByMutex,
+          sourceWindowNo: hop2Obs && Number.isInteger(hop2Obs.sourceWindowNo) ? hop2Obs.sourceWindowNo : null
+        });
+      }
     }
 
     const envText = snap ? snap.promptText : '';

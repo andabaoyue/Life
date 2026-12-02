@@ -33,6 +33,8 @@ const DEFAULT_DYNAMICS_CONFIG = Object.freeze({
   //   数值刻意又小又低 —— 巩固是「减缓遗忘」，不是「刻骨铭心」；调参只动这两个常量。
   dreamSupportGamma: 0.05,
   dreamSupportCap: 3,
+  // v2.2.2.2.2 A2：时间分段 RIF 消退速率（suppGap >= 2 起每窗向 1.0 线性恢复步长）
+  rifRecoveryPerWindow: 0.05,
   dormantWindowGap: 5,      // 进入休眠所需的未召回窗口跨度
   baseStrength: 0.50,       // 基础记忆强度初始值
   // 🔴 丙（2026-10-07）：FADING 段的截断字数。
@@ -133,6 +135,37 @@ function computeEncodingSalience({ arousalVariance, windowTension, gapSurprise, 
 }
 
 /**
+ * v2.2.2.2.2 A2：时间分段 RIF 有效抑制系数纯函数（锚点语义，零写回）。
+ * (trace.suppressionFactor, trace.lastSuppressedWindow) 为抑制锚点：
+ * - interferenceSuppression === false 或无有效锚点或锚点 >= 1.0 → 1.0
+ * - 旧快照无整数 lastSuppressedWindow → 保持锚定值（零回归）
+ * - 乱序回退 (currentWindow < lastSuppressedWindow) → suppGap = 0，零 NaN / 零负回弹
+ * - suppGap <= 1：短期平台，保持锚定值（关窗当拍与紧邻窗抑制完整生效）
+ * - suppGap >= 2：每多经 1 窗向 1.0 线性恢复 rifRecoveryPerWindow（默认 0.05）
+ */
+function computeEffectiveSuppression(trace, currentWindow, config = DEFAULT_DYNAMICS_CONFIG) {
+  if (config && config.interferenceSuppression === false) return 1.0;
+  if (!trace || typeof trace !== 'object') return 1.0;
+  const rawSupp = Number(trace.suppressionFactor);
+  if (!Number.isFinite(rawSupp)) return 1.0;
+  const anchor = Math.max(0.50, Math.min(1.0, rawSupp));
+  if (anchor >= 1.0) return 1.0;
+
+  const lastW = trace.lastSuppressedWindow;
+  if (!Number.isInteger(lastW)) return Number(anchor.toFixed(4));
+
+  const curW = Number.isFinite(currentWindow) ? Math.floor(currentWindow) : lastW;
+  const suppGap = Math.max(0, curW - lastW);
+  if (suppGap <= 1) return Number(anchor.toFixed(4));
+
+  const rawRec = config && Number.isFinite(Number(config.rifRecoveryPerWindow))
+    ? Number(config.rifRecoveryPerWindow)
+    : DEFAULT_DYNAMICS_CONFIG.rifRecoveryPerWindow;
+  const recovery = Math.max(0, rawRec);
+  return Number(Math.min(1.0, anchor + recovery * (suppGap - 1)).toFixed(4));
+}
+
+/**
  * 改进型艾宾浩斯幂律衰减公式：S(W)
  * S(W) = clamp(S0 * (1 + β * ln(1 + retrievalCount)) * (1 + γ * dreamSupport) * (1 + captureBoost) / (1 + λ * ΔW)^α, 0, 1)
  */
@@ -163,12 +196,8 @@ function computeEngramDecay(trace, currentWindow, config = DEFAULT_DYNAMICS_CONF
   const denominator = Math.pow(1 + lambda * deltaW, alpha);
   const rawStrength = numerator / denominator;
   const baseDecayed = Math.min(1.0, Math.max(0.0, Number(rawStrength.toFixed(4))));
-  // v2.2.2.2.2 M5：前摄干扰温和抑制门（有界 [0.50, 1.0]，不删历史，可强线索恢复）
-  const useSuppress = config.interferenceSuppression !== false;
-  const rawSupp = Number(trace.suppressionFactor);
-  const suppressionFactor = useSuppress && Number.isFinite(rawSupp)
-    ? Math.max(0.50, Math.min(1.0, rawSupp))
-    : 1.0;
+  // v2.2.2.2.2 M5 + A2：前摄干扰温和抑制门（锚点纯函数按窗口自发消退，有界 [0.50, 1.0]，不删历史）
+  const suppressionFactor = computeEffectiveSuppression(trace, current, config);
   const currentStrength = Number((baseDecayed * suppressionFactor).toFixed(4));
 
   const actThresh = config.activeThreshold ?? DEFAULT_DYNAMICS_CONFIG.activeThreshold;
@@ -280,10 +309,8 @@ class EngramTraceManager {
       let workingTrace = trace;
       const srcWin = trace.sourceWindowNo ?? trace.createdWindow;
       if (applySuppress && targetSuppressWindows.has(srcWin) && trace.lastSuppressedWindow !== win) {
-        const prevSupp = Number.isFinite(Number(trace.suppressionFactor))
-          ? Math.max(0.50, Math.min(1.0, Number(trace.suppressionFactor)))
-          : 1.0;
-        const nextSupp = Number(Math.max(0.50, prevSupp * 0.85).toFixed(4));
+        const prevEff = computeEffectiveSuppression(trace, win, effectiveConfig);
+        const nextSupp = Number(Math.max(0.50, prevEff * 0.85).toFixed(4));
         workingTrace = {
           ...trace,
           suppressionFactor: nextSupp,
@@ -439,8 +466,13 @@ class EngramTraceManager {
 
     trace.retrievalCount = (trace.retrievalCount || 0) + 1;
     trace.lastRetrievedWindow = currentWindow;
-    if (Number.isFinite(Number(trace.suppressionFactor)) && Number(trace.suppressionFactor) < 1.0) {
-      trace.suppressionFactor = Number(Math.min(1.0, Number(trace.suppressionFactor) + 0.15).toFixed(4));
+    const curWin = Number.isFinite(currentWindow) ? Math.floor(currentWindow) : (trace.lastRetrievedWindow ?? trace.createdWindow ?? 1);
+    const prevEff = computeEffectiveSuppression(trace, curWin, this.config);
+    if (prevEff < 1.0) {
+      const nextSupp = Number(Math.min(1.0, prevEff + 0.15).toFixed(4));
+      trace.suppressionFactor = nextSupp;
+      // 🔴 关键防坑：不刷新锚定窗口 → 已算进 suppressionFactor 的自发回弹会被重复计算
+      trace.lastSuppressedWindow = nextSupp >= 1.0 ? null : curWin;
     }
 
     // 🔴 D-23：只记账，**不重算 tier**（护前缀缓存铁律）。
@@ -558,6 +590,7 @@ module.exports = {
   calculateInitialStrength,
   computeEncodingSalience,
   classifyBadges,
+  computeEffectiveSuppression,
   computeEngramDecay,
   EngramTraceManager
 };

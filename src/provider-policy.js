@@ -73,4 +73,4 @@ function validateCredentialTarget({ provider, baseURL, credentialType = 'apiKey'
   return { ok: true, provider: effectiveProvider, credentialType };
 }
 
-module.exports = { DEEPSEEK_HOSTS, providerFor, validateCredentialTarget, isLocalHost };
+module.exports = { DEEPSEEK_HOSTS, providerFor, validateCredentialTarget, isLocalHost, isLinkLocalHost };

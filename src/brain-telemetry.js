@@ -85,6 +85,13 @@ class TelemetryTracker {
         rec.reactivatedWindowNo = Number.isFinite(data.reactivatedWindowNo) ? data.reactivatedWindowNo : null;
         rec.prevTier = data.prevTier || null;
       }
+      if (data.recordType === 'associative_cue_observed') {
+        rec.hop2HitCount = Number.isFinite(data.hop2HitCount) ? Math.max(0, Math.floor(data.hop2HitCount)) : 0;
+        rec.dormantHop2Count = Number.isFinite(data.dormantHop2Count) ? Math.max(0, Math.floor(data.dormantHop2Count)) : 0;
+        rec.cueSurfaced = Boolean(data.cueSurfaced);
+        rec.cueBlockedByMutex = Boolean(data.cueBlockedByMutex);
+        rec.sourceWindowNo = Number.isFinite(data.sourceWindowNo) ? data.sourceWindowNo : null;
+      }
       if (!fs.existsSync(b.dir)) {
         fs.mkdirSync(b.dir, { recursive: true });
       }

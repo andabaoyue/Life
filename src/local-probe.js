@@ -136,11 +136,15 @@ async function probeLocalEndpoint(baseURL, opts = {}) {
   const timeoutMs = Number.isFinite(reqTimeout)
     ? Math.max(MIN_TIMEOUT_MS, Math.min(MAX_TIMEOUT_MS, Math.floor(reqTimeout)))
     : DEFAULT_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
+  const remainingMs = () => deadline - Date.now();
   const expectedModel = typeof opts.expectedModel === 'string' ? opts.expectedModel.trim() : '';
   const normalizedBaseURL = rawUrl.replace(/\/+$/, '').replace(/\/chat\/completions$/i, '');
 
   // Step 1: Ollama 原生 GET ${origin}/api/tags
-  const tagsStep = await fetchCappedJson(`${u.origin}/api/tags`, timeoutMs, fetchImpl);
+  const rem1 = remainingMs();
+  if (rem1 <= 0) return makeProbeResult({ reason: 'LOCAL_PROBE_TIMEOUT' });
+  const tagsStep = await fetchCappedJson(`${u.origin}/api/tags`, rem1, fetchImpl);
   if (tagsStep.fatalReason) {
     return makeProbeResult({ reason: tagsStep.fatalReason });
   }
@@ -160,10 +164,12 @@ async function probeLocalEndpoint(baseURL, opts = {}) {
   }
 
   // Step 2: llama-server / 通用本地 OpenAI 端点 GET ${normalizedBaseURL}/models
+  const rem2 = remainingMs();
+  if (rem2 <= 0) return makeProbeResult({ reason: 'LOCAL_PROBE_TIMEOUT' });
   const modelsUrl = /\/models$/i.test(normalizedBaseURL)
     ? normalizedBaseURL
     : `${normalizedBaseURL}/models`;
-  const modelsStep = await fetchCappedJson(modelsUrl, timeoutMs, fetchImpl);
+  const modelsStep = await fetchCappedJson(modelsUrl, rem2, fetchImpl);
   if (modelsStep.fatalReason) {
     return makeProbeResult({ reason: modelsStep.fatalReason });
   }
@@ -183,7 +189,9 @@ async function probeLocalEndpoint(baseURL, opts = {}) {
   }
 
   // Step 3: 最小存活兜底 GET ${origin}/health
-  const healthStep = await fetchCappedJson(`${u.origin}/health`, timeoutMs, fetchImpl);
+  const rem3 = remainingMs();
+  if (rem3 <= 0) return makeProbeResult({ reason: 'LOCAL_PROBE_TIMEOUT' });
+  const healthStep = await fetchCappedJson(`${u.origin}/health`, rem3, fetchImpl);
   if (healthStep.fatalReason) {
     return makeProbeResult({ reason: healthStep.fatalReason });
   }

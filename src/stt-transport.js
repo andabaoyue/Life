@@ -26,6 +26,7 @@
  */
 
 const path = require('path');
+const { isLocalHost, isLinkLocalHost } = require('./provider-policy');
 
 /** 单次上传的最大音频字节数。超过直接拒，不截断（截断会让识别结果变形）。 */
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;   // 25MB，与 OpenAI Whisper 上限对齐
@@ -84,10 +85,10 @@ function validateConfig(cfg) {
   if (!/^https?:$/.test(u.protocol)) {
     return { ok: false, errorType: 'bad_endpoint', detail: '协议必须是 http(s)' };
   }
-  const isLocal = u.hostname === 'localhost'
-    || u.hostname === '127.0.0.1'
-    || u.hostname === '::1'
-    || u.hostname === '[::1]';
+  if (isLinkLocalHost(u.hostname)) {
+    return { ok: false, errorType: 'insecure_endpoint', detail: '禁止访问链路本地地址 (169.254.0.0/16 / fe80::)' };
+  }
+  const isLocal = isLocalHost(u.hostname);
   if (u.protocol === 'http:' && !isLocal) {
     // 与 provider-policy 同口径：公网明文 HTTP 一律拒
     return { ok: false, errorType: 'insecure_endpoint', detail: '公网端点必须使用 HTTPS' };

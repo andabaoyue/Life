@@ -185,6 +185,7 @@ class Memory {
                   lexicon: [], expectations: [], relationalAnchors: [], schemas: [], selfNotes: [],
                   lastInvoluntaryAt: 0, lastInvoluntaryWindow: 0, lastSensitizedWindow: 0, lastAssociativeCueWindow: 0, lastRegisteredWindow: 0 };   // v1.0 §4.7 #3/#4：语言指纹 + 时间矢量（零先验空白）
     this._pendingAssociativeCue = null;
+    this._lastHop2Observation = null;
     // 🔴 D-20：她写过的东西 —— 与 lexicon/expectations 同款（落在 data 里，原子写保护）。
     //   兼容旧实例：schema 里没有本字段时归一为空表（见 load()）。
 
@@ -593,6 +594,8 @@ class Memory {
    */
   reactivateByContext(userText, currentWindow) {
     this._pendingAssociativeCue = null;
+    this._lastHop2Observation = null;
+    this._lastHop2Observation = null;
     if (!userText || typeof userText !== 'string') return [];
     const text = userText.trim();
     if (text.length < 2) return [];
@@ -674,6 +677,11 @@ class Memory {
             hopCandidates,
             { currentWindow: curWin, topN: Math.max(2, topN), allTraces }
           );
+          let hop2HitCount = 0;
+          let dormantHop2Count = 0;
+          let queuedCueWindowNo = null;
+          let cueBlockedByWindowFlood = false;
+          let firstHop2SourceWindowNo = null;
           for (const hit of hopHits) {
             const prevTier = hit.trace.tier;
             const res = this.engramManager.reactivate(hit.trace.traceId, curWin);
@@ -685,21 +693,38 @@ class Memory {
               reactivated.push(res);
               reactivatedIds.add(res.traceId);
             }
-            if (
-              hit.hop === 2 &&
-              prevTier === ENGRAM_TIERS.DORMANT &&
-              !this._pendingAssociativeCue &&
-              this.data.lastAssociativeCueWindow !== curWin
-            ) {
+            if (hit.hop === 2) {
+              hop2HitCount++;
               const wNo = hit.trace.sourceWindowNo || hit.trace.createdWindow;
-              const winRec = (this.data.windows || []).find((w) => w && w.no === wNo);
-              const rawWinText = winRec && typeof winRec.text === 'string' ? winRec.text.trim() : '';
-              if (rawWinText) {
-                const snippet = rawWinText.replace(/\s+/g, ' ').slice(0, 22);
-                const cueText = `【联想浮现】刚才提到的话让你隐约想起第 ${wNo} 段往事：“${snippet}”；仅作自然语境参考，不必刻意转题`;
-                this._pendingAssociativeCue = { windowNo: wNo, text: cueText.slice(0, 80) };
+              if (firstHop2SourceWindowNo === null && Number.isInteger(wNo)) {
+                firstHop2SourceWindowNo = wNo;
+              }
+              if (prevTier === ENGRAM_TIERS.DORMANT) {
+                dormantHop2Count++;
+                if (this.data.lastAssociativeCueWindow === curWin) {
+                  cueBlockedByWindowFlood = true;
+                } else if (!this._pendingAssociativeCue) {
+                  const winRec = (this.data.windows || []).find((w) => w && w.no === wNo);
+                  const rawWinText = winRec && typeof winRec.text === 'string' ? winRec.text.trim() : '';
+                  if (rawWinText) {
+                    const snippet = rawWinText.replace(/\s+/g, ' ').slice(0, 22);
+                    const cueText = `【联想浮现】刚才提到的话让你隐约想起第 ${wNo} 段往事：“${snippet}”；仅作自然语境参考，不必刻意转题`;
+                    this._pendingAssociativeCue = { windowNo: wNo, text: cueText.slice(0, 80) };
+                    queuedCueWindowNo = wNo;
+                  }
+                }
               }
             }
+          }
+          if (hop2HitCount > 0) {
+            this._lastHop2Observation = {
+              windowNo: curWin,
+              hop2HitCount,
+              dormantHop2Count,
+              queuedCueWindowNo,
+              cueBlockedByWindowFlood,
+              sourceWindowNo: queuedCueWindowNo !== null ? queuedCueWindowNo : firstHop2SourceWindowNo
+            };
           }
         }
       }
@@ -758,6 +783,15 @@ class Memory {
     this.data.lastAssociativeCueWindow = curWin;
     this.save();
     return cue.text;
+  }
+
+  /**
+   * v2.2.2.2.2 观测出口：只读一次消费本轮 2 跳唤醒瞬时观测（零写盘、不改主路径签名）。
+   */
+  consumeLastHop2Observation() {
+    const obs = this._lastHop2Observation;
+    this._lastHop2Observation = null;
+    return obs;
   }
 
   /**
@@ -2044,6 +2078,7 @@ class Memory {
     const epoch = (this.data.epoch || 0) + 1;
     this.data = { schemaVersion: SCHEMA_VERSION, windows: [], history: [], turnsInWindow: 0, totalTurns: 0, windowNo: 1, nextMessageSeq: 0, epoch, dreamFragments: [], pendingDreamFragments: [], deepHorizon: '', curiosityQueue: [], lexicon: [], expectations: [], relationalAnchors: [], schemas: [], selfNotes: [], observedNotes: [], observeEpoch: {}, lastInvoluntaryAt: 0, lastInvoluntaryWindow: 0, lastSensitizedWindow: 0, lastAssociativeCueWindow: 0, lastRegisteredWindow: 0 };
     this._pendingAssociativeCue = null;
+    this._lastHop2Observation = null;
     if (this.engramManager && this.engramManager.traces && typeof this.engramManager.traces.clear === 'function') {
       this.engramManager.traces.clear();
     }

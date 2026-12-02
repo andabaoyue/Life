@@ -87,7 +87,7 @@ async function readBodyCapped(res, maxBytes, opts = {}) {
   const truncate = !!opts.truncate;
   if (!res || !res.body || typeof res.body.getReader !== 'function') {
     const text = await res.text().catch(() => '');
-    if (text.length <= maxBytes) return text;
+    if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text;
     if (truncate) return text.slice(0, maxBytes);
     throw makeResponseTooLargeError(maxBytes, opts.stage);
   }
