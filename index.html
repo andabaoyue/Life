@@ -245,6 +245,90 @@
               </div>
               <div class="hint" id="sttStatus">未配置</div>
             </div>
+
+            <!-- v2.2.3-a：声音输出（TTS，支持关闭 / 云端 / 本地 / 浏览器内置） -->
+            <div class="fgroup" id="ttsFgroup" style="margin-top: 12px;">
+              <div class="fg-title" id="ttsTitle">声音输出（可选）</div>
+              <div class="hint" id="ttsHint" style="color: #8ea1cb; margin-bottom: 10px;">支持云端 API、本地部署（GPT-SoVITS / CosyVoice / Kokoro，可免密钥）或浏览器内置语音。</div>
+              <div class="row">
+                <label id="ttsModeLabel">输出模式</label>
+                <select id="ttsMode">
+                  <option value="off">关闭</option>
+                  <option value="cloud">云端 API</option>
+                  <option value="local">本地部署</option>
+                  <option value="browser">浏览器内置语音</option>
+                </select>
+              </div>
+              <div class="row">
+                <label id="ttsAutoSpeakLabel">回复自动朗读</label>
+                <input id="ttsAutoSpeak" type="checkbox" checked style="width: auto; flex: 0 0 auto;">
+              </div>
+              <div id="ttsApiFields">
+                <div class="row">
+                  <label id="ttsPresetLabel">服务商预设</label>
+                  <select id="ttsPreset">
+                    <option value="">— 请选择 —</option>
+                    <option value="siliconflow">硅基流动（CosyVoice / Fish-Speech）</option>
+                    <option value="openai">OpenAI 官方 TTS</option>
+                    <option value="local-kokoro">本地 Kokoro-FastAPI（免密钥）</option>
+                    <option value="local-gptsovits">本地 GPT-SoVITS（免密钥）</option>
+                    <option value="local-cosyvoice">本地 CosyVoice（免密钥）</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <label id="ttsUrlLabel">接口地址</label>
+                  <input id="ttsUrl" type="text" placeholder="https://.../v1/audio/speech 或 http://127.0.0.1:.../v1/audio/speech" spellcheck="false">
+                </div>
+                <div class="row">
+                  <label id="ttsModelLabel">模型</label>
+                  <input id="ttsModel" type="text" placeholder="tts-1 / kokoro" spellcheck="false">
+                </div>
+                <div class="row">
+                  <label id="ttsVoiceLabel">音色</label>
+                  <input id="ttsVoice" type="text" placeholder="云端必填，本地可留空" spellcheck="false">
+                </div>
+                <div class="row">
+                  <label id="ttsKeyLabel">密钥（仅写入，不回显）</label>
+                  <input id="ttsKey" type="password" placeholder="云端必填；本地 127.0.0.1 允许留空" spellcheck="false">
+                </div>
+                <div class="row">
+                  <label id="ttsSpeedLabel">语速（0.25–4.0）</label>
+                  <input id="ttsSpeed" type="number" min="0.25" max="4" step="0.05" value="1.0">
+                </div>
+                <div class="row">
+                  <label id="ttsFormatLabel">音频格式</label>
+                  <select id="ttsFormat">
+                    <option value="mp3">mp3</option>
+                    <option value="wav">wav</option>
+                    <option value="opus">opus</option>
+                    <option value="aac">aac</option>
+                    <option value="flac">flac</option>
+                  </select>
+                </div>
+              </div>
+              <div id="ttsBrowserFields" style="display: none;">
+                <div class="row">
+                  <label id="ttsBrowserVoiceLabel">系统音色</label>
+                  <select id="ttsBrowserVoice"></select>
+                </div>
+                <div class="row">
+                  <label id="ttsBrowserRateLabel">朗读语速</label>
+                  <input id="ttsBrowserRate" type="number" min="0.5" max="2.5" step="0.05" value="1.0">
+                </div>
+                <div class="row">
+                  <label id="ttsBrowserPitchLabel">音高</label>
+                  <input id="ttsBrowserPitch" type="number" min="0.2" max="2" step="0.05" value="1.0">
+                </div>
+                <div class="hint" id="ttsBrowserNote" style="color: #8ea1cb;">仅走本机浏览器声卡，将来接实体机器人喇叭需切换为云端或本地流。</div>
+              </div>
+              <div class="row btns">
+                <button id="ttsSave" class="btn">保存</button>
+                <button id="ttsPreview" class="btn">试听</button>
+                <button id="ttsStopPreview" class="btn">停止</button>
+                <button id="ttsClearKey" class="btn">清除密钥</button>
+              </div>
+              <div class="hint" id="ttsStatus">未启用</div>
+            </div>
           </div>
 
           <!-- ④ 危险区（操作不可逆，与常规操作彻底隔离） -->
@@ -481,6 +565,7 @@
     <script src="ui-i18n.js"></script>
   <script src="ui-chat-store.js"></script>
   <script src="ui-chat-render.js"></script>
+  <script src="ui-tts-player.js"></script>
   <script src="ui-provider-presets.js"></script>
   <script src="ui-outfit-complete.js"></script>
   <script src="ui-agent-confirm.js"></script>

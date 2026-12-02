@@ -102,12 +102,12 @@ npm start
 
 ## 文档与版本记录
 
-想深入了解内部设计、记忆原理、零依赖架构或全部 154 个自动化测试套件，可以从 [**docs/README.md**](docs/README.md) 开始翻阅：
+想深入了解内部设计、记忆原理、零依赖架构或全部 162 个自动化测试套件，可以从 [**docs/README.md**](docs/README.md) 开始翻阅：
 
 | 文档 | 适合谁看 |
 | :--- | :--- |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 开发者：模块地图、记忆与缓存原理、换装结构与配置项 |
-| [`docs/TEST-INVENTORY.md`](docs/TEST-INVENTORY.md) | 开发者：全部 154 个测试套件清单与验证说明 |
+| [`docs/TEST-INVENTORY.md`](docs/TEST-INVENTORY.md) | 开发者：全部 162 个测试套件清单与验证说明 |
 | [`docs/VERSION-HISTORY.md`](docs/VERSION-HISTORY.md) | 关注演进过程的人：每个版本的详细工程记录 |
 | [`docs/RELEASE-LEDGER.md`](docs/RELEASE-LEDGER.md) | 需要核对安装包安全性的用户：发布账本与 SHA-256 校验值 |
 | [`CHANGELOG.md`](CHANGELOG.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`BRANDING.md`](BRANDING.md) | 变更日志、社区参与方式与名称使用说明 |

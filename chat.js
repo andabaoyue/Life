@@ -12,6 +12,18 @@
 /* ---------- 渲染环境装配（排爆补章） ----------
    preload 注入的是 window.deskpet；遮蔽词表必须显式注入（独立页面没人替我们做）。 */
 const api = window.deskpet || null;
+const ttsPlayer = (typeof window !== 'undefined' && window.TtsPlayer && typeof window.TtsPlayer.createTtsPlayer === 'function')
+  ? window.TtsPlayer.createTtsPlayer({
+      api,
+      stripState: typeof stripState === 'function' ? stripState : null,
+      onError: (errType) => {
+        if (chatHint) chatHint.textContent = t('tts.previewFailed', '试听失败') + ' (' + errType + ')';
+      }
+    })
+  : null;
+if (ttsPlayer && typeof ttsPlayer.refreshConfig === 'function') {
+  ttsPlayer.refreshConfig();
+}
 
 function syncMarkContext(ids) {
   const known = new Set(ids || []);
@@ -277,6 +289,9 @@ if (api && api.onDelta) {
     streamText += d;
     const el = streamNode.querySelector('.b-text');
     if (el) el.textContent = stripState(streamText, true);
+    if (ttsPlayer && typeof ttsPlayer.feedStreamText === 'function') {
+      ttsPlayer.feedStreamText(streamText);
+    }
     if (chatList && shouldStickToBottom(chatList.scrollTop, chatList.scrollHeight, chatList.clientHeight, 80)) {
       chatList.scrollTop = chatList.scrollHeight;
     }
@@ -286,6 +301,9 @@ if (api && api.onDelta) {
 async function submit() {
   const text = input.value.trim();
   if (!text || busy || !api) return;
+  if (ttsPlayer && typeof ttsPlayer.stop === 'function') {
+    ttsPlayer.stop('user_submit');
+  }
   busy = true;
   input.value = '';
   input.style.height = '';   // v1.0 发送后复位输入框高度
@@ -307,6 +325,9 @@ async function submit() {
     if (res && res.slept) {
       chatNotice = res.note || t('chat.bedsideSleeping', '[初澜沉睡中，消息已留置在侧]');   // 客观物理事实，不是她的话
     } else if (res && res.ok) {
+      if (ttsPlayer && typeof ttsPlayer.flushStream === 'function') {
+        ttsPlayer.flushStream(res.text || streamText);
+      }
       // v1.0 客观汇报迁移（记录面板退役）：换装/窗口小结如实以客观事实行呈现，绝不写进她的话
       const notes = [];
       if (res.wears && res.wears.length) notes.push(t('chat.wearPrefix', '[换装] ') + (res.wearNote || t('chat.wearUnexecuted', '未执行')));
@@ -535,6 +556,9 @@ function stopMicTracks() {
 /** 开始录音。失败一律静默降级成一行提示。 */
 async function startRecording() {
   if (micState !== 'idle') return;
+  if (ttsPlayer && typeof ttsPlayer.stop === 'function') {
+    ttsPlayer.stop('user_mic');
+  }
   micStartCancelled = false;
   micState = 'starting';
   renderMicState();
@@ -810,3 +834,6 @@ window.addEventListener('contextmenu', (e) => {
 if (chatDragWin) chatDragWin.addEventListener('dblclick', () => api && api.chatWindowHome && api.chatWindowHome());
 const chatHead = document.getElementById('chatHead');
 if (chatHead) chatHead.addEventListener('dblclick', () => api && api.chatWindowHome && api.chatWindowHome());
+window.addEventListener('beforeunload', () => {
+  if (ttsPlayer && typeof ttsPlayer.stop === 'function') ttsPlayer.stop('window_unload');
+});

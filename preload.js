@@ -121,6 +121,19 @@ contextBridge.exposeInMainWorld('deskpet', {
   //   只上报元数据（阶段/时长/字节数/mime/错误类别），**不含音频与文本**。
   sttAudit: (payload) => ipcRenderer.send('stt-audit', payload),
 
+  // v2.2.3-a：TTS 语音输出（凭据只进不出 —— 端点与密钥均由主进程读取，synthesize 只传文本）。
+  tts: {
+    getConfig: () => ipcRenderer.invoke('tts:get-config'),
+    setConfig: (opts) => ipcRenderer.invoke('tts:set-config', opts),
+    clearKey: () => ipcRenderer.invoke('tts:clear-key'),
+    synthesize: (opts) => ipcRenderer.invoke('tts:synthesize', {
+      text: opts && typeof opts.text === 'string' ? opts.text : ''
+    }),
+    stop: (reason) => ipcRenderer.send('tts:stop', { reason: typeof reason === 'string' ? reason : 'user' }),
+    onStop: (cb) => sub('tts-stop', (e, p) => cb(p)),
+    onConfigChanged: (cb) => sub('tts-config-changed', (e, p) => cb(p))
+  },
+
   // 🔴 v1.8-b：屏幕视觉探针（框选）。
   //   ⚠️ capture 的入参**只有矩形**，不接受路径 / URL ——
   //      能传路径就能读任意文件，能传 URL 就能 SSRF。

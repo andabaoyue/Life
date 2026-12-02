@@ -34,6 +34,7 @@ files:
   - "ui-wardrobe.js"
   - "ui-settings.js"
   - "ui-research.js"
+  - "ui-tts-player.js"
   - "src/**"
   - "assets/**"
   - "package.json"

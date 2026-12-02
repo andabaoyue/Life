@@ -18,6 +18,38 @@
       model: 'whisper-1'
     }
   };
+  const TTS_PRESETS = {
+    siliconflow: {
+      mode: 'cloud',
+      endpoint: 'https://api.siliconflow.cn/v1/audio/speech',
+      model: 'FunAudioLLM/CosyVoice2-0.5B',
+      voice: 'FunAudioLLM/CosyVoice2-0.5B:alex'
+    },
+    openai: {
+      mode: 'cloud',
+      endpoint: 'https://api.openai.com/v1/audio/speech',
+      model: 'tts-1',
+      voice: 'alloy'
+    },
+    'local-kokoro': {
+      mode: 'local',
+      endpoint: 'http://127.0.0.1:8880/v1/audio/speech',
+      model: 'kokoro',
+      voice: 'zf_xiaobei'
+    },
+    'local-gptsovits': {
+      mode: 'local',
+      endpoint: 'http://127.0.0.1:9880/v1/audio/speech',
+      model: 'gpt-sovits',
+      voice: ''
+    },
+    'local-cosyvoice': {
+      mode: 'local',
+      endpoint: 'http://127.0.0.1:50000/v1/audio/speech',
+      model: 'cosyvoice',
+      voice: ''
+    }
+  };
 
   /**
    * 设置面板控制器：连接管理、STT 语音设置、长期记忆/未完事项/梦境展示、
@@ -568,6 +600,89 @@
       }
     }
 
+    function populateBrowserVoices(selectedVoice) {
+      const sel = document.getElementById('ttsBrowserVoice');
+      if (!sel) return;
+      sel.textContent = '';
+      const defOpt = document.createElement('option');
+      defOpt.value = '';
+      defOpt.textContent = t('tts.browserVoiceDefault', '系统默认语音');
+      sel.appendChild(defOpt);
+      let voices = [];
+      try {
+        if (typeof window !== 'undefined' && window.speechSynthesis && typeof window.speechSynthesis.getVoices === 'function') {
+          voices = window.speechSynthesis.getVoices() || [];
+        }
+      } catch {}
+      if (Array.isArray(voices) && voices.length > 0) {
+        for (const v of voices) {
+          if (!v || !v.name) continue;
+          const opt = document.createElement('option');
+          opt.value = v.voiceURI || v.name;
+          opt.textContent = `${v.name}${v.lang ? ' (' + v.lang + ')' : ''}`;
+          sel.appendChild(opt);
+        }
+      }
+      if (selectedVoice) sel.value = selectedVoice;
+    }
+
+    function syncTtsModeVisibility() {
+      const modeEl = document.getElementById('ttsMode');
+      const mode = modeEl ? modeEl.value : 'off';
+      const apiBox = document.getElementById('ttsApiFields');
+      const browserBox = document.getElementById('ttsBrowserFields');
+      if (apiBox) apiBox.style.display = (mode === 'cloud' || mode === 'local') ? '' : 'none';
+      if (browserBox) browserBox.style.display = (mode === 'browser') ? '' : 'none';
+    }
+
+    async function refreshTtsPanel() {
+      if (!api || !api.tts || typeof api.tts.getConfig !== 'function') return;
+      const statusEl = document.getElementById('ttsStatus');
+      let r = null;
+      try { r = await api.tts.getConfig(); } catch { r = null; }
+      if (!r || !r.ok) {
+        if (statusEl) statusEl.textContent = t('tts.statusOff', '未启用');
+        syncTtsModeVisibility();
+        return;
+      }
+      const el = (id) => document.getElementById(id);
+      if (el('ttsMode')) el('ttsMode').value = r.mode || 'off';
+      if (el('ttsAutoSpeak')) el('ttsAutoSpeak').checked = r.autoSpeak !== false;
+      if (el('ttsUrl')) el('ttsUrl').value = r.endpoint || '';
+      if (el('ttsModel')) el('ttsModel').value = r.model || '';
+      if (el('ttsVoice')) el('ttsVoice').value = r.voice || '';
+      if (el('ttsSpeed')) el('ttsSpeed').value = String(r.speed ?? 1.0);
+      if (el('ttsFormat')) el('ttsFormat').value = r.responseFormat || 'mp3';
+      if (el('ttsKey')) el('ttsKey').value = '';
+      if (el('ttsBrowserRate')) el('ttsBrowserRate').value = String(r.browserRate ?? 1.0);
+      if (el('ttsBrowserPitch')) el('ttsBrowserPitch').value = String(r.browserPitch ?? 1.0);
+      populateBrowserVoices(r.browserVoice || '');
+      syncTtsModeVisibility();
+
+      if (statusEl) {
+        statusEl.style.color = '';
+        if (r.mode === 'off') {
+          statusEl.textContent = t('tts.statusOff', '未启用');
+        } else if (r.mode === 'browser') {
+          const hasSynth = typeof window !== 'undefined' && 'speechSynthesis' in window;
+          statusEl.textContent = hasSynth
+            ? t('tts.statusBrowser', '浏览器内置语音已就绪')
+            : t('tts.statusBrowserMissing', '未检测到浏览器语音引擎');
+        } else if (r.mode === 'local') {
+          statusEl.textContent = (r.endpoint && r.model)
+            ? t('tts.statusReadyLocal', '本地部署已就绪（无需密钥）')
+            : t('tts.statusNone', '未配置');
+        } else {
+          if (!r.hasKey || !r.endpoint || !r.model || !r.voice) statusEl.textContent = t('tts.statusNone', '未配置');
+          else if (r.encrypted) statusEl.textContent = t('tts.statusReadyEnc', '已配置（加密）');
+          else {
+            statusEl.textContent = t('tts.statusReadyPlain', '已配置（明文降级）');
+            statusEl.style.color = '#e09f3e';
+          }
+        }
+      }
+    }
+
     function renderTimezonePanel() {
       const home = getTimezone();
       const host = (Intl.DateTimeFormat && Intl.DateTimeFormat().resolvedOptions().timeZone) || '';
@@ -587,6 +702,7 @@
       }
       renderSandboxPanel();
       refreshSttPanel();
+      refreshTtsPanel();
     }
 
     function renderI18nPanel() {
@@ -654,6 +770,32 @@
       setText('sttHint', 'stt.hintBottom');
       setText('sttSave', 'stt.save');
       setText('sttClearKey', 'stt.clearKey');
+      setText('ttsTitle', 'tts.title');
+      setText('ttsHint', 'tts.hintBottom');
+      setText('ttsModeLabel', 'tts.modeLabel');
+      setText('ttsAutoSpeakLabel', 'tts.autoSpeakLabel');
+      setText('ttsPresetLabel', 'tts.presetLabel');
+      setText('ttsUrlLabel', 'tts.urlLabel');
+      setText('ttsModelLabel', 'tts.modelLabel');
+      setText('ttsVoiceLabel', 'tts.voiceLabel');
+      setText('ttsKeyLabel', 'tts.keyLabel');
+      setText('ttsSpeedLabel', 'tts.speedLabel');
+      setText('ttsFormatLabel', 'tts.formatLabel');
+      setText('ttsBrowserVoiceLabel', 'tts.browserVoiceLabel');
+      setText('ttsBrowserRateLabel', 'tts.browserRateLabel');
+      setText('ttsBrowserPitchLabel', 'tts.browserPitchLabel');
+      setText('ttsBrowserNote', 'tts.browserNote');
+      setText('ttsSave', 'tts.save');
+      setText('ttsPreview', 'tts.preview');
+      setText('ttsStopPreview', 'tts.stop');
+      setText('ttsClearKey', 'tts.clearKey');
+      const ttsModeSel = document.getElementById('ttsMode');
+      if (ttsModeSel) {
+        const modeMap = { off: 'tts.modeOff', cloud: 'tts.modeCloud', local: 'tts.modeLocal', browser: 'tts.modeBrowser' };
+        for (const opt of ttsModeSel.options) {
+          if (modeMap[opt.value]) opt.textContent = t(modeMap[opt.value]);
+        }
+      }
       setText('panelCloseHint', 'panel.closeHint');
       setText('connDelete', 'conn.delete');
       setText('resetSelf', 'danger.resetSelf');
@@ -1319,6 +1461,111 @@
       refreshSttPanel();
     }
 
+    const previewPlayer = (typeof window !== 'undefined' && window.TtsPlayer && typeof window.TtsPlayer.createTtsPlayer === 'function')
+      ? window.TtsPlayer.createTtsPlayer({
+          api,
+          stripState: typeof stripState === 'function' ? stripState : null,
+          onError: (errType) => {
+            const st = document.getElementById('ttsStatus');
+            if (st) st.textContent = t('tts.previewFailed', '试听失败') + ' (' + errType + ')';
+          }
+        })
+      : null;
+
+    function readTtsFormPatch() {
+      const el = (id) => document.getElementById(id);
+      const patch = {
+        mode: el('ttsMode') ? el('ttsMode').value : 'off',
+        autoSpeak: el('ttsAutoSpeak') ? el('ttsAutoSpeak').checked : true,
+        endpoint: el('ttsUrl') ? el('ttsUrl').value.trim() : '',
+        model: el('ttsModel') ? el('ttsModel').value.trim() : '',
+        voice: el('ttsVoice') ? el('ttsVoice').value.trim() : '',
+        speed: el('ttsSpeed') ? Number(el('ttsSpeed').value || 1.0) : 1.0,
+        responseFormat: el('ttsFormat') ? el('ttsFormat').value : 'mp3',
+        browserVoice: el('ttsBrowserVoice') ? el('ttsBrowserVoice').value : '',
+        browserRate: el('ttsBrowserRate') ? Number(el('ttsBrowserRate').value || 1.0) : 1.0,
+        browserPitch: el('ttsBrowserPitch') ? Number(el('ttsBrowserPitch').value || 1.0) : 1.0
+      };
+      const key = el('ttsKey') ? el('ttsKey').value.trim() : '';
+      if (key) patch.credential = key;
+      return patch;
+    }
+
+    async function saveTtsConfig() {
+      if (!api || !api.tts || typeof api.tts.setConfig !== 'function') return false;
+      const patch = readTtsFormPatch();
+      let r = null;
+      try { r = await api.tts.setConfig(patch); } catch { r = null; }
+      const statusEl = document.getElementById('ttsStatus');
+      if (r && r.ok) {
+        const keyEl = document.getElementById('ttsKey');
+        if (keyEl) keyEl.value = '';
+        await refreshTtsPanel();
+        if (previewPlayer && typeof previewPlayer.refreshConfig === 'function') {
+          await previewPlayer.refreshConfig();
+        }
+        if (statusEl) statusEl.textContent = t('tts.saved', '已保存');
+        return true;
+      }
+      if (statusEl) {
+        statusEl.textContent = (r && r.error) ? String(r.error) : t('tts.saveFailed', '声音输出设置保存失败');
+      }
+      return false;
+    }
+
+    async function clearTtsKey() {
+      if (!api || !api.tts || typeof api.tts.clearKey !== 'function') return;
+      try { await api.tts.clearKey(); } catch {}
+      await refreshTtsPanel();
+    }
+
+    async function previewTts() {
+      // 试听前先保存当前表单配置，随后直接走 TtsPlayer 试听短句（绝不调用 api.send / Brain.ask）
+      const ok = await saveTtsConfig();
+      if (!ok || !previewPlayer) return;
+      const patch = readTtsFormPatch();
+      if (patch.mode === 'off') return;
+      previewPlayer.speakPreview(t('tts.previewSample', '你好呀，我是初澜。这段声音来自本地试听，不会写入记忆。'), patch);
+    }
+
+    {
+      const ttsModeEl = document.getElementById('ttsMode');
+      if (ttsModeEl) ttsModeEl.addEventListener('change', syncTtsModeVisibility);
+      const ttsPresetEl = document.getElementById('ttsPreset');
+      if (ttsPresetEl) {
+        ttsPresetEl.addEventListener('change', () => {
+          const p = TTS_PRESETS[ttsPresetEl.value];
+          if (!p) return;
+          const el = (id) => document.getElementById(id);
+          if (el('ttsMode')) el('ttsMode').value = p.mode;
+          if (el('ttsUrl')) el('ttsUrl').value = p.endpoint;
+          if (el('ttsModel')) el('ttsModel').value = p.model;
+          if (el('ttsVoice')) el('ttsVoice').value = p.voice;
+          syncTtsModeVisibility();
+        });
+      }
+      const ttsSaveBtn = document.getElementById('ttsSave');
+      if (ttsSaveBtn) ttsSaveBtn.addEventListener('click', saveTtsConfig);
+      const ttsPreviewBtn = document.getElementById('ttsPreview');
+      if (ttsPreviewBtn) ttsPreviewBtn.addEventListener('click', previewTts);
+      const ttsStopBtn = document.getElementById('ttsStopPreview');
+      if (ttsStopBtn) {
+        ttsStopBtn.addEventListener('click', () => {
+          if (previewPlayer) previewPlayer.stop('preview_stop');
+          else if (api && api.tts && typeof api.tts.stop === 'function') api.tts.stop('preview_stop');
+        });
+      }
+      const ttsClearBtn = document.getElementById('ttsClearKey');
+      if (ttsClearBtn) ttsClearBtn.addEventListener('click', clearTtsKey);
+      if (typeof window !== 'undefined' && window.speechSynthesis && 'onvoiceschanged' in window.speechSynthesis) {
+        window.speechSynthesis.addEventListener('voiceschanged', () => {
+          const curSel = document.getElementById('ttsBrowserVoice');
+          populateBrowserVoices(curSel ? curSel.value : '');
+        });
+      }
+      refreshTtsPanel();
+    }
+
     document.getElementById('keySave').addEventListener('click', async () => {
       const v = document.getElementById('keyInput').value.trim();
       if (!v) return;
@@ -1358,6 +1605,7 @@
       if (typeof refreshWardrobeFn === 'function') refreshWardrobeFn();
       renderSandboxPanel();
       refreshSttPanel();
+      refreshTtsPanel();
     }
 
     function closePanel() {
@@ -1399,6 +1647,7 @@
       refreshTickets,
       refreshConnections,
       refreshSttPanel,
+      refreshTtsPanel,
       refreshLifeMechanisms,
       renderObsGroups,
       refreshDreams,
@@ -1407,6 +1656,6 @@
   }
 
   if (typeof window !== 'undefined') {
-    window.LifeUiSettings = { initSettings, PANEL_SECTIONS, STT_PRESETS };
+    window.LifeUiSettings = { initSettings, PANEL_SECTIONS, STT_PRESETS, TTS_PRESETS };
   }
 })();

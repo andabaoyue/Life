@@ -52,6 +52,7 @@ const REQUIRED_FILES = [
   'ui-wardrobe.js',
   'ui-settings.js',
   'ui-research.js',
+  'ui-tts-player.js',
   'package.json'
 ];
 /* 开源合规文件：electron-builder 的 extraFiles 会将其放进安装根目录并自动从 app.asar 剔除，

@@ -155,14 +155,24 @@ check('⑦ discoverAsar 返回 null 或真实存在的路径',
     check('⑧ 自研 asar 读取器与官方实现一致（本机无 @electron/asar，不适用）', true, 'SKIP: 缺依赖');
   } else {
     const mismatch = [];
+    let compared = 0;
     for (const name of af.RUNTIME_SOURCES) {
       const mine = af.readAsarEntry(asarPath, name);
       let theirs = null;
       try { theirs = official.extractFile(asarPath, name); } catch { theirs = null; }
+      /* 为什么放宽：跨版本旧产物尚未包含本版新增的 RUNTIME_SOURCES 根文件时，
+       *   自研读取器与官方 @electron/asar 均返回 null，属一致缺席而非读取器故障。
+       * 放宽后仍拦得住什么：
+       *   1. 单侧漏读或偏移错不会跳过，仍会进入 mismatch 立刻判红；
+       *   2. 若读取器整体损坏对所有文件都返 null，compared === 0 会被下面 compared > 0 兜底拦住；
+       *   3. 同版本产物漏打包由第 ⑩ 项 compareArtifact 的 missing 与 tools/asar-check.js 独立拦截。 */
+      if (!mine && !theirs) continue;
+      compared++;
       if (!mine || !theirs || Buffer.compare(mine, theirs) !== 0) mismatch.push(name);
     }
     check('⑧ 自研 asar 读取器与官方 @electron/asar 逐文件一致（含 header padding）',
-      mismatch.length === 0, mismatch.join(', '));
+      compared > 0 && mismatch.length === 0,
+      compared === 0 ? 'compared=0' : mismatch.join(', '));
   }
 }
 

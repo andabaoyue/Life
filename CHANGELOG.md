@@ -5,6 +5,88 @@
 
 ---
 
+## [2.3.0] - 2026-12-02
+
+> **相对 `v2.2.2.2.2.1`**，本版是 **`v2.3` 主体性方向的收缩收口**，不是新功能版本：
+> 原「三阶段主体论」经源码核验后收缩为 **一个只读观测出口 + 两条伦理/工程红线 + 一份延后清单**。
+> **零 `src/` 改动、零运行时行为变化**；包版本号仍保持 `2.2.2`，产物文件名不变。
+
+### 📊 只读观测：`memory-stats` 第 6 块「跨窗代谢一阶差分」
+
+- **`tools/memory-stats.js`**：新增 `analyzeMetabolicTrend()` 与报告第 6 段。从
+  `experiences.jsonl` 的 `internal_regulation_snapshot` 取数（**不读**运行态
+  `internal-regulation.json`），按合法正整数 `windowNo` 以 `(payload.timestamp, 出现顺序)`
+  取末条去重；跳号断开**不计入差分**并计入 `gapCount`；`energy` / `restPressure` / `arousal`
+  附带 `deltaHours` 与每小时变化率；`mood` 净注入**剥离 48h 半衰期**近似估算
+  （`warmth` / `stillness` 同一 `factor`，受 `SLEW_MAX=20` 与 `[0,100]` 截断影响可能偏小，
+  已在 `caveat` 写明）；排除关窗时已熄灭的 `approachingOverload`。
+  **零阈值常量、缺省不伪造 0**（`NOT_FOUND` / `NOT_ENOUGH_SAMPLES`）。
+
+### 🔴 两条红线（写进计划文档与后续代码注释）
+
+- **不做「意识感」表演层**：Hirschhorn 2026（外部归因分簇、主观不可决断）→ Butlin et al. 2023
+  （有科学指标清单可对表，当前架构对不上）→ Birch 2024（边界不确定时按预防原则克制），
+  三篇构成三角论证，堵住「反正判不了所以随便」的误读。
+- **不构造也不主张现象体验**：Metzinger 2021 原文主张到 2050 年暂停合成现象学，
+  禁的是「造意识」而不只是「造痛苦」；本系统所有负面状态**仅作功能调节记账**，
+  严禁为「更真实 / 更感人」诱导受苦表演。
+
+### ⏳ 明确延后 / 砍掉
+
+| 项 | 处置 | 理由（源码实证） |
+|---|---|---|
+| 归属度 `ownership` | **砍掉** | `EngramTrace` 一窗一条无唯一归属（`memory.js:1852-1874`）；`updateOnActivity` 已在非文本层分流物理交互；`SOURCE_TYPES` 只是认识论来源而非经历主语 |
+| 状态连续性 | **砍掉** | 已在 `subject-state.js:43,50` 落地为 `self_continuity` |
+| `allostatic load` | **延后** | 依赖「基线」定义，无真机分布必然拍脑袋 |
+| 叙事层（原阶段三） | **不立项** | 缺乏可观测判据 |
+| 运行时接入（`behavior-scheduler` / `salience`） | **延后** | `computeEncodingSalience` 已吃 `arousalVariance`+`windowTension`，现改动会污染 `v3.0` 冷启动基线 |
+
+### 🚦 回归闸门：Batch 3 的 C0–C4 五条可查判据
+
+「等数据」不是判据而是拖延，改为可当场查证的五条：
+`C0` 真机跑满 1–2 周且 M1–M5 首次上线 · `C1` `deltaHours.p50` 回到窗口尺度（⚠️ 首次实测
+**1038 小时 ≈ 43 天**，那一刻差分测的是时间不是代谢）· `C2` `sampleCount ≥ 30`
+· `C3` mood 净注入 `count ≥ 30` · `C4` 阈值带确实把真实波动压成了同一句话。
+**凑齐前不动 Batch 3；凑齐后先出书面结论再拍板，不直接改代码。**
+
+### 🧪 门禁规模
+
+- 已标项数门禁扩展至 **162 个套件 / 5886 项断言**（`test/docs.test.js` 全量
+  `executed=162` 0 FAIL）；本轮新增 `test/v23-memory-stats-metabolic-trend.test.js` 13 项
+  （含 4 窗手算精确正对照、`factor=1` 反向判别力、缺口不跨差、同窗取末条、状态码诚实、
+  时钟回拨零 `NaN`、严格只读且不读 `internal-regulation.json`、CLI 端到端）。
+
+---
+
+## [2.2.2.2.2.1] - 2026-12-02
+
+> **相对 `v2.2.2.2.2`**，本版是**纯工程债收口**：不依赖真机数据、不改任何记忆行为，
+> 因此不影响后续真机基线的可比性。包版本号仍保持 `2.2.2`。
+
+### 🔧 A4 四项路由韧性
+
+- **A4① `localOfflineNotice` 冷却恢复时机**：`circuit-breaker` 新增只读 `isCoolingDown()`
+  （`state === 'open' && now() < cooldownUntil`），`fallback-adapter.isPrimaryDegraded()`
+  改用它——消除「冷却刚好到期、即将发起 half-open 云端探测」那一轮**仍误报降级**、
+  导致她对自身状态说假话（「我现在只能本地陪着你了」而实际走云端）。
+- **A4② `Brain.ask()` 入口 `requestWindowNo` 快照**：此前同一轮内 `windowNo` 现取 5 处，
+  中途关窗会让同一次联想**跨两窗记账**、同窗防洪门禁失效。改为入口冻结单一快照。
+- **A4③ `readBodyCapped` 字节口径**：已在 `20828e6` 修复，本批仅补回归；
+  `stt-transport` 的 `readSttResponseCapped` 仍是独立实现，**未合并**（已知边界）。
+- **A4④ `Brain.refreshConfig()` 重建**：按真实路由/熔断键重建 adapter 与熔断器，
+  在飞请求时挂起、流式 `finally` 补建；`apiKey` 保留。
+
+### 🧷 8.8 CI Actions SHA
+
+- `ci.yml` 5 处 action 钉死为支持 Node 24 的 40 位 SHA，双 Job 一致；
+  `engines.node` 同步抬至 `>=22`（Node 20 已 EOL）。
+
+### 🧪 门禁规模
+
+- 新增 `test/v2222221-brain-routing-hardening.test.js` 16 项；全量门禁当时为 `executed=161`。
+
+---
+
 ## [2.2.2.2.2] - 2026-12-02
 
 > **相比 `v2.2.2.2`**，本版在 `v2.2.2` 底座上完成 **类脑记忆架构升级（M1–M5 与三项零 API 神经科学补充）**、**两轮联合深度审计收口（R1–R8 与 R4 配额保护/`reset()` 水位回归补齐）** 以及 **CI 依赖审计修复与全链路门禁闭环**。包版本号仍保持 `2.2.2`（严守 3 段 SemVer —— `npm ci`、`electron-builder` 与 `tools/release-check.js` 均按 3 段校验），仅以 Annotated Tag 与 GitHub Release 区分本修订，产物文件名保持 `Life-2.2.2-*`。

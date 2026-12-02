@@ -22,6 +22,7 @@ const { buildReadSandboxScope, createMainAgentController } = require('./src/main
 const { createWindowManager } = require('./src/main-window-ipc');
 const { createConnectionsController } = require('./src/main-connections-ipc');
 const { registerSttIpc } = require('./src/main-stt-ipc');
+const { registerTtsIpc } = require('./src/main-tts-ipc');
 const { bindPickerWindowProvider, assertChannelAllowedForPicker, registerVisionIpc } = require('./src/main-vision-ipc');
 let pickerWindowMod = null;
 try {
@@ -1211,6 +1212,7 @@ const { ensureConnectionStore } = connectionsCtrl;
 connectionsCtrl.registerConnectionsIpc(ipcGuard);
 
 registerSttIpc(ipcGuard, { app, getSS });
+registerTtsIpc(ipcGuard, { app, getSS, broadcastToWindows });
 
 registerVisionIpc(ipcGuard, {
   app, screen,

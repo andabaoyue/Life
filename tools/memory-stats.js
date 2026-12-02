@@ -72,6 +72,213 @@ function bucketSuppression(val, dist) {
   else dist['[0.50,0.70)']++;
 }
 
+const MOOD_HALF_LIFE_HOURS = 48; // 与 src/internal-regulation.js:271 的 48h 心境半衰期对齐
+
+function numOrNull(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+}
+
+function summarizeField(samples, key) {
+  const vals = [];
+  for (const s of samples) {
+    const v = s ? s[key] : null;
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      vals.push(v);
+    }
+  }
+  if (vals.length === 0) return null;
+  const sorted = vals.slice().sort((a, b) => a - b);
+  return {
+    count: sorted.length,
+    min: roundNum(sorted[0], 4),
+    p25: roundNum(quantile(sorted, 0.25), 4),
+    p50: roundNum(quantile(sorted, 0.50), 4),
+    p75: roundNum(quantile(sorted, 0.75), 4),
+    max: roundNum(sorted[sorted.length - 1], 4)
+  };
+}
+
+/**
+ * 6. 跨窗代谢一阶差分（纯只读观测，不设阈值、不判定好坏）
+ *
+ * 关键防御：
+ * - 不复用 InternalRegulationManager.replay()（其只排序不去重），此处按合法正整数 windowNo
+ *   以 (payload.timestamp, 出现顺序) 取最后一条，仅对 windowNo 差恰好为 1 的相邻窗做差，跳号计入 gapCount；
+ * - 剥离 48h 半衰期衰减估算 mood 净注入；注意这是近似估算（因 SLEW_MAX=20 限幅与 [0,100] clamp 均会让估算偏小）；
+ * - energy / restPressure / arousal 附带 deltaHours 与每小时变化率，不将 Δ 大直接解释为消耗多；
+ * - 排除关窗时已熄灭、几乎恒 false 的 approachingOverload。
+ */
+function analyzeMetabolicTrend(experiencesRes = { exists: false, records: [] }) {
+  if (!experiencesRes || !experiencesRes.exists) {
+    return { status: 'NOT_FOUND' };
+  }
+
+  const records = Array.isArray(experiencesRes.records) ? experiencesRes.records : [];
+  const byWindow = new Map();
+
+  for (let idx = 0; idx < records.length; idx++) {
+    const r = records[idx];
+    if (!r || typeof r !== 'object' || r.recordType !== 'internal_regulation_snapshot') continue;
+    const p = r.payload;
+    if (!p || typeof p !== 'object' || Array.isArray(p)) continue;
+    if (!p.state || typeof p.state !== 'object' || Array.isArray(p.state)) continue;
+
+    const rawWin = (r.windowNo !== undefined && r.windowNo !== null) ? r.windowNo : p.windowNo;
+    if (typeof rawWin !== 'number' || !Number.isInteger(rawWin) || rawWin < 1) continue;
+
+    const ts = numOrNull(p.timestamp) ?? numOrNull(r.timestamp) ?? numOrNull(p.state.updatedAt);
+    const sortTs = ts !== null ? ts : -Infinity;
+    const prevEntry = byWindow.get(rawWin);
+    if (!prevEntry || sortTs > prevEntry.sortTs || (sortTs === prevEntry.sortTs && idx > prevEntry.idx)) {
+      const moodObj = (p.mood && typeof p.mood === 'object' && !Array.isArray(p.mood)) ? p.mood : {};
+      byWindow.set(rawWin, {
+        windowNo: rawWin,
+        ts,
+        sortTs,
+        idx,
+        energy: numOrNull(p.state.energy),
+        restPressure: numOrNull(p.state.restPressure),
+        arousal: numOrNull(p.state.arousal),
+        moodWarmth: numOrNull(moodObj.warmth),
+        moodStillness: numOrNull(moodObj.stillness),
+        lastWindowTension: numOrNull(p.lastWindowTension)
+      });
+    }
+  }
+
+  const ordered = Array.from(byWindow.values()).sort((a, b) => a.windowNo - b.windowNo);
+  const snapshotCount = ordered.length;
+  if (snapshotCount < 2) {
+    return {
+      status: 'NOT_ENOUGH_SAMPLES',
+      snapshotCount,
+      gapCount: 0,
+      sampleCount: 0
+    };
+  }
+
+  const streakKeys = ['energy', 'restPressure', 'arousal', 'moodWarmthInjection', 'moodStillnessInjection'];
+  const curStreak = { energy: 0, restPressure: 0, arousal: 0, moodWarmthInjection: 0, moodStillnessInjection: 0 };
+  const maxStreak = { energy: 0, restPressure: 0, arousal: 0, moodWarmthInjection: 0, moodStillnessInjection: 0 };
+
+  let gapCount = 0;
+  const samples = [];
+
+  for (let i = 1; i < ordered.length; i++) {
+    const prev = ordered[i - 1];
+    const cur = ordered[i];
+    if (cur.windowNo - prev.windowNo !== 1) {
+      gapCount++;
+      for (const k of streakKeys) curStreak[k] = 0;
+      continue;
+    }
+
+    const rawDeltaHours = (prev.ts !== null && cur.ts !== null && cur.ts >= prev.ts)
+      ? (cur.ts - prev.ts) / 3600000
+      : null;
+    const deltaHours = rawDeltaHours !== null ? roundNum(rawDeltaHours, 4) : null;
+
+    const diffVal = (a, b) => (a !== null && b !== null ? roundNum(b - a, 4) : null);
+    const rateVal = (a, b) => (
+      a !== null && b !== null && rawDeltaHours !== null && rawDeltaHours > 0
+        ? roundNum((b - a) / rawDeltaHours, 4)
+        : null
+    );
+
+    const dEnergy = diffVal(prev.energy, cur.energy);
+    const dEnergyPerHour = rateVal(prev.energy, cur.energy);
+    const dRestPressure = diffVal(prev.restPressure, cur.restPressure);
+    const dRestPressurePerHour = rateVal(prev.restPressure, cur.restPressure);
+    const dArousal = diffVal(prev.arousal, cur.arousal);
+    const dArousalPerHour = rateVal(prev.arousal, cur.arousal);
+    const dMoodWarmth = diffVal(prev.moodWarmth, cur.moodWarmth);
+    const dMoodStillness = diffVal(prev.moodStillness, cur.moodStillness);
+    const dLastWindowTension = diffVal(prev.lastWindowTension, cur.lastWindowTension);
+
+    // 剥离 48h 半衰期向 50 衰减后的净注入近似估算（受 SLEW_MAX=20 限幅与 [0,100] clamp 影响可能偏小）
+    let moodWarmthInjection = null;
+    let moodStillnessInjection = null;
+    if (rawDeltaHours !== null && rawDeltaHours >= 0) {
+      const factor = Math.pow(2, -rawDeltaHours / MOOD_HALF_LIFE_HOURS);
+      if (prev.moodWarmth !== null && cur.moodWarmth !== null) {
+        moodWarmthInjection = roundNum((cur.moodWarmth - 50) - (prev.moodWarmth - 50) * factor, 4);
+      }
+      if (prev.moodStillness !== null && cur.moodStillness !== null) {
+        moodStillnessInjection = roundNum((cur.moodStillness - 50) - (prev.moodStillness - 50) * factor, 4);
+      }
+    }
+
+    samples.push({
+      fromWindow: prev.windowNo,
+      toWindow: cur.windowNo,
+      deltaHours,
+      dEnergy,
+      dEnergyPerHour,
+      dRestPressure,
+      dRestPressurePerHour,
+      dArousal,
+      dArousalPerHour,
+      dMoodWarmth,
+      dMoodStillness,
+      moodWarmthInjection,
+      moodStillnessInjection,
+      dLastWindowTension
+    });
+
+    const streakInputs = {
+      energy: dEnergy,
+      restPressure: dRestPressure,
+      arousal: dArousal,
+      moodWarmthInjection,
+      moodStillnessInjection
+    };
+    for (const k of streakKeys) {
+      const v = streakInputs[k];
+      if (typeof v === 'number' && v < 0) {
+        curStreak[k]++;
+        if (curStreak[k] > maxStreak[k]) maxStreak[k] = curStreak[k];
+      } else {
+        curStreak[k] = 0;
+      }
+    }
+  }
+
+  if (samples.length === 0) {
+    return {
+      status: 'NOT_ENOUGH_SAMPLES',
+      snapshotCount,
+      gapCount,
+      sampleCount: 0
+    };
+  }
+
+  return {
+    status: 'OK',
+    snapshotCount,
+    sampleCount: samples.length,
+    gapCount,
+    fields: {
+      deltaHours: summarizeField(samples, 'deltaHours'),
+      dEnergy: summarizeField(samples, 'dEnergy'),
+      dEnergyPerHour: summarizeField(samples, 'dEnergyPerHour'),
+      dRestPressure: summarizeField(samples, 'dRestPressure'),
+      dRestPressurePerHour: summarizeField(samples, 'dRestPressurePerHour'),
+      dArousal: summarizeField(samples, 'dArousal'),
+      dArousalPerHour: summarizeField(samples, 'dArousalPerHour'),
+      dMoodWarmth: summarizeField(samples, 'dMoodWarmth'),
+      dMoodStillness: summarizeField(samples, 'dMoodStillness'),
+      moodWarmthInjection: summarizeField(samples, 'moodWarmthInjection'),
+      moodStillnessInjection: summarizeField(samples, 'moodStillnessInjection'),
+      dLastWindowTension: summarizeField(samples, 'dLastWindowTension')
+    },
+    maxDeclineStreak: maxStreak,
+    samples,
+    caveat: '本段只报真实统计量，不判定好坏、不设阈值；mood 净注入为剥离 48h 半衰期近似估算（受 SLEW_MAX=20 与 [0,100] 截断影响可能偏小），approachingOverload 关窗时已熄灭不入统计'
+  };
+}
+
 function analyzeMemoryStats({
   memoryRes = { exists: false, data: null },
   graphRes = { exists: false, data: null },
@@ -303,12 +510,16 @@ function analyzeMemoryStats({
     }
   }
 
+  // 6. 跨窗代谢一阶差分（只读观测）
+  const metabolicTrend = analyzeMetabolicTrend(experiencesRes);
+
   return {
     windowGaps,
     indexCues,
     hop2Associative,
     schemas,
-    suppression
+    suppression,
+    metabolicTrend
   };
 }
 
@@ -409,6 +620,30 @@ function formatReport(stats) {
     lines.push(`   有效分布=${JSON.stringify(sp.effectiveDistribution)}`);
   }
 
+  lines.push('6. 跨窗代谢一阶差分（只读观测 / 不判定好坏）');
+  const mt = stats.metabolicTrend || { status: 'NOT_FOUND' };
+  if (mt.status !== 'OK') {
+    lines.push(`   状态: ${mt.status}${mt.snapshotCount !== undefined ? ` (snapshotCount=${mt.snapshotCount}, gapCount=${mt.gapCount ?? 0})` : ''}`);
+  } else {
+    lines.push(`   去重快照窗=${mt.snapshotCount}, 相邻差分样本=${mt.sampleCount}, 跳号断点数=${mt.gapCount}`);
+    const fmt = (label, f) => {
+      if (!f) return `   ${label}: null`;
+      return `   ${label}: min=${f.min}, P25=${f.p25}, P50=${f.p50}, P75=${f.p75}, max=${f.max}`;
+    };
+    lines.push(fmt('deltaHours', mt.fields.deltaHours));
+    lines.push(fmt('dEnergy', mt.fields.dEnergy));
+    lines.push(fmt('dEnergyPerHour', mt.fields.dEnergyPerHour));
+    lines.push(fmt('dRestPressure', mt.fields.dRestPressure));
+    lines.push(fmt('dRestPressurePerHour', mt.fields.dRestPressurePerHour));
+    lines.push(fmt('dArousal', mt.fields.dArousal));
+    lines.push(fmt('dArousalPerHour', mt.fields.dArousalPerHour));
+    lines.push(fmt('moodWarmthInjection(近似)', mt.fields.moodWarmthInjection));
+    lines.push(fmt('moodStillnessInjection(近似)', mt.fields.moodStillnessInjection));
+    lines.push(fmt('dLastWindowTension', mt.fields.dLastWindowTension));
+    lines.push(`   maxDeclineStreak=${JSON.stringify(mt.maxDeclineStreak)}`);
+  }
+  lines.push('   注: 本段只报真实统计量，不判定好坏、不设阈值');
+
   return lines.join('\n');
 }
 
@@ -466,11 +701,42 @@ function runSelfTest() {
               ]
             }
           }
+        },
+        {
+          recordType: 'internal_regulation_snapshot',
+          windowNo: 1,
+          payload: {
+            timestamp: 1000 * 3600000,
+            state: { energy: 80, restPressure: 20, arousal: 50 },
+            mood: { warmth: 70, stillness: 66 },
+            lastWindowTension: 0.2
+          }
+        },
+        {
+          recordType: 'internal_regulation_snapshot',
+          windowNo: 2,
+          payload: {
+            timestamp: 1048 * 3600000,
+            state: { energy: 68, restPressure: 32, arousal: 44 },
+            mood: { warmth: 60, stillness: 74 },
+            lastWindowTension: 0.5
+          }
+        },
+        {
+          recordType: 'internal_regulation_snapshot',
+          windowNo: 3,
+          payload: {
+            timestamp: 1096 * 3600000,
+            state: { energy: 56, restPressure: 44, arousal: 50 },
+            mood: { warmth: 50, stillness: 56 },
+            lastWindowTension: 0.1
+          }
         }
       ]
     }
   });
 
+  const mt = synthetic.metabolicTrend;
   const ok = synthetic.windowGaps.status === 'OK'
     && synthetic.windowGaps.count === 2
     && synthetic.windowGaps.minHours === 2
@@ -483,7 +749,21 @@ function runSelfTest() {
     && synthetic.suppression.anchoredSuppressedCount === 2
     && synthetic.suppression.effectiveSuppressedCount === 1
     && synthetic.suppression.spontaneouslyRecoveredCount === 1
-    && synthetic.suppression.minEffective === 0.75;
+    && synthetic.suppression.minEffective === 0.75
+    && mt.status === 'OK'
+    && mt.snapshotCount === 3
+    && mt.sampleCount === 2
+    && mt.gapCount === 0
+    && mt.samples[0].dEnergy === -12
+    && mt.samples[0].dEnergyPerHour === -0.25
+    && mt.samples[0].moodWarmthInjection === 0
+    && mt.samples[0].moodStillnessInjection === 16
+    && mt.samples[0].dLastWindowTension === 0.3
+    && mt.samples[1].dEnergy === -12
+    && mt.samples[1].moodWarmthInjection === -5
+    && mt.samples[1].moodStillnessInjection === -6
+    && mt.samples[1].dLastWindowTension === -0.4
+    && mt.maxDeclineStreak.energy === 2;
 
   return { ok, stats: { targetDir: '(self-test)', ...synthetic } };
 }
@@ -534,6 +814,8 @@ if (require.main === module) {
 }
 
 module.exports = {
+  MOOD_HALF_LIFE_HOURS,
+  analyzeMetabolicTrend,
   analyzeMemoryStats,
   collectMemoryStats,
   formatReport,
