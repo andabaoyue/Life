@@ -5,6 +5,33 @@
 
 ---
 
+## [2.2.2.2.2] - 2026-12-02
+
+> **相比 `v2.2.2.2`**，本版在 `v2.2.2` 底座上完成 **类脑记忆架构升级（M1–M5 与三项零 API 神经科学补充）**、**两轮联合深度审计收口（R1–R8 与 R4 配额保护/`reset()` 水位回归补齐）** 以及 **CI 依赖审计修复与全链路门禁闭环**。包版本号仍保持 `2.2.2`（严守 3 段 SemVer —— `npm ci`、`electron-builder` 与 `tools/release-check.js` 均按 3 段校验），仅以 Annotated Tag 与 GitHub Release 区分本修订，产物文件名保持 `Life-2.2.2-*`。
+
+### 🧠 类脑记忆架构升级（M1–M5 与三项零 API 神经科学补充）
+
+- **M1 突触标记与回溯捕获（`src/memory-dynamics.js` / `src/memory.js`）**：接入高唤醒/认知张力/惊讶度编码显著性计算与邻窗回溯捕获（上限 `+0.16`），将 `computeWindowArousalTrajectory` 与 `evaluateDreamGate` 前移至 `closeWindow()` 前对齐 `lastSurprise`；补充高显著性前向敏化（`+0.04` 与时间邻接边）及清醒打标接入 `consolidateByDream` 优先巩固。
+- **M2 海马概念索引二分图与防饱和（`src/engram-graph.js`）**：建立窗口概念索引二分图与 2 跳扩散唤醒（`takeAssociativeCue()` 一次性挂接 `user` 尾部并与 `involuntarySnippet` 互斥防双挂尾）；叠加 `1 / ln(e + degree)` 概念 IDF 阻尼防 Hubness 垄断、2 字中文扫描、接近 `MAX_EDGES=500` 时的 SHY 近似温和压缩；接通 `path-dependency.js` 第 5 维 `Memory Accessibility` 实验分化观测。
+- **M3 / M4 CLS 语义图式与四重 PE 再巩固门禁（`src/memory-schemas.js`）**：实现单窗隔离提案、二次同化入视野（挂载于 `windows < schemas < curiosity < wardrobe`）与星形胶质资格迹 6 窗 TTL 自动过期；落地「已入视野 (`ACTIVE && assimilationCount >= 2`) + `checkMessageReference` 真实消息引证 + PE 四区间分流 + 开关」四重失稳门禁，`schema_reconsolidation` 同步登记四方白名单并严禁污染 `FACTUAL_RECORD_TYPES`，兼容离线 Replay；完成 `observability` 只读零正文观测与 `ui-i18n` 双语对齐。
+- **M5 关窗同拍温和抑制与崩溃幂等收尾（`src/brain-window-pipeline.js`）**：理顺预期结算（`moot`）、图式取代（`supersededWindows`）、温和抑制（单次 `* 0.85`、下限 `0.50`、仅抑制不被任何其他 `ACTIVE` 图式或 `open` 预期引用的窗口）与 `decayAll()` 的同拍执行顺序，消除滞后一窗问题；在 `windowArchivePayload` 持久化可选 `indexCues` / `schemaUpdates` 保障崩溃幂等收尾，并将 5 项实验开关纳入 `config.js` 与 `experiment-types.js`（`baseline` 强制全关）。
+
+### 🔍 联合深度审计收口（R1–R8 + 最终补齐）
+
+- **R1–R8 闭环**：修正 `computeEncodingSalience` 为 `0.10 + 0.25 * (...)`（边界 `[0.10, 0.35]`）；`closeWindow()` 已有同窗摘要时保留原记录绝不覆盖，配合 `lastRegisteredWindow` 防同窗重入重复建 trace；按真实文本校准 `computeSchemaPeScore`（`base=0.15`、反差 `0.45`）并补 `bigramJaccard >= 0.90` 短接同化守卫；`revise`、`supersededWindowsSet` 与 `decayAll` 全链路保护当窗 `winNo`；缺省 `indexCues` 时跳过建索不灌 3-gram 碎片；`matchIndexedConcepts` 对纯 ASCII 词启用无 `i` 词边界正则防子串误命中；`stableUserFacts` 在数组层精准过滤活跃图式原文并在关窗 prompt 加防抄写约束；`path-dependency` 回放尊重正整数 `item.windowNo`。
+- **最终补齐（`src/memory-schemas.js` / 边界注释 / 回归测试）**：补齐活跃图式超 12 条配额淘汰对当窗新建草案（`createdWindow === winNo`）的排除保护与优雅降级注释；补齐 `src/memory.js:1800` 幂等重入假设注释与 `src/path-dependency.js:650` 水位推进注释；新增 `memory.reset()` 后 `lastRegisteredWindow` 归零及满配额 W20 草案保护回归断言。
+
+### 🛡️ CI 依赖审计修复与云端门禁首次全绿
+
+- **依赖安全清零（`package-lock.json`）**：以无 `--force` 的 `npm audit fix` 清零全部 `high` 与 `critical` 告警（`cross-spawn` `7.0.6 → 7.1.2` 消除命令注入漏洞，`electron-builder` 顺滑升级 `26.15.3 → 26.18.1`）；将 `tar` 由 `7.5.22` **刻意降级至 `7.5.21`** 规避 `>=7.5.22 <8.0.0` 的 `UnpackSync` 回归（`GHSA-25mm-r35j-6hgm`）；剩余 6 条 `moderate` 均属构建链 `minimatch`（不进入发布产物）。
+- **云端 CI 闭环**：中断公开库此前连续 8 次 CI 失败，`test` 与 `package-closure`（含 `tools/asar-check.js` 与 `tools/artifact-freshness.js --strict`）在 Run `#46774527925` 首次全绿通过；`.github/workflows/ci.yml` 补充本地 `npmmirror` 与 `--audit-level=high` 语义注释。
+
+### 📊 门禁规模
+
+- 已标项数门禁扩展至 **159 个套件 / 5835 项断言**（`test/docs.test.js` 全量执行 `executed=159` 0 FAIL，含 `ui_test.py` 171/171；本轮新增 `test/v22222-stc-hippo-index.test.js` 23 项与 `test/v22222-cls-reconsolidation-gate.test.js` 17 项，同步调整 `test/recovery.test.js` `P1-5` 适配 R2 同窗幂等不覆盖语义；详见 [`docs/TEST-INVENTORY.md`](docs/TEST-INVENTORY.md)）。
+
+---
+
 ## [2.2.2.2] - 2026-12-01
 
 > **相比 `v2.2.2`**，本版是 **安全与可靠性修订版**（不升 `v2.2.3`：无新增能力、无架构变更，只有审计收口）。两轮全库深度审计共收口 **12 项 P1 + 25 项 P2/P3**，全部补齐正反例回归测试。包版本号仍为 `2.2.2`（严守 3 段 SemVer，`npm ci` / `electron-builder` / `release-check.js` 均按 3 段校验），仅以 Tag 与 Release 区分本修订。

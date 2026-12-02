@@ -48,6 +48,8 @@ jobs:
           echo "DESKPET_CHROME=$RUNNER_TEMP/chromium-ci" >> "$GITHUB_ENV"
       - name: Install dependencies
         run: npm ci
+      # 本地若默认走 npmmirror，npm audit 会因无 audit 端点报 404，需显式加 --registry=https://registry.npmjs.org；
+      # --audit-level=high 为有意配置：当前剩余 6 条 moderate 均来自构建链 minimatch（fixAvailable: false），不进入发布产物。
       - name: Dependency audit (high severity)
         run: npm audit --audit-level=high
       # CONTRIBUTING 声明「PR 前必须过这两道门禁」，但此前 CI 从未执行 —— 声明与执行不一致
