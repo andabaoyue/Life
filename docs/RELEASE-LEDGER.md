@@ -21,6 +21,53 @@
 
 ---
 
+## v2.2.2.2.2 · 2026-12-02
+
+> **性质**：`v2.2.2` / `v2.2.2.2` 底座上的 **类脑记忆架构升级（M1–M5 与三项零 API 神经科学补充）、联合深度审计收口（R1–R8 与最终补齐）及 CI 依赖审计清零闭环版**。
+> **包版本号仍保持 `2.2.2`** —— 沿用三段 SemVer 铁律（`npm ci`、`electron-builder` 与 `tools/release-check.js` 均按 3 段校验），仅以 Annotated Git Tag 与 GitHub Release 区分本修订，**产物文件名保持 `Life-2.2.2-*`**。
+
+| 项 | 值 |
+|---|---|
+| 版本（Tag / Release） | **v2.2.2.2.2** |
+| 包版本（package.json） | `2.2.2`（不变） |
+| 公库 tag | `v2.2.2.2.2`（annotated，tag 对象 `6c9df5e` → 提交 `4fb1aad`） |
+| 公库 tagged 提交 | **`4fb1aad`**（`chore(release): 同步 v2.2.2.2.2 发版文档与审计说明`） |
+| 私库 tag | `v2.2.2.2.2`（annotated，tag 对象 `9f9be72` → 提交 `91f09aa`） |
+| 私库 tagged 提交 | **`91f09aa`**（`docs(release): 收口 v2.2.2.2.2 发版文档与审计说明`） |
+| 云端 CI | Run **`#46787557141`**（`test` 2m6s + `package-closure` 13s 均 `success`；https://github.com/andabaoyue/Life/actions/runs/46787557141 ） |
+| Release | https://github.com/andabaoyue/Life/releases/tag/v2.2.2.2.2 |
+| 公开集文件数 | **399**（按规则排除 42 个私库/开发文件） |
+| 资产数 | **2**（`Life-2.2.2-win-x64-portable.exe` + `Life-2.2.2-win-x64.zip`） |
+
+> ⚠️ **两个 tag 为各自仓库独立对象**，指向各自发版 `main` HEAD；已用 `git ls-remote` 核对 `refs/tags/v2.2.2.2.2^{}` 与各自发版 commit 逐位一致。本账本条目在发版后立即补记并仅推 `main`，**不移动已发布的 `v2.2.2.2.2` tag**。
+
+### 交付物
+
+| 文件 | 字节数 | SHA-256 |
+|---|---|---|
+| `Life-2.2.2-win-x64-portable.exe` | 110,026,101 | `e2d03288a88e4253f6f390a826d21c0760a7b2b264dbf423229618497f074176` |
+| `Life-2.2.2-win-x64.zip` | 153,955,726 | `b09bd3544f037dddafe8404a9363c35831ded80c235adfbf11b3083e6232bfff` |
+
+> ✅ 两个 digest 来自 `gh release view v2.2.2.2.2 --repo andabaoyue/Life --json assets`（`digest` 字段），与本地 `crypto.createHash('sha256')` 及文件字节数逐位比对：**2/2 MATCH**。
+
+> 🔴 **为什么本版未附 `Setup.exe`**（仅 2 个资产，沿用 v1.9.0 ~ v2.2.2 惯例）：
+> 本轮 `npm run build:win`（`electron-builder@26.18.1`）在 NSIS 卸载器导出阶段再次遭遇本机阻断（`Life-2.2.2-Setup.exe process failed 3221225794`），仅产出 `231,918` 字节空壳存根及两份 `.nsis.7z` 残余（已清理，并同步清理 `dist/` 中旧版遗留的 `Life-2.2.2-Setup.exe.blockmap` / `latest.yml`）。留存的 `portable.exe`（PE 头 `77 90` 有效、overlay=`104.9MB`）与 `win-x64.zip`（含完整 `LICENSE` 与 `NOTICE`）均通过全部校验。
+
+### 主要内容
+
+- **类脑记忆架构升级（M1–M5 与三项零 API 神经科学补充）**：M1 突触标记与回溯捕获/前向敏化（`+0.04`）/清醒打标接梦境、`computeWindowArousalTrajectory` 与 `evaluateDreamGate` 前移至 `closeWindow()` 前；M2 海马概念索引二分图/2 跳扩散唤醒/IDF 阻尼/2 字中文+纯 ASCII 词边界正则/SHY 防饱和/`takeAssociativeCue()` 互斥挂尾与 `path-dependency` 第 5 维 `Memory Accessibility`；M3 CLS 语义图式单窗隔离/二次同化入视野/星形胶质 6 窗资格迹 TTL；M4 四重 PE 再巩固失稳门禁与 `schema_reconsolidation` 四方白名单+Replay 兼容；M5 关窗同拍温和抑制（`*0.85` 下限 `0.50`）及崩溃幂等收尾。
+- **联合深度审计收口（R1–R8 与最终补齐）**：收口 R1–R8 全部边界（显著性 `[0.10, 0.35]`、禁止同窗摘要覆写+`lastRegisteredWindow` 水位、`computeSchemaPeScore` 校准+`>=0.90` 短接守卫、全链路保护当窗 `winNo`、缺省 `indexCues` 跳过建索、`stableUserFacts` 数组层过滤防抄写、回放尊重正整数 `item.windowNo`）；最终补齐满 12 条配额淘汰排除当窗新建草案（`createdWindow === winNo`）及优雅降级注释、`memory.js:1800` / `path-dependency.js:650` 前提注释，以及 `reset()` 水位归零与满配额 W20 草案保护回归。
+- **CI 依赖审计清零与门禁闭环**：无 `--force` 执行 `npm audit fix` 清零 high/critical（`cross-spawn` `7.0.6→7.1.2`、`tar` 刻意降级 `7.5.22→7.5.21` 规避 `GHSA-25mm-r35j-6hgm` `UnpackSync` 回归、`electron-builder` `26.15.3→26.18.1`，剩余 6 条 moderate 均属构建链 `minimatch` 且不进产物）；中断公库此前连续 8 次 CI 失败，云端 `test` + `package-closure`（Run `#46774527925` 首次全绿、`#46787557141` 发版基线全绿）全部跑通。
+- **门禁**：**159 个已标项数套件 / 5835 项断言**（`node test/docs.test.js` 全量执行 `executed=159` 0 FAIL，含 `ui_test.py` 171/171；新增 `v22222-stc-hippo-index` 23 项、`v22222-cls-reconsolidation-gate` 17 项）+ `test/gate-selfcheck.test.js` 全绿；`tools/check.js` 291 JS 文件全过、`tools/asar-check.js` PASS 8 / FAIL 0（181 个条目）、`tools/artifact-freshness.js --strict` `checked=160 stale=0 missing=0`、`tools/public-export.js --check` PASS（399 文件零泄露）、`tools/release-check.js`（私库 **PASS 13 / WARN 0 / FAIL 0**）、`npm audit --audit-level=high` 退出码 `0`。
+
+### 已知限制
+
+1. `Setup.exe` 本轮因 NSIS 卸载器导出 `3221225794` 阻断未能构建，故未随本 Release 附上安装向导包（用户需安装器可等待下一轮干净终端构建，或直接使用本次已验证通过的 `portable.exe` / `.zip`）。
+2. 公库侧 `tools/release-check.js` 报 `PASS 11 / WARN 2 / FAIL 0`（两条 WARN 为公开工作树不带 `dist/` 的按设计跳过项）。
+3. 云端 GitHub Actions 日志含 `actions/checkout` / `setup-node` / `setup-python` 的 Node 20 弃用提示（已被 Runner 强制运行在 Node 24 上，已在 `docs/PENDING-TASKS.md` §8.8 登记为低优先级后续待办）。
+
+---
+
 ## v2.2.2.2 · 2026-12-01
 
 > **性质**：`v2.2.2` 的**安全与可靠性修订版**（不升 `v2.2.3`：无新增能力、无架构变更，只有两轮全库深度审计收口）。
