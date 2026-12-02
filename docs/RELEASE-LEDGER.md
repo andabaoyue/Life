@@ -66,6 +66,8 @@
 2. 公库侧 `tools/release-check.js` 报 `PASS 11 / WARN 2 / FAIL 0`（两条 WARN 为公开工作树不带 `dist/` 的按设计跳过项）。
 3. 云端 GitHub Actions 日志含 `actions/checkout` / `setup-node` / `setup-python` 的 Node 20 弃用提示（已被 Runner 强制运行在 Node 24 上，已在 `docs/PENDING-TASKS.md` §8.8 登记为低优先级后续待办）。
 
+> 📌 **历史台账事实勘误（不动历史条目正文，特此附记）**：经远端 `git ls-remote` 实测，私库远端早于 `v2.2.2.2` 已存在 `v0.9.9` 与 `v1.6.1` 两个早期 tag（上述 `v2.2.2.2` 历史条目中「此前私库远端无 tag」的表述不准确，实为「此前私库远端仅存在 `v0.9.9` / `v1.6.1` 两个早期 tag」）；另公库历史 `v1.6.1` tag 对象（`00db85f`）与私库相同并跨库指向私库提交 `6aa9085`，属旧版历史孤例，按不改写已发布历史 tag 原则保持不动。本版 `v2.2.2.2.2` 双库 tag（`9f9be72` / `6c9df5e`）均已核验独立且位于各自 `main` 祖先链内。
+
 ---
 
 ## v2.2.2.2 · 2026-12-01
