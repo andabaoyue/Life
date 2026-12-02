@@ -71,7 +71,7 @@
 
 ### 开发者（从源码运行）
 
-需要 **Node.js 20+**（仓库已内置全套 64×80 正典像素立绘与默认服装，拉下来就能直接跑）：
+需要 **Node.js 22+**（仓库已内置全套 64×80 正典像素立绘与默认服装，拉下来就能直接跑）：
 
 ```bash
 git clone https://github.com/andabaoyue/Life.git
@@ -157,7 +157,7 @@ She arrives with no pre-written backstory and no scripted personality. Instead o
 - **Rest, dreams, and bedside notes**: She has no forced 24-hour bedtime; she rests when worn out. Messages you send while she sleeps wait by her pillow until she wakes, and heavy days or long rests can stir fragments into dreams.
 - **Small habits of her own**: Phrases you share end up in her notebook, unanswered questions linger until a quiet moment, and after long silences she may leave a short note in a dedicated folder on your desktop.
 - **Honest expectations**: Text bubbles only (no voice/TTS, no Live2D), bring your own DeepSeek or OpenAI-compatible API key (optimised for prompt-cache savings), unsigned Windows x64 builds only, and no alarms or calendar reminders.
-- **Quick start**: Download `Life-2.2.2-win-x64-portable.exe` from [Releases](https://github.com/andabaoyue/Life/releases/latest), double-click to run, then right-click → Settings → paste your API key. For source builds, run `npm install && npm start` with Node.js 20+ (zero runtime npm dependencies).
+- **Quick start**: Download `Life-2.2.2-win-x64-portable.exe` from [Releases](https://github.com/andabaoyue/Life/releases/latest), double-click to run, then right-click → Settings → paste your API key. For source builds, run `npm install && npm start` with Node.js 22+ (zero runtime npm dependencies).
 - **Docs & License**: Browse [`docs/README.md`](docs/README.md) for architecture, test inventory, and pixel-art specs. Released under the [PolyForm Noncommercial License 1.0.0](LICENSE) (free for personal study, research, and non-commercial modification; commercial use requires written authorization). See [`BRANDING.md`](BRANDING.md) for naming guidelines.
 
 ---
