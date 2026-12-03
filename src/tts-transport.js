@@ -29,6 +29,18 @@ const MIN_SPEED = 0.25;
 const MAX_SPEED = 4.0;
 const DEFAULT_SPEED = 1.0;
 
+const SUPPORTED_PROVIDERS = Object.freeze(['openai', 'bailian']);
+const DEFAULT_PROVIDER = 'openai';
+
+// 百炼域名记录（§3.2）：2026-10-27 实测 dashscope.aliyuncs.com 返回 200，
+// 而 {ws}.cn-beijing.maas.aliyuncs.com（含 X-DashScope-WorkSpace 头）曾返回 403；
+// 本机无真实百炼密钥/工作空间未做线上复测，两类域名在配置为 HTTPS 且路径以 /SpeechSynthesizer 结尾时均放行。
+const BAILIAN_SYNTH_PATH = '/api/v1/services/audio/tts/SpeechSynthesizer';
+const BAILIAN_DEFAULT_SAMPLE_RATE = 22050;
+const BAILIAN_OPUS_DEFAULT_SAMPLE_RATE = 24000;
+const BAILIAN_SUPPORTED_FORMATS = Object.freeze(['mp3', 'wav', 'pcm', 'opus']);
+const MAX_BAILIAN_META_BYTES = 256 * 1024; // 百炼首跳 JSON 响应体积上限
+
 const SUPPORTED_FORMATS = Object.freeze(['mp3', 'wav', 'opus', 'aac', 'flac', 'pcm']);
 const DEFAULT_FORMAT = 'mp3';
 
@@ -72,13 +84,25 @@ function fail(errorType, detail) {
 
 /**
  * 校验 TTS 配置（不猜端点、不补默认 URL）。
- * 与 `stt-transport.validateConfig` 的关键差异：本地端点允许无 apiKey 与无 voice。
+ * 与 `stt-transport.validateConfig` 的关键差异：
+ *   - OpenAI 本地端点允许无 apiKey 与无 voice；
+ *   - 百炼 (`provider === 'bailian'`) 是公网服务，永远强制 HTTPS、必填 apiKey 与 voice_id，
+ *     且合成端点路径须严格以 `/SpeechSynthesizer` 结尾（区分大小写）。
  *
- * @param {object} cfg { endpoint, apiKey, model, voice, speed, responseFormat }
+ * @param {object} cfg { provider, endpoint, apiKey, model, voice, speed, responseFormat, sampleRate }
  * @returns {{ok:true, cfg:object} | {ok:false, errorType:string, detail?:string}}
  */
 function validateConfig(cfg) {
   if (!cfg || typeof cfg !== 'object') return { ok: false, errorType: 'not_configured' };
+
+  let provider = DEFAULT_PROVIDER;
+  if (cfg.provider !== undefined && cfg.provider !== null && cfg.provider !== '') {
+    provider = typeof cfg.provider === 'string' ? cfg.provider.trim().toLowerCase() : '';
+    if (!SUPPORTED_PROVIDERS.includes(provider)) {
+      return { ok: false, errorType: 'bad_provider', detail: '不支持的 TTS 服务商类型' };
+    }
+  }
+  const isBailian = provider === 'bailian';
 
   const endpoint = typeof cfg.endpoint === 'string' ? cfg.endpoint.trim() : '';
   if (!endpoint) return { ok: false, errorType: 'not_configured' };
@@ -97,12 +121,26 @@ function validateConfig(cfg) {
   }
 
   const isLocal = isLocalHost(u.hostname);
-  if (u.protocol === 'http:' && !isLocal) {
+  if (isBailian) {
+    if (u.protocol !== 'https:') {
+      return { ok: false, errorType: 'insecure_endpoint', detail: '百炼端点必须使用 HTTPS' };
+    }
+    // 合成端点 SpeechSynthesizer 区分大小写；误打 /customization 会返回晦涩的 url error
+    if (!u.pathname.endsWith('/SpeechSynthesizer')) {
+      return {
+        ok: false,
+        errorType: 'bad_endpoint',
+        detail: '百炼合成端点路径须以 /SpeechSynthesizer 结尾（区分大小写，不可误用 /customization）'
+      };
+    }
+  } else if (u.protocol === 'http:' && !isLocal) {
     return { ok: false, errorType: 'insecure_endpoint', detail: '公网端点必须使用 HTTPS' };
   }
 
   const apiKey = typeof cfg.apiKey === 'string' ? cfg.apiKey.trim() : '';
-  if (!apiKey && !isLocal) {
+  if (isBailian) {
+    if (!apiKey) return { ok: false, errorType: 'not_configured', detail: '缺少百炼 TTS 密钥' };
+  } else if (!apiKey && !isLocal) {
     return { ok: false, errorType: 'not_configured', detail: '缺少 TTS 密钥' };
   }
 
@@ -110,7 +148,9 @@ function validateConfig(cfg) {
   if (!model) return { ok: false, errorType: 'not_configured', detail: '缺少模型名' };
 
   const voice = typeof cfg.voice === 'string' ? cfg.voice.trim() : '';
-  if (!voice && !isLocal) {
+  if (isBailian) {
+    if (!voice) return { ok: false, errorType: 'not_configured', detail: '缺少百炼音色 voice_id' };
+  } else if (!voice && !isLocal) {
     return { ok: false, errorType: 'not_configured', detail: '缺少音色名' };
   }
 
@@ -129,12 +169,26 @@ function validateConfig(cfg) {
     if (!SUPPORTED_FORMATS.includes(fmt)) {
       return { ok: false, errorType: 'bad_format', detail: '不支持的音频格式' };
     }
+    if (isBailian && !BAILIAN_SUPPORTED_FORMATS.includes(fmt)) {
+      return { ok: false, errorType: 'bad_format', detail: '百炼仅支持 mp3 / wav / opus / pcm 格式' };
+    }
     responseFormat = fmt;
+  } else if (isBailian && !BAILIAN_SUPPORTED_FORMATS.includes(responseFormat)) {
+    return { ok: false, errorType: 'bad_format', detail: '百炼仅支持 mp3 / wav / opus / pcm 格式' };
+  }
+
+  let sampleRate = responseFormat === 'opus' ? BAILIAN_OPUS_DEFAULT_SAMPLE_RATE : BAILIAN_DEFAULT_SAMPLE_RATE;
+  if (cfg.sampleRate !== undefined && cfg.sampleRate !== null && cfg.sampleRate !== '') {
+    const sr = Number(cfg.sampleRate);
+    if (!Number.isInteger(sr) || sr <= 0) {
+      return { ok: false, errorType: 'bad_sample_rate', detail: '无效的采样率' };
+    }
+    sampleRate = sr;
   }
 
   return {
     ok: true,
-    cfg: { endpoint, apiKey, model, voice, speed, responseFormat, isLocal }
+    cfg: { provider, endpoint, apiKey, model, voice, speed, responseFormat, sampleRate, isLocal }
   };
 }
 
@@ -222,11 +276,244 @@ function buildRequestSignal(timeoutMs, externalSignal) {
 }
 
 /**
+ * 校验百炼返回的临时 OSS 音频下载链接（防 SSRF 指向内网或降级明文 HTTP）。
+ * 仅放行 https://*.aliyuncs.com 且排除本地/链路本地地址与内嵌凭据。
+ *
+ * @param {string} rawUrl
+ * @returns {{ok:true, url:string} | {ok:false, errorType:string, detail:string}}
+ */
+function validateBailianAudioUrl(rawUrl) {
+  const s = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!s) return { ok: false, errorType: 'invalid_response', detail: 'missing_audio_url' };
+
+  let u;
+  try {
+    u = new URL(s);
+  } catch {
+    return { ok: false, errorType: 'invalid_response', detail: 'bad_audio_url' };
+  }
+
+  if (u.protocol !== 'https:') {
+    return { ok: false, errorType: 'insecure_audio_url', detail: '百炼音频下载链接必须使用 HTTPS' };
+  }
+  if (u.username || u.password) {
+    return { ok: false, errorType: 'insecure_audio_url', detail: '音频下载链接禁止包含凭据' };
+  }
+
+  const host = String(u.hostname || '').toLowerCase();
+  if (isLocalHost(host) || isLinkLocalHost(host)) {
+    return { ok: false, errorType: 'insecure_audio_url', detail: '禁止下载本地或链路本地地址' };
+  }
+  if (!(host.endsWith('.aliyuncs.com')
+    && host.length > '.aliyuncs.com'.length
+    && !host.startsWith('.')
+    && !host.includes('..')
+    && /^[a-z0-9.-]+$/.test(host))) {
+    return { ok: false, errorType: 'insecure_audio_url', detail: '音频下载域名不在 *.aliyuncs.com 白名单内' };
+  }
+
+  return { ok: true, url: u.href };
+}
+
+/**
+ * 两条路径共享的二进制音频响应读取与校验（统一复用 readBinaryBodyCapped）。
+ */
+async function _readAudioResponse(res, cfg, ctx) {
+  const rawCt = res.headers && typeof res.headers.get === 'function'
+    ? String(res.headers.get('content-type') || '')
+    : '';
+  const baseCt = rawCt.split(';')[0].trim().toLowerCase();
+  if (baseCt && !ALLOWED_AUDIO_MIMES.has(baseCt)) {
+    try {
+      if (res.body && typeof res.body.cancel === 'function') await res.body.cancel();
+    } catch {}
+    return fail('invalid_response', 'ct=' + baseCt.slice(0, 40));
+  }
+
+  let audio;
+  try {
+    audio = await readBinaryBodyCapped(res, ctx.maxBytes);
+  } catch (e) {
+    if (e && e.code === 'AUDIO_TOO_LARGE') return fail('audio_too_large');
+    if (ctx.externalSignal && ctx.externalSignal.aborted) return fail('aborted');
+    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) return fail('timeout');
+    return fail('read_failed');
+  }
+
+  if (!audio || audio.length === 0) return fail('empty_audio');
+  if (looksLikeNonAudioPayload(audio)) {
+    return fail('invalid_response', 'non_audio_payload');
+  }
+
+  const mimeType = (baseCt && baseCt !== 'application/octet-stream')
+    ? baseCt
+    : (FORMAT_MIME[cfg.responseFormat] || 'audio/mpeg');
+
+  return {
+    ok: true,
+    audio,
+    mimeType,
+    bytes: audio.length,
+    elapsedMs: Date.now() - ctx.started,
+    model: cfg.model
+  };
+}
+
+/**
+ * OpenAI `/v1/audio/speech` 兼容合成路径（保持既有行为零变化）。
+ */
+async function _synthOpenAi(cfg, ctx) {
+  const bodyObj = {
+    model: cfg.model,
+    input: ctx.rawText,
+    response_format: cfg.responseFormat,
+    speed: cfg.speed
+  };
+  if (cfg.voice) {
+    bodyObj.voice = cfg.voice;
+  }
+
+  const headers = { 'Content-Type': 'application/json' };
+  if (cfg.apiKey) {
+    headers.Authorization = 'Bearer ' + cfg.apiKey;
+  }
+
+  let res;
+  try {
+    res = await ctx.fetchImpl(cfg.endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(bodyObj),
+      redirect: 'error',
+      signal: ctx.signal
+    });
+  } catch (e) {
+    if (ctx.externalSignal && ctx.externalSignal.aborted) return fail('aborted');
+    const name = e && e.name;
+    if (name === 'TimeoutError' || name === 'AbortError') return fail('timeout');
+    return fail('network', name || 'network');
+  }
+
+  if (!res || !res.ok) {
+    try {
+      if (res && res.body && typeof res.body.cancel === 'function') await res.body.cancel();
+    } catch {}
+    return fail(classifyStatus(res ? res.status : 0), 'HTTP ' + (res ? res.status : 0));
+  }
+
+  return _readAudioResponse(res, cfg, ctx);
+}
+
+/**
+ * 阿里云百炼 SpeechSynthesizer 兼容路径：
+ *   1. POST 嵌套请求体 `{ model, input: { text, voice, format, sample_rate } }`；
+ *   2. 校验 `output.audio.url` 仅限 `https://*.aliyuncs.com` 后立即 GET 二次下载。
+ */
+async function _synthBailian(cfg, ctx) {
+  const bodyObj = {
+    model: cfg.model,
+    input: {
+      text: ctx.rawText,
+      voice: cfg.voice,
+      format: cfg.responseFormat,
+      sample_rate: cfg.sampleRate
+    }
+  };
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: 'Bearer ' + cfg.apiKey
+  };
+
+  let res;
+  try {
+    res = await ctx.fetchImpl(cfg.endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(bodyObj),
+      redirect: 'error',
+      signal: ctx.signal
+    });
+  } catch (e) {
+    if (ctx.externalSignal && ctx.externalSignal.aborted) return fail('aborted');
+    const name = e && e.name;
+    if (name === 'TimeoutError' || name === 'AbortError') return fail('timeout');
+    return fail('network', name || 'network');
+  }
+
+  if (!res || !res.ok) {
+    try {
+      if (res && res.body && typeof res.body.cancel === 'function') await res.body.cancel();
+    } catch {}
+    return fail(classifyStatus(res ? res.status : 0), 'HTTP ' + (res ? res.status : 0));
+  }
+
+  let metaBuf;
+  try {
+    metaBuf = await readBinaryBodyCapped(res, MAX_BAILIAN_META_BYTES);
+  } catch (e) {
+    if (e && e.code === 'AUDIO_TOO_LARGE') return fail('invalid_response', 'meta_too_large');
+    if (ctx.externalSignal && ctx.externalSignal.aborted) return fail('aborted');
+    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) return fail('timeout');
+    return fail('read_failed');
+  }
+
+  let data;
+  try {
+    data = JSON.parse(metaBuf.toString('utf8'));
+  } catch {
+    return fail('invalid_response', 'bailian_bad_json');
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return fail('invalid_response', 'bailian_bad_json');
+  }
+  // DashScope 逻辑错误可能以 200 JSON 携带 code 返回；绝不回显 message 以防正文泄漏
+  if (typeof data.code === 'string' && data.code.trim()) {
+    return fail('request_rejected', 'code=' + data.code.trim().slice(0, 40));
+  }
+
+  const audioUrl = data.output && data.output.audio && typeof data.output.audio.url === 'string'
+    ? data.output.audio.url.trim()
+    : '';
+  const urlCheck = validateBailianAudioUrl(audioUrl);
+  if (!urlCheck.ok) {
+    return fail(urlCheck.errorType, urlCheck.detail);
+  }
+
+  if (ctx.externalSignal && ctx.externalSignal.aborted) {
+    return fail('aborted');
+  }
+
+  // 二次下载 OSS 签名 URL（不携带 DashScope Authorization 头，防止凭据外送第三方域名）
+  let dlRes;
+  try {
+    dlRes = await ctx.fetchImpl(urlCheck.url, {
+      method: 'GET',
+      redirect: 'error',
+      signal: ctx.signal
+    });
+  } catch (e) {
+    if (ctx.externalSignal && ctx.externalSignal.aborted) return fail('aborted');
+    const name = e && e.name;
+    if (name === 'TimeoutError' || name === 'AbortError') return fail('timeout');
+    return fail('network', name || 'network');
+  }
+
+  if (!dlRes || !dlRes.ok) {
+    try {
+      if (dlRes && dlRes.body && typeof dlRes.body.cancel === 'function') await dlRes.body.cancel();
+    } catch {}
+    return fail(classifyStatus(dlRes ? dlRes.status : 0), 'OSS HTTP ' + (dlRes ? dlRes.status : 0));
+  }
+
+  return _readAudioResponse(dlRes, cfg, ctx);
+}
+
+/**
  * 执行一次语音合成。
  *
  * @param {object} input
  * @param {string} input.text          待合成文本（<= 4000 字）
- * @param {object} input.cfg           { endpoint, apiKey, model, voice, speed, responseFormat }
+ * @param {object} input.cfg           { provider, endpoint, apiKey, model, voice, speed, responseFormat, sampleRate }
  * @param {AbortSignal} [input.signal] 外部取消信号（Barge-in）
  * @param {Function} [input.fetchImpl] 测试注入用
  * @param {number} [input.timeoutMs]
@@ -254,96 +541,37 @@ async function synthesize(input) {
   const fetchImpl = typeof req.fetchImpl === 'function' ? req.fetchImpl : globalThis.fetch;
   if (typeof fetchImpl !== 'function') return fail('fetch_unavailable');
 
-  const bodyObj = {
-    model: cfg.model,
-    input: rawText,
-    response_format: cfg.responseFormat,
-    speed: cfg.speed
-  };
-  if (cfg.voice) {
-    bodyObj.voice = cfg.voice;
-  }
-
-  const headers = { 'Content-Type': 'application/json' };
-  if (cfg.apiKey) {
-    headers.Authorization = 'Bearer ' + cfg.apiKey;
-  }
-
   const timeoutMs = Number.isFinite(req.timeoutMs) && req.timeoutMs > 0
     ? req.timeoutMs : DEFAULT_TIMEOUT_MS;
   const maxBytes = Number.isFinite(req.maxAudioBytes) && req.maxAudioBytes > 0
     ? req.maxAudioBytes : MAX_TTS_AUDIO_BYTES;
 
   const signal = buildRequestSignal(timeoutMs, req.signal);
-
-  let res;
-  try {
-    res = await fetchImpl(cfg.endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(bodyObj),
-      redirect: 'error',
-      signal
-    });
-  } catch (e) {
-    if (req.signal && req.signal.aborted) return fail('aborted');
-    const name = e && e.name;
-    if (name === 'TimeoutError' || name === 'AbortError') return fail('timeout');
-    return fail('network', name || 'network');
-  }
-
-  if (!res || !res.ok) {
-    try {
-      if (res && res.body && typeof res.body.cancel === 'function') await res.body.cancel();
-    } catch {}
-    return fail(classifyStatus(res ? res.status : 0), 'HTTP ' + (res ? res.status : 0));
-  }
-
-  const rawCt = res.headers && typeof res.headers.get === 'function'
-    ? String(res.headers.get('content-type') || '')
-    : '';
-  const baseCt = rawCt.split(';')[0].trim().toLowerCase();
-  if (baseCt && !ALLOWED_AUDIO_MIMES.has(baseCt)) {
-    try {
-      if (res.body && typeof res.body.cancel === 'function') await res.body.cancel();
-    } catch {}
-    return fail('invalid_response', 'ct=' + baseCt.slice(0, 40));
-  }
-
-  let audio;
-  try {
-    audio = await readBinaryBodyCapped(res, maxBytes);
-  } catch (e) {
-    if (e && e.code === 'AUDIO_TOO_LARGE') return fail('audio_too_large');
-    if (req.signal && req.signal.aborted) return fail('aborted');
-    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) return fail('timeout');
-    return fail('read_failed');
-  }
-
-  if (!audio || audio.length === 0) return fail('empty_audio');
-  if (looksLikeNonAudioPayload(audio)) {
-    return fail('invalid_response', 'non_audio_payload');
-  }
-
-  const mimeType = (baseCt && baseCt !== 'application/octet-stream')
-    ? baseCt
-    : (FORMAT_MIME[cfg.responseFormat] || 'audio/mpeg');
-
-  return {
-    ok: true,
-    audio,
-    mimeType,
-    bytes: audio.length,
-    elapsedMs: Date.now() - started,
-    model: cfg.model
+  const ctx = {
+    started,
+    rawText,
+    fetchImpl,
+    maxBytes,
+    signal,
+    externalSignal: req.signal
   };
+
+  return cfg.provider === 'bailian'
+    ? _synthBailian(cfg, ctx)
+    : _synthOpenAi(cfg, ctx);
 }
 
 module.exports = {
   synthesize,
   validateConfig,
+  validateBailianAudioUrl,
   classifyStatus,
   readBinaryBodyCapped,
+  SUPPORTED_PROVIDERS,
+  DEFAULT_PROVIDER,
+  BAILIAN_SYNTH_PATH,
+  BAILIAN_DEFAULT_SAMPLE_RATE,
+  BAILIAN_SUPPORTED_FORMATS,
   MAX_TTS_INPUT_CHARS,
   MAX_TTS_AUDIO_BYTES,
   DEFAULT_TIMEOUT_MS,

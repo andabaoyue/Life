@@ -681,6 +681,10 @@ const I18N = {
     'tts.previewDone': '试听完成',
     'tts.previewStopped': '已停止试听',
     'tts.previewNeedMode': '请先选择输出模式（云端 / 本地 / 浏览器内置）后再试听',
+    'tts.voicePlaceholderDefault': '云端必填，本地可留空',
+    'tts.voicePlaceholderBailian': '填百炼控制台里的 voice_id（形如 cosyvoice-v3.5-plus-vd-...）',
+    'tts.modelPlaceholderDefault': 'tts-1 / kokoro',
+    'tts.modelPlaceholderBailian': 'cosyvoice-v3.5-plus / flash（须与创建音色时绑定的 target_model 一致）',
     'research.snapshot.loading': 'Snapshot: 正在加载数据...',
     'research.integrityAlert': '警告：检测到实验数据发生变更！\n',
     // Dreams panel
@@ -1361,6 +1365,10 @@ const I18N = {
     'tts.previewDone': 'Preview finished',
     'tts.previewStopped': 'Preview stopped',
     'tts.previewNeedMode': 'Select an output mode (Cloud / Local / Browser) before previewing',
+    'tts.voicePlaceholderDefault': 'Required for cloud; optional for local',
+    'tts.voicePlaceholderBailian': 'Bailian console voice_id (e.g. cosyvoice-v3.5-plus-vd-...)',
+    'tts.modelPlaceholderDefault': 'tts-1 / kokoro',
+    'tts.modelPlaceholderBailian': 'cosyvoice-v3.5-plus / flash (must match target_model bound when creating the voice)',
     'research.snapshot.loading': 'Snapshot: Loading data...',
     'research.integrityAlert': 'Warning: Experimental data mutation detected!\n',
     // Dreams panel

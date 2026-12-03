@@ -7,6 +7,7 @@ const { isLocalHost } = require('./provider-policy');
 const TTS_CREDENTIAL_REF = 'cred:tts_api_key';
 const TTS_CFG_FILE = 'tts-config.json';
 const TTS_MODES = new Set(['off', 'cloud', 'local', 'browser']);
+const TTS_PROVIDERS = new Set(['openai', 'bailian']);
 
 function getUrlOrigin(raw) {
   try { return typeof raw === 'string' && raw.trim() ? new URL(raw.trim()).origin : ''; } catch { return ''; }
@@ -15,6 +16,7 @@ function getUrlOrigin(raw) {
 function defaultConfig() {
   return {
     mode: 'off',
+    provider: 'openai',
     // mode === 'off' 时 autoSpeak 一律无效（绝不触发浏览器兜底朗读），仅作切到 cloud/local/browser 后的默认自动朗读开关
     autoSpeak: true,
     endpoint: '',
@@ -38,8 +40,11 @@ function normalizeConfig(raw) {
   const def = defaultConfig();
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return def;
   const mode = typeof raw.mode === 'string' && TTS_MODES.has(raw.mode.trim()) ? raw.mode.trim() : def.mode;
+  const rawProvider = typeof raw.provider === 'string' ? raw.provider.trim().toLowerCase() : '';
+  const provider = TTS_PROVIDERS.has(rawProvider) ? rawProvider : def.provider;
   return {
     mode,
+    provider,
     autoSpeak: raw.autoSpeak === undefined ? def.autoSpeak : Boolean(raw.autoSpeak),
     endpoint: typeof raw.endpoint === 'string' ? raw.endpoint.trim() : def.endpoint,
     model: typeof raw.model === 'string' ? raw.model.trim() : def.model,
@@ -124,8 +129,18 @@ function registerTtsIpc(ipcGuard, ctx) {
       nextMode = m;
     }
 
+    let nextProvider = cur.provider;
+    if (safeOpts.provider !== undefined) {
+      const p = typeof safeOpts.provider === 'string' ? safeOpts.provider.trim().toLowerCase() : '';
+      if (!TTS_PROVIDERS.has(p)) {
+        return { ok: false, errorType: 'bad_provider', error: '未知 TTS 服务商类型' };
+      }
+      nextProvider = p;
+    }
+
     const patch = {
       mode: nextMode,
+      provider: nextProvider,
       autoSpeak: safeOpts.autoSpeak !== undefined ? Boolean(safeOpts.autoSpeak) : cur.autoSpeak,
       endpoint: typeof safeOpts.endpoint === 'string' ? safeOpts.endpoint.trim() : cur.endpoint,
       model: typeof safeOpts.model === 'string' ? safeOpts.model.trim() : cur.model,
@@ -140,9 +155,12 @@ function registerTtsIpc(ipcGuard, ctx) {
     if ((nextMode === 'cloud' || nextMode === 'local') && patch.endpoint) {
       let hostLocal = false;
       try { hostLocal = isLocalHost(new URL(patch.endpoint).hostname); } catch {}
+      const isBailian = patch.provider === 'bailian';
       const v = require('./tts-transport').validateConfig({
+        provider: patch.provider,
         endpoint: patch.endpoint,
-        apiKey: hostLocal ? '' : 'v',
+        // 百炼永远需要密钥；此处保存口只校验端点/格式等静态合法性，真正合成时再取磁盘密钥
+        apiKey: (!isBailian && hostLocal) ? '' : 'v',
         model: patch.model || 'v',
         voice: patch.voice || 'v',
         speed: patch.speed,
@@ -222,6 +240,7 @@ function registerTtsIpc(ipcGuard, ctx) {
         text: typeof opts.text === 'string' ? opts.text : '',
         signal: ctrl.signal,
         cfg: {
+          provider: c.provider,
           endpoint: c.endpoint,
           apiKey: secret,
           model: c.model,
@@ -266,5 +285,6 @@ module.exports = {
   TTS_CREDENTIAL_REF,
   TTS_CFG_FILE,
   TTS_MODES,
+  TTS_PROVIDERS,
   getUrlOrigin
 };

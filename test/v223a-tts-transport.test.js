@@ -1,7 +1,7 @@
 /**
  * test/v223a-tts-transport.test.js
  *
- * v2.2.3-a 第 1 步门禁（24 项）：**TTS 传输层**（OpenAI `/v1/audio/speech` 兼容）。
+ * v2.2.3-a 第 1 步门禁（36 项）：**TTS 传输层**（OpenAI `/v1/audio/speech` + 阿里云百炼 `SpeechSynthesizer` 兼容）。
  *
  * 硬约束覆盖：
  *   1. 本地端点免 Key / 免 voice 放行，公网强制 HTTPS + 必填 Key + 拦截链路本地 SSRF；
@@ -12,8 +12,10 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const tts = require('../src/tts-transport');
+const { registerTtsIpc } = require('../src/main-tts-ipc');
 
 let failures = 0;
 function check(name, cond, extra) {
@@ -324,6 +326,313 @@ function fakeFetch(resOrFn) {
     leakRes.ok === false
     && !leakStr.includes(GOOD_CLOUD_CFG.apiKey)
     && !leakStr.includes(secretText));
+
+  /* ============ 25–36. 百炼兼容分支（配置/端点/二次下载/SSRF/反例/IPC/回归） ============ */
+  const GOOD_BAILIAN_CFG = {
+    provider: 'bailian',
+    endpoint: 'https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer',
+    apiKey: 'sk-bailian-secret-not-real-9876',
+    model: 'cosyvoice-v3.5-plus',
+    voice: 'cosyvoice-v3.5-plus-vd-chulan-0123456789abcdef0123456789abcdef',
+    responseFormat: 'mp3'
+  };
+  const GOOD_OSS_URL = 'https://oss-cn-beijing.aliyuncs.com/dashscope-tts/out.mp3?Expires=1799999999&OSSAccessKeyId=test&Signature=sig';
+
+  function fakeBailianJsonRes(obj, { ok = true, status = 200, contentType = 'application/json' } = {}) {
+    const buf = Buffer.from(typeof obj === 'string' ? obj : JSON.stringify(obj), 'utf8');
+    return fakeStreamRes({ ok, status, contentType, chunks: [buf] });
+  }
+
+  // 25. provider 校验与缺省回退 openai
+  check('25 provider 白名单校验：未知服务商拒收 bad_provider，缺省回退 openai',
+    tts.validateConfig({ ...GOOD_CLOUD_CFG, provider: 'unknown_vendor' }).errorType === 'bad_provider'
+    && tts.validateConfig({ ...GOOD_CLOUD_CFG }).cfg.provider === 'openai'
+    && tts.validateConfig(GOOD_BAILIAN_CFG).cfg.provider === 'bailian');
+
+  // 26. 反例 #1：百炼无 Key 永远 not_configured（哪怕 localhost）；强制 HTTPS / 必填 voice_id / 格式限制
+  check('26 🔴 百炼无 Key 一律 not_configured（不因本地地址放行）、强制 HTTPS 与必填 voice_id',
+    tts.validateConfig({ ...GOOD_BAILIAN_CFG, apiKey: '' }).errorType === 'not_configured'
+    && tts.validateConfig({ ...GOOD_BAILIAN_CFG, endpoint: 'https://127.0.0.1/api/v1/services/audio/tts/SpeechSynthesizer', apiKey: '' }).errorType === 'not_configured'
+    && tts.validateConfig({ ...GOOD_BAILIAN_CFG, endpoint: 'http://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer' }).errorType === 'insecure_endpoint'
+    && tts.validateConfig({ ...GOOD_BAILIAN_CFG, voice: '' }).errorType === 'not_configured'
+    && tts.validateConfig({ ...GOOD_BAILIAN_CFG, responseFormat: 'aac' }).errorType === 'bad_format');
+
+  // 27. 反例 #2：打错端点（customization / 小写 / OpenAI 路径）不得放行或静默成功
+  const wrongEndpointFetch = fakeFetch(fakeBailianJsonRes({ code: 'InvalidParameter', message: 'url error' }, { ok: false, status: 400 }));
+  const rWrongCustom = await tts.synthesize({
+    text: '错端点',
+    cfg: { ...GOOD_BAILIAN_CFG, endpoint: 'https://dashscope.aliyuncs.com/api/v1/services/audio/tts/customization' },
+    fetchImpl: wrongEndpointFetch
+  });
+  const rWrongCase = tts.validateConfig({
+    ...GOOD_BAILIAN_CFG,
+    endpoint: 'https://dashscope.aliyuncs.com/api/v1/services/audio/tts/speechsynthesizer'
+  });
+  const rWrongPath = tts.validateConfig({
+    ...GOOD_BAILIAN_CFG,
+    endpoint: 'https://dashscope.aliyuncs.com/v1/audio/speech'
+  });
+  const rMock400UrlErr = await tts.synthesize({
+    text: '服务端400',
+    cfg: GOOD_BAILIAN_CFG,
+    fetchImpl: wrongEndpointFetch
+  });
+  check('27 🔴 打错端点（customization / 小写 / speech）零请求拒收，服务端 400 url error 绝不静默成功',
+    rWrongCustom.ok === false && rWrongCustom.errorType === 'bad_endpoint'
+    && wrongEndpointFetch.calls.length === 1
+    && rWrongCase.errorType === 'bad_endpoint'
+    && rWrongPath.errorType === 'bad_endpoint'
+    && rMock400UrlErr.ok === false && rMock400UrlErr.errorType === 'request_rejected');
+
+  // 28. 百炼端到端：嵌套请求体 + OSS 二次下载不带 DashScope Authorization + 原始字节无损保真 + 新域名配置可放行
+  const bailianOkFetch = fakeFetch(async (url) => {
+    if (url.includes('SpeechSynthesizer')) {
+      return fakeBailianJsonRes({ output: { audio: { url: GOOD_OSS_URL } } });
+    }
+    return fakeStreamRes({ chunks: [RAW_MP3_BYTES.subarray(0, 3), RAW_MP3_BYTES.subarray(3)] });
+  });
+  const rBailianOk = await tts.synthesize({
+    text: '你好，百炼音色',
+    cfg: GOOD_BAILIAN_CFG,
+    fetchImpl: bailianOkFetch
+  });
+  const bStep1 = bailianOkFetch.calls[0];
+  const bStep2 = bailianOkFetch.calls[1];
+  const bBody = JSON.parse(bStep1.opts.body);
+  const maasDomainValid = tts.validateConfig({
+    ...GOOD_BAILIAN_CFG,
+    endpoint: 'https://ws-123.cn-beijing.maas.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer'
+  }).ok === true;
+  check('28 百炼端到端：嵌套 input 对象发送、OSS 二次下载不外送 Authorization 且字节无损保真',
+    rBailianOk.ok === true
+    && Buffer.compare(rBailianOk.audio, RAW_MP3_BYTES) === 0
+    && bailianOkFetch.calls.length === 2
+    && bStep1.opts.method === 'POST'
+    && bStep1.opts.redirect === 'error'
+    && bStep1.opts.headers.Authorization === 'Bearer ' + GOOD_BAILIAN_CFG.apiKey
+    && bBody.model === GOOD_BAILIAN_CFG.model
+    && typeof bBody.input === 'object'
+    && bBody.input.text === '你好，百炼音色'
+    && bBody.input.voice === GOOD_BAILIAN_CFG.voice
+    && bBody.input.format === 'mp3'
+    && bBody.input.sample_rate === 22050
+    && bStep2.url === GOOD_OSS_URL
+    && bStep2.opts.method === 'GET'
+    && bStep2.opts.redirect === 'error'
+    && (!bStep2.opts.headers || !('Authorization' in bStep2.opts.headers))
+    && maasDomainValid);
+
+  // 29. 反例 #3：SSRF 防护——非 *.aliyuncs.com 域名或内网/链路本地一律拒下载
+  const ssrfBadUrls = [
+    'https://evil.example.com/audio.mp3',
+    'https://evil-aliyuncs.com/audio.mp3',
+    'https://aliyuncs.com.evil.com/audio.mp3',
+    'https://aliyuncs.com/audio.mp3',
+    'https://127.0.0.1/audio.mp3',
+    'https://169.254.169.254/latest/meta-data',
+    'https://[fe80::1]/audio.mp3',
+    'https://user:pass@oss-cn-beijing.aliyuncs.com/audio.mp3'
+  ];
+  let ssrfAllBlocked = true;
+  for (const badUrl of ssrfBadUrls) {
+    const f = fakeFetch(fakeBailianJsonRes({ output: { audio: { url: badUrl } } }));
+    const resSsrf = await tts.synthesize({ text: 'SSRF', cfg: GOOD_BAILIAN_CFG, fetchImpl: f });
+    if (resSsrf.ok !== false || resSsrf.errorType !== 'insecure_audio_url' || f.calls.length !== 1) {
+      ssrfAllBlocked = false;
+    }
+  }
+  check('29 🔴 SSRF 防护：output.audio.url 指向非 *.aliyuncs.com / 内网 / 带凭据时拒绝二次下载', ssrfAllBlocked);
+
+  // 30. 反例 #4：http 明文或非 https 协议一律拒下载
+  const httpOssFetch = fakeFetch(fakeBailianJsonRes({ output: { audio: { url: 'http://oss-cn-beijing.aliyuncs.com/a.mp3' } } }));
+  const rHttpOss = await tts.synthesize({ text: 'http oss', cfg: GOOD_BAILIAN_CFG, fetchImpl: httpOssFetch });
+  const fileOssFetch = fakeFetch(fakeBailianJsonRes({ output: { audio: { url: 'file:///etc/passwd' } } }));
+  const rFileOss = await tts.synthesize({ text: 'file oss', cfg: GOOD_BAILIAN_CFG, fetchImpl: fileOssFetch });
+  check('30 🔴 output.audio.url 为 http 明文或 file:// 协议时拒绝下载 → insecure_audio_url',
+    rHttpOss.ok === false && rHttpOss.errorType === 'insecure_audio_url' && httpOssFetch.calls.length === 1
+    && rFileOss.ok === false && rFileOss.errorType === 'insecure_audio_url' && fileOssFetch.calls.length === 1);
+
+  // 31. 反例 #5：缺少 output.audio.url / 坏 JSON / 逻辑 code 错误 → 结构化错误，绝不当空音频
+  const missingUrlCases = [
+    {},
+    { output: {} },
+    { output: { audio: {} } },
+    { output: { audio: { url: '   ' } } }
+  ];
+  let missingAllRejected = true;
+  for (const payload of missingUrlCases) {
+    const f = fakeFetch(fakeBailianJsonRes(payload));
+    const resMiss = await tts.synthesize({ text: '缺url', cfg: GOOD_BAILIAN_CFG, fetchImpl: f });
+    if (resMiss.ok !== false || resMiss.errorType !== 'invalid_response' || f.calls.length !== 1) {
+      missingAllRejected = false;
+    }
+  }
+  const rBadJson = await tts.synthesize({
+    text: '坏JSON',
+    cfg: GOOD_BAILIAN_CFG,
+    fetchImpl: fakeFetch(fakeBailianJsonRes('not-json{'))
+  });
+  const rLogicErr = await tts.synthesize({
+    text: '逻辑错误',
+    cfg: GOOD_BAILIAN_CFG,
+    fetchImpl: fakeFetch(fakeBailianJsonRes({ code: 'InvalidParameter', message: 'secret_should_not_leak' }))
+  });
+  check('31 🔴 缺 output.audio.url / 坏 JSON / 逻辑 code 错误均返回结构化错误，绝不当成 empty_audio',
+    missingAllRejected
+    && rBadJson.ok === false && rBadJson.errorType === 'invalid_response'
+    && rLogicErr.ok === false && rLogicErr.errorType === 'request_rejected'
+    && !JSON.stringify(rLogicErr).includes('secret_should_not_leak'));
+
+  // 32. 反例 #6：二次下载超过 maxAudioBytes（10MB 同一 readBinaryBodyCapped）→ audio_too_large
+  let bailianOverflowCanceled = false;
+  const bailianOverflowStream = await tts.synthesize({
+    text: '百炼流超限',
+    cfg: GOOD_BAILIAN_CFG,
+    maxAudioBytes: 100,
+    fetchImpl: fakeFetch(async (url) => {
+      if (url.includes('SpeechSynthesizer')) return fakeBailianJsonRes({ output: { audio: { url: GOOD_OSS_URL } } });
+      return fakeStreamRes({ chunks: [Buffer.alloc(60, 1), Buffer.alloc(60, 2)], onCancel: () => { bailianOverflowCanceled = true; } });
+    })
+  });
+  const bailianOverflowArr = await tts.synthesize({
+    text: '百炼arrayBuffer超限',
+    cfg: GOOD_BAILIAN_CFG,
+    maxAudioBytes: 5,
+    fetchImpl: fakeFetch(async (url) => {
+      if (url.includes('SpeechSynthesizer')) return fakeBailianJsonRes({ output: { audio: { url: GOOD_OSS_URL } } });
+      return fakeArrayBufferRes({ buffer: RAW_MP3_BYTES });
+    })
+  });
+  check('32 🔴 百炼二次下载复用 readBinaryBodyCapped，超限即 cancel 并返回 audio_too_large',
+    bailianOverflowStream.errorType === 'audio_too_large' && bailianOverflowCanceled === true
+    && bailianOverflowArr.errorType === 'audio_too_large');
+
+  // 33. 二次下载 OSS 异常：403 auth_failed / XML 错误体 invalid_response / 0 字节 empty_audio
+  const rOss403 = await tts.synthesize({
+    text: 'oss 403',
+    cfg: GOOD_BAILIAN_CFG,
+    fetchImpl: fakeFetch(async (url) => url.includes('SpeechSynthesizer')
+      ? fakeBailianJsonRes({ output: { audio: { url: GOOD_OSS_URL } } })
+      : fakeStreamRes({ ok: false, status: 403 }))
+  });
+  const rOssXml = await tts.synthesize({
+    text: 'oss xml',
+    cfg: GOOD_BAILIAN_CFG,
+    fetchImpl: fakeFetch(async (url) => url.includes('SpeechSynthesizer')
+      ? fakeBailianJsonRes({ output: { audio: { url: GOOD_OSS_URL } } })
+      : fakeStreamRes({ contentType: 'application/xml', chunks: [Buffer.from('<Error>Expired</Error>')] }))
+  });
+  const rOssEmpty = await tts.synthesize({
+    text: 'oss empty',
+    cfg: GOOD_BAILIAN_CFG,
+    fetchImpl: fakeFetch(async (url) => url.includes('SpeechSynthesizer')
+      ? fakeBailianJsonRes({ output: { audio: { url: GOOD_OSS_URL } } })
+      : fakeStreamRes({ chunks: [] }))
+  });
+  check('33 二次下载异常分类精确：OSS 403→auth_failed，XML→invalid_response，0 字节→empty_audio',
+    rOss403.errorType === 'auth_failed'
+    && rOssXml.errorType === 'invalid_response'
+    && rOssEmpty.errorType === 'empty_audio');
+
+  // 34. 二次下载期间被外部打断 → aborted，且错误对象零泄漏 Key 与正文
+  const dlAbortCtrl = new AbortController();
+  const rDlAbort = await tts.synthesize({
+    text: secretText,
+    cfg: GOOD_BAILIAN_CFG,
+    signal: dlAbortCtrl.signal,
+    fetchImpl: async (url, opts) => {
+      if (url.includes('SpeechSynthesizer')) return fakeBailianJsonRes({ output: { audio: { url: GOOD_OSS_URL } } });
+      dlAbortCtrl.abort();
+      const err = new Error('aborted');
+      err.name = opts.signal && opts.signal.aborted ? 'AbortError' : 'OtherError';
+      throw err;
+    }
+  });
+  const bailianLeakRes = await tts.synthesize({
+    text: secretText,
+    cfg: GOOD_BAILIAN_CFG,
+    fetchImpl: fakeFetch(fakeBailianJsonRes({}, { ok: false, status: 500 }))
+  });
+  const bailianLeakStr = JSON.stringify(bailianLeakRes);
+  check('34 百炼二次下载打断返回 aborted 且全链路错误绝不泄漏 Key 与正文',
+    rDlAbort.ok === false && rDlAbort.errorType === 'aborted'
+    && !bailianLeakStr.includes(GOOD_BAILIAN_CFG.apiKey)
+    && !bailianLeakStr.includes(secretText));
+
+  // 35. main-tts-ipc provider 持久化、校验与透传（防 renderer 覆写 provider）
+  const ipcTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'v22222-rif-'));
+  let ipcTestOk = false;
+  const realFetch = globalThis.fetch;
+  try {
+    const handles = new Map();
+    const fakeGuard = { handle: (ch, fn) => handles.set(ch, fn), on: () => {} };
+    const fakeSS = {
+      isEncryptionAvailable: () => true,
+      encryptString: (s) => Buffer.from('ENC:' + s, 'utf8'),
+      decryptString: (b) => Buffer.from(b).toString('utf8').slice(4)
+    };
+    registerTtsIpc(fakeGuard, { app: { getPath: () => ipcTmpDir }, getSS: () => fakeSS, broadcastToWindows: () => {} });
+    const invoke = (ch, arg) => handles.get(ch)({}, arg);
+
+    const badProvSave = await invoke('tts:set-config', { provider: 'bad_vendor' });
+    const badPathSave = await invoke('tts:set-config', {
+      mode: 'cloud',
+      provider: 'bailian',
+      endpoint: 'https://dashscope.aliyuncs.com/api/v1/services/audio/tts/customization',
+      model: 'cosyvoice-v3.5-plus',
+      voice: 'v-1'
+    });
+    const noKeySave = await invoke('tts:set-config', {
+      mode: 'cloud',
+      provider: 'bailian',
+      endpoint: GOOD_BAILIAN_CFG.endpoint,
+      model: GOOD_BAILIAN_CFG.model,
+      voice: GOOD_BAILIAN_CFG.voice
+    });
+    const noKeySynth = await invoke('tts:synthesize', { text: '无密钥合成' });
+    const goodSave = await invoke('tts:set-config', {
+      mode: 'cloud',
+      provider: 'bailian',
+      endpoint: GOOD_BAILIAN_CFG.endpoint,
+      model: GOOD_BAILIAN_CFG.model,
+      voice: GOOD_BAILIAN_CFG.voice,
+      credential: GOOD_BAILIAN_CFG.apiKey
+    });
+    const gotCfg = await invoke('tts:get-config');
+
+    const ipcCalls = [];
+    globalThis.fetch = async (url, opts) => {
+      ipcCalls.push({ url, opts });
+      if (url.includes('SpeechSynthesizer')) return fakeBailianJsonRes({ output: { audio: { url: GOOD_OSS_URL } } });
+      return fakeStreamRes({ chunks: [RAW_MP3_BYTES] });
+    };
+    // 刻意注入 provider: 'openai'，必须被忽略并仍走磁盘上的 bailian
+    const ipcSynth = await invoke('tts:synthesize', { text: 'IPC百炼透传', provider: 'openai' });
+    const ipcBody = ipcCalls[0] ? JSON.parse(ipcCalls[0].opts.body) : null;
+    ipcTestOk = badProvSave.errorType === 'bad_provider'
+      && badPathSave.errorType === 'bad_endpoint'
+      && noKeySave.ok === true
+      && noKeySynth.ok === false && noKeySynth.errorType === 'not_configured'
+      && goodSave.ok === true && gotCfg.provider === 'bailian'
+      && ipcSynth.ok === true && ipcCalls.length === 2
+      && ipcBody && typeof ipcBody.input === 'object' && ipcBody.input.text === 'IPC百炼透传';
+  } finally {
+    globalThis.fetch = realFetch;
+    try { fs.rmSync(ipcTmpDir, { recursive: true, force: true }); } catch {}
+  }
+  check('35 main-tts-ipc provider 持久化、校验、无密钥拦截与透传（防渲染端覆写）', ipcTestOk);
+
+  // 36. 反例 #7：现有 OpenAI 分支显式传 provider:'openai' 与省略完全一致（回归）
+  const fOmit = fakeFetch(fakeStreamRes());
+  const fExplicit = fakeFetch(fakeStreamRes());
+  const rOmit = await tts.synthesize({ text: '回归对比', cfg: GOOD_CLOUD_CFG, fetchImpl: fOmit });
+  const rExplicit = await tts.synthesize({ text: '回归对比', cfg: { ...GOOD_CLOUD_CFG, provider: 'openai' }, fetchImpl: fExplicit });
+  check('36 🔴 现有 OpenAI 分支行为零变化（省略 provider 与显式 openai 请求体与结果一致）',
+    rOmit.ok === true && rExplicit.ok === true
+    && fOmit.calls.length === 1 && fExplicit.calls.length === 1
+    && fOmit.calls[0].opts.body === fExplicit.calls[0].opts.body
+    && rOmit.mimeType === rExplicit.mimeType
+    && Buffer.compare(rOmit.audio, rExplicit.audio) === 0);
 
   console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));
   process.exit(failures ? 1 : 0);

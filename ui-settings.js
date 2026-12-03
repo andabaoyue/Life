@@ -19,31 +19,43 @@
     }
   };
   const TTS_PRESETS = {
+    bailian: {
+      provider: 'bailian',
+      mode: 'cloud',
+      endpoint: 'https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer',
+      model: 'cosyvoice-v3.5-plus',
+      voice: ''
+    },
     siliconflow: {
+      provider: 'openai',
       mode: 'cloud',
       endpoint: 'https://api.siliconflow.cn/v1/audio/speech',
       model: 'FunAudioLLM/CosyVoice2-0.5B',
       voice: 'FunAudioLLM/CosyVoice2-0.5B:alex'
     },
     openai: {
+      provider: 'openai',
       mode: 'cloud',
       endpoint: 'https://api.openai.com/v1/audio/speech',
       model: 'tts-1',
       voice: 'alloy'
     },
     'local-kokoro': {
+      provider: 'openai',
       mode: 'local',
       endpoint: 'http://127.0.0.1:8880/v1/audio/speech',
       model: 'kokoro',
       voice: 'zf_xiaobei'
     },
     'local-gptsovits': {
+      provider: 'openai',
       mode: 'local',
       endpoint: 'http://127.0.0.1:9880/v1/audio/speech',
       model: 'gpt-sovits',
       voice: ''
     },
     'local-cosyvoice': {
+      provider: 'openai',
       mode: 'local',
       endpoint: 'http://127.0.0.1:50000/v1/audio/speech',
       model: 'cosyvoice',
@@ -74,6 +86,7 @@
     let connSelectedId = null;
     let pendingDetect = null;
     let pendingQuickDetect = null;
+    let currentTtsProvider = 'openai';
 
     function formatObsValue(value, dash) {
       if (value === null || value === undefined) return dash;
@@ -626,6 +639,31 @@
       if (selectedVoice) sel.value = selectedVoice;
     }
 
+    function inferTtsProviderFromUrl(rawUrl) {
+      try {
+        const u = new URL(String(rawUrl || '').trim());
+        const host = String(u.hostname || '').toLowerCase();
+        if (host === 'dashscope.aliyuncs.com' || host.endsWith('.maas.aliyuncs.com') || u.pathname.includes('/services/audio/tts/')) {
+          return 'bailian';
+        }
+        return 'openai';
+      } catch {
+        return null;
+      }
+    }
+
+    function syncTtsProviderPlaceholders() {
+      const voiceEl = document.getElementById('ttsVoice');
+      const modelEl = document.getElementById('ttsModel');
+      const isBailian = currentTtsProvider === 'bailian';
+      if (voiceEl) {
+        voiceEl.placeholder = isBailian ? t('tts.voicePlaceholderBailian', '填百炼控制台里的 voice_id（形如 cosyvoice-v3.5-plus-vd-...）') : t('tts.voicePlaceholderDefault', '云端必填，本地可留空');
+      }
+      if (modelEl) {
+        modelEl.placeholder = isBailian ? t('tts.modelPlaceholderBailian', 'cosyvoice-v3.5-plus / flash（须与创建音色时绑定的 target_model 一致）') : t('tts.modelPlaceholderDefault', 'tts-1 / kokoro');
+      }
+    }
+
     function syncTtsModeVisibility() {
       const modeEl = document.getElementById('ttsMode');
       const mode = modeEl ? modeEl.value : 'off';
@@ -652,6 +690,7 @@
         return;
       }
       const el = (id) => document.getElementById(id);
+      currentTtsProvider = r.provider === 'bailian' ? 'bailian' : 'openai';
       if (el('ttsMode')) el('ttsMode').value = r.mode || 'off';
       if (el('ttsAutoSpeak')) el('ttsAutoSpeak').checked = r.autoSpeak !== false;
       if (el('ttsUrl')) el('ttsUrl').value = r.endpoint || '';
@@ -663,6 +702,7 @@
       if (el('ttsBrowserRate')) el('ttsBrowserRate').value = String(r.browserRate ?? 1.0);
       if (el('ttsBrowserPitch')) el('ttsBrowserPitch').value = String(r.browserPitch ?? 1.0);
       populateBrowserVoices(r.browserVoice || '');
+      syncTtsProviderPlaceholders();
       syncTtsModeVisibility();
 
       if (statusEl) {
@@ -795,6 +835,7 @@
       setText('ttsPreview', 'tts.preview');
       setText('ttsStopPreview', 'tts.stop');
       setText('ttsClearKey', 'tts.clearKey');
+      syncTtsProviderPlaceholders();
       const ttsModeSel = document.getElementById('ttsMode');
       if (ttsModeSel) {
         const modeMap = { off: 'tts.modeOff', cloud: 'tts.modeCloud', local: 'tts.modeLocal', browser: 'tts.modeBrowser' };
@@ -1507,6 +1548,7 @@
       const el = (id) => document.getElementById(id);
       const patch = {
         mode: el('ttsMode') ? el('ttsMode').value : 'off',
+        provider: currentTtsProvider,
         autoSpeak: el('ttsAutoSpeak') ? el('ttsAutoSpeak').checked : true,
         endpoint: el('ttsUrl') ? el('ttsUrl').value.trim() : '',
         model: el('ttsModel') ? el('ttsModel').value.trim() : '',
@@ -1602,12 +1644,26 @@
           const p = TTS_PRESETS[ttsPresetEl.value];
           if (!p) return;
           const el = (id) => document.getElementById(id);
+          currentTtsProvider = p.provider || 'openai';
           if (el('ttsMode')) el('ttsMode').value = p.mode;
           if (el('ttsUrl')) el('ttsUrl').value = p.endpoint;
           if (el('ttsModel')) el('ttsModel').value = p.model;
           if (el('ttsVoice')) el('ttsVoice').value = p.voice;
+          syncTtsProviderPlaceholders();
           syncTtsModeVisibility();
         });
+      }
+      const ttsUrlEl = document.getElementById('ttsUrl');
+      if (ttsUrlEl) {
+        const onUrlInput = () => {
+          const inferred = inferTtsProviderFromUrl(ttsUrlEl.value);
+          if (inferred && inferred !== currentTtsProvider) {
+            currentTtsProvider = inferred;
+            syncTtsProviderPlaceholders();
+          }
+        };
+        ttsUrlEl.addEventListener('input', onUrlInput);
+        ttsUrlEl.addEventListener('change', onUrlInput);
       }
       const ttsSaveBtn = document.getElementById('ttsSave');
       if (ttsSaveBtn) ttsSaveBtn.addEventListener('click', () => saveTtsConfig());
