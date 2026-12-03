@@ -276,8 +276,8 @@ function buildRequestSignal(timeoutMs, externalSignal) {
 }
 
 /**
- * 校验百炼返回的临时 OSS 音频下载链接（防 SSRF 指向内网或降级明文 HTTP）。
- * 仅放行 https://*.aliyuncs.com 且排除本地/链路本地地址与内嵌凭据。
+ * 校验百炼返回的临时 OSS 音频下载链接（防 SSRF 指向内网），并对阿里云 OSS 返回的 http 链接
+ * 主动升级为 https 后再执行全套五层校验（仅放行 https://*.aliyuncs.com，排除本地/链路本地地址与内嵌凭据）。
  *
  * @param {string} rawUrl
  * @returns {{ok:true, url:string} | {ok:false, errorType:string, detail:string}}
@@ -291,6 +291,15 @@ function validateBailianAudioUrl(rawUrl) {
     u = new URL(s);
   } catch {
     return { ok: false, errorType: 'invalid_response', detail: 'bad_audio_url' };
+  }
+
+  // 🔴 百炼（阿里云 OSS）返回的是 http 链接，但同路径 https 同样可用
+  //    （2026-12-03 实测：合成结果 46124 字节、预览 440320 字节，http/https 逐字节一致）。
+  //    这里主动升级为 https，而不是放宽校验——安全防线一条不拆。
+  //    ⚠️ 这依赖「同路径双协议」这一当前特性；若阿里云将来不支持，会表现为下载失败，
+  //       绝不会静默降级成明文传输。
+  if (u.protocol === 'http:') {
+    u.protocol = 'https:';
   }
 
   if (u.protocol !== 'https:') {
@@ -419,6 +428,12 @@ async function _synthBailian(cfg, ctx) {
       sample_rate: cfg.sampleRate
     }
   };
+  // 2026-12-03 probe-rate 实测：parameters.rate 与 input.rate 等效（0.7x=8.098s / 1.0x=6.640s / 1.5x=4.427s），
+  // input.speech_rate 被静默忽略；选 parameters.rate 按参数与输入分离惯例，非因后者不可用。
+  // 仅在非默认语速（!== 1）时携带；MIN_SPEED..MAX_SPEED (0.25..4.0) 沿用 OpenAI 惯例，未经百炼边界实测，超界交由服务端明确报错。
+  if (Number.isFinite(cfg.speed) && cfg.speed !== 1) {
+    bodyObj.parameters = { rate: cfg.speed };
+  }
   const headers = {
     'Content-Type': 'application/json',
     Authorization: 'Bearer ' + cfg.apiKey

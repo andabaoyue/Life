@@ -1,12 +1,14 @@
 /**
  * test/v223a-tts-transport.test.js
  *
- * v2.2.3-a 第 1 步门禁（36 项）：**TTS 传输层**（OpenAI `/v1/audio/speech` + 阿里云百炼 `SpeechSynthesizer` 兼容）。
+ * v2.2.3-a 第 1 步门禁（42 项）：**TTS 传输层**（OpenAI `/v1/audio/speech` + 阿里云百炼 `SpeechSynthesizer` 兼容）。
  *
  * 硬约束覆盖：
  *   1. 本地端点免 Key / 免 voice 放行，公网强制 HTTPS + 必填 Key + 拦截链路本地 SSRF；
  *   2. 二进制音频严格走字节读取（不经 TextDecoder，非 UTF-8 原始字节无损保真 + 字节上限防 OOM）；
- *   3. 绝不抛、绝不写盘、错误对象零泄漏 Key 与正文、支持外部 AbortSignal 打断。
+ *   3. 绝不抛、绝不写盘、错误对象零泄漏 Key 与正文、支持外部 AbortSignal 打断；
+ *   4. **外部 API 长期规矩**：凡是对接外部 API 的模块，至少要有一条使用真实返回脱敏样本
+ *      （`test/fixtures/*.json`）作为 fixture 的测试，避免照着代码期望编 mock 导致假绿。
  */
 
 'use strict';
@@ -443,14 +445,40 @@ function fakeFetch(resOrFn) {
   }
   check('29 🔴 SSRF 防护：output.audio.url 指向非 *.aliyuncs.com / 内网 / 带凭据时拒绝二次下载', ssrfAllBlocked);
 
-  // 30. 反例 #4：http 明文或非 https 协议一律拒下载
-  const httpOssFetch = fakeFetch(fakeBailianJsonRes({ output: { audio: { url: 'http://oss-cn-beijing.aliyuncs.com/a.mp3' } } }));
-  const rHttpOss = await tts.synthesize({ text: 'http oss', cfg: GOOD_BAILIAN_CFG, fetchImpl: httpOssFetch });
+  // 30a. 反例 #4a：百炼 OSS 返回 http 链接时被主动升级为 https 并成功下载（同时非白名单 http 域名仍被拒）
+  const httpOssFetch = fakeFetch(async (url) => {
+    if (url.includes('SpeechSynthesizer')) {
+      return fakeBailianJsonRes({ output: { audio: { url: 'http://oss-cn-beijing.aliyuncs.com/a.mp3?Expires=123' } } });
+    }
+    return fakeStreamRes({ chunks: [RAW_MP3_BYTES] });
+  });
+  const rHttpOss = await tts.synthesize({ text: 'http oss upgrade', cfg: GOOD_BAILIAN_CFG, fetchImpl: httpOssFetch });
+  const rHttpEvil = await tts.synthesize({
+    text: 'http evil',
+    cfg: GOOD_BAILIAN_CFG,
+    fetchImpl: fakeFetch(fakeBailianJsonRes({ output: { audio: { url: 'http://evil.example.com/a.mp3' } } }))
+  });
+  const rHttpLocal = await tts.synthesize({
+    text: 'http local',
+    cfg: GOOD_BAILIAN_CFG,
+    fetchImpl: fakeFetch(fakeBailianJsonRes({ output: { audio: { url: 'http://127.0.0.1/a.mp3' } } }))
+  });
+  check('30a 🔴 百炼返回 http 链接时被主动升级为 https 并成功下载（非白名单/内网仍拒）',
+    rHttpOss.ok === true
+    && httpOssFetch.calls.length === 2
+    && httpOssFetch.calls[1].url === 'https://oss-cn-beijing.aliyuncs.com/a.mp3?Expires=123'
+    && Buffer.compare(rHttpOss.audio, RAW_MP3_BYTES) === 0
+    && rHttpEvil.ok === false && rHttpEvil.errorType === 'insecure_audio_url'
+    && rHttpLocal.ok === false && rHttpLocal.errorType === 'insecure_audio_url');
+
+  // 30b. 反例 #4b：file:// 或 ftp:// 等非 http(s) 协议仍拒绝下载 → insecure_audio_url
   const fileOssFetch = fakeFetch(fakeBailianJsonRes({ output: { audio: { url: 'file:///etc/passwd' } } }));
   const rFileOss = await tts.synthesize({ text: 'file oss', cfg: GOOD_BAILIAN_CFG, fetchImpl: fileOssFetch });
-  check('30 🔴 output.audio.url 为 http 明文或 file:// 协议时拒绝下载 → insecure_audio_url',
-    rHttpOss.ok === false && rHttpOss.errorType === 'insecure_audio_url' && httpOssFetch.calls.length === 1
-    && rFileOss.ok === false && rFileOss.errorType === 'insecure_audio_url' && fileOssFetch.calls.length === 1);
+  const ftpOssFetch = fakeFetch(fakeBailianJsonRes({ output: { audio: { url: 'ftp://oss-cn-beijing.aliyuncs.com/a.wav' } } }));
+  const rFtpOss = await tts.synthesize({ text: 'ftp oss', cfg: GOOD_BAILIAN_CFG, fetchImpl: ftpOssFetch });
+  check('30b 非 http(s) 协议（file:// / ftp://）仍拒绝下载 → insecure_audio_url',
+    rFileOss.ok === false && rFileOss.errorType === 'insecure_audio_url' && fileOssFetch.calls.length === 1
+    && rFtpOss.ok === false && rFtpOss.errorType === 'insecure_audio_url' && ftpOssFetch.calls.length === 1);
 
   // 31. 反例 #5：缺少 output.audio.url / 坏 JSON / 逻辑 code 错误 → 结构化错误，绝不当空音频
   const missingUrlCases = [
@@ -633,6 +661,89 @@ function fakeFetch(resOrFn) {
     && fOmit.calls[0].opts.body === fExplicit.calls[0].opts.body
     && rOmit.mimeType === rExplicit.mimeType
     && Buffer.compare(rOmit.audio, rExplicit.audio) === 0);
+
+  // 37. 真实返回 fixture #1：bailian-synth-response.json 端到端协议升级与下载
+  const synthFixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'bailian-synth-response.json'), 'utf8'));
+  const synthFixtureFetch = fakeFetch(async (url) => {
+    if (url.includes('SpeechSynthesizer')) {
+      return fakeBailianJsonRes(synthFixture);
+    }
+    return fakeStreamRes({ contentType: 'audio/wav', chunks: [RAW_MP3_BYTES] });
+  });
+  const rSynthFixture = await tts.synthesize({
+    text: '真实返回 fixture 合成测试',
+    cfg: { ...GOOD_BAILIAN_CFG, responseFormat: 'wav' },
+    fetchImpl: synthFixtureFetch
+  });
+  check('37 🔴 真实返回 fixture (bailian-synth-response.json) http→https 升级后端到端下载成功',
+    rSynthFixture.ok === true
+    && synthFixtureFetch.calls.length === 2
+    && synthFixture.output.audio.url.startsWith('http://')
+    && synthFixtureFetch.calls[1].url.startsWith('https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/')
+    && (!synthFixtureFetch.calls[1].opts.headers || !('Authorization' in synthFixtureFetch.calls[1].opts.headers))
+    && Buffer.compare(rSynthFixture.audio, RAW_MP3_BYTES) === 0);
+
+  // 38. 真实返回 fixture #2：bailian-query-voice-response.json resource_link 校验与协议升级
+  const queryFixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'bailian-query-voice-response.json'), 'utf8'));
+  const queryUrlCheck = tts.validateBailianAudioUrl(queryFixture.output && queryFixture.output.resource_link);
+  check('38 🔴 真实返回 fixture (bailian-query-voice-response.json) resource_link http→https 升级并保留签名参数',
+    queryFixture.output.resource_link.startsWith('http://')
+    && queryUrlCheck.ok === true
+    && queryUrlCheck.url.startsWith('https://nls-cloud-cn-beijing.oss-cn-beijing.aliyuncs.com/')
+    && queryUrlCheck.url.includes('Signature=xxx'));
+
+  // 39. speed !== 1 时百炼请求体带 parameters.rate（且不在 input 内塞 rate/speech_rate）
+  const fRateFast = fakeFetch(async (url) => url.includes('SpeechSynthesizer')
+    ? fakeBailianJsonRes({ output: { audio: { url: GOOD_OSS_URL } } })
+    : fakeStreamRes({ chunks: [RAW_MP3_BYTES] }));
+  const fRateSlow = fakeFetch(async (url) => url.includes('SpeechSynthesizer')
+    ? fakeBailianJsonRes({ output: { audio: { url: GOOD_OSS_URL } } })
+    : fakeStreamRes({ chunks: [RAW_MP3_BYTES] }));
+  const rFast = await tts.synthesize({ text: '加速测试', cfg: { ...GOOD_BAILIAN_CFG, speed: 1.5 }, fetchImpl: fRateFast });
+  const rSlow = await tts.synthesize({ text: '减速测试', cfg: { ...GOOD_BAILIAN_CFG, speed: 0.7 }, fetchImpl: fRateSlow });
+  const fastBody = JSON.parse(fRateFast.calls[0].opts.body);
+  const slowBody = JSON.parse(fRateSlow.calls[0].opts.body);
+  check('39 🔴 百炼 speed !== 1 时请求体携带 parameters.rate 且不写入 input.rate / input.speech_rate',
+    rFast.ok === true && rSlow.ok === true
+    && fastBody.parameters && fastBody.parameters.rate === 1.5
+    && slowBody.parameters && slowBody.parameters.rate === 0.7
+    && !('rate' in fastBody.input) && !('speech_rate' in fastBody.input));
+
+  // 40. speed === 1 或未传时请求体不带 parameters 字段
+  const fRateOne = fakeFetch(async (url) => url.includes('SpeechSynthesizer')
+    ? fakeBailianJsonRes({ output: { audio: { url: GOOD_OSS_URL } } })
+    : fakeStreamRes({ chunks: [RAW_MP3_BYTES] }));
+  const fRateOmit = fakeFetch(async (url) => url.includes('SpeechSynthesizer')
+    ? fakeBailianJsonRes({ output: { audio: { url: GOOD_OSS_URL } } })
+    : fakeStreamRes({ chunks: [RAW_MP3_BYTES] }));
+  await tts.synthesize({ text: '默认语速1', cfg: { ...GOOD_BAILIAN_CFG, speed: 1 }, fetchImpl: fRateOne });
+  await tts.synthesize({ text: '省略语速', cfg: GOOD_BAILIAN_CFG, fetchImpl: fRateOmit });
+  const bodyOne = JSON.parse(fRateOne.calls[0].opts.body);
+  const bodyOmit = JSON.parse(fRateOmit.calls[0].opts.body);
+  check('40 百炼 speed=1 或未传时请求体不携带 parameters 字段',
+    !('parameters' in bodyOne) && !('parameters' in bodyOmit));
+
+  // 41. 请求体结构锚定 fixture（bailian-synth-request-with-rate.json）
+  const reqRateFixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'bailian-synth-request-with-rate.json'), 'utf8'));
+  const fReqFixture = fakeFetch(async (url) => url.includes('SpeechSynthesizer')
+    ? fakeBailianJsonRes({ output: { audio: { url: GOOD_OSS_URL } } })
+    : fakeStreamRes({ contentType: 'audio/wav', chunks: [RAW_MP3_BYTES] }));
+  await tts.synthesize({
+    text: reqRateFixture.input.text,
+    cfg: {
+      provider: 'bailian',
+      endpoint: GOOD_BAILIAN_CFG.endpoint,
+      apiKey: GOOD_BAILIAN_CFG.apiKey,
+      model: reqRateFixture.model,
+      voice: reqRateFixture.input.voice,
+      responseFormat: reqRateFixture.input.format,
+      sampleRate: reqRateFixture.input.sample_rate,
+      speed: reqRateFixture.parameters.rate
+    },
+    fetchImpl: fReqFixture
+  });
+  check('41 🔴 百炼含语速请求体与 fixture (bailian-synth-request-with-rate.json) 逐键精确对齐',
+    fReqFixture.calls[0].opts.body === JSON.stringify(reqRateFixture));
 
   console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));
   process.exit(failures ? 1 : 0);

@@ -1,0 +1,12 @@
+{
+  "model": "cosyvoice-v3.5-plus",
+  "input": {
+    "text": "测试语速参数透传",
+    "voice": "cosyvoice-v3.5-plus-vd-chulan-0123456789abcdef0123456789abcdef",
+    "format": "wav",
+    "sample_rate": 24000
+  },
+  "parameters": {
+    "rate": 1.5
+  }
+}

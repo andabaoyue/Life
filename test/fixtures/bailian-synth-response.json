@@ -1,0 +1,14 @@
+{
+  "output": {
+    "audio": {
+      "url": "http://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/prod/cosyvoice-v3.5-plus/xxx.wav?Expires=1796351380&OSSAccessKeyId=xxx&Signature=xxx",
+      "expires_at": 1796351380,
+      "id": "audio_xxx",
+      "data": null
+    }
+  },
+  "usage": {
+    "characters": 3
+  },
+  "request_id": "xxx"
+}

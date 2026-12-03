@@ -1,0 +1,12 @@
+{
+  "output": {
+    "voice_id": "cosyvoice-v3.5-plus-vd-chulan-xxx",
+    "status": "OK",
+    "target_model": "cosyvoice-v3.5-plus",
+    "resource_link": "http://nls-cloud-cn-beijing.oss-cn-beijing.aliyuncs.com/nls-customization-data-prod/tts/voice/xxx/orig/xxx.pcm?Expires=1796351380&OSSAccessKeyId=xxx&Signature=xxx",
+    "voice_prompt": "...",
+    "preview_text": "...",
+    "gmt_create": "2026-12-03 11:30:00"
+  },
+  "request_id": "xxx"
+}
