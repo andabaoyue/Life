@@ -325,6 +325,7 @@ class Brain {
     this.boundary = false;   // 关窗/合并进行中，防重入
     this.generationId = 1;
     this.shutdownRequested = false;
+    this._pendingVisitorVisits = new Map();
 
     // 换装执行器（main 注入）。
     this.wardrobe = null;
@@ -1061,6 +1062,32 @@ class Brain {
    * @param {number} [now]
    * @returns {string} 事实行或 ''
    */
+  _recordPendingVisitorVisit(sender) {
+    if (!sender || sender.kind !== 'visitor') return;
+    const peerId = typeof sender.peerId === 'string' && sender.peerId.trim() ? sender.peerId.trim() : null;
+    if (!peerId) return;
+    const displayName = typeof sender.displayName === 'string' && sender.displayName.trim()
+      ? sender.displayName.trim() : peerId;
+    if (!this._pendingVisitorVisits) this._pendingVisitorVisits = new Map();
+    const prev = this._pendingVisitorVisits.get(peerId);
+    this._pendingVisitorVisits.set(peerId, {
+      displayName,
+      count: (prev ? prev.count : 0) + 1
+    });
+  }
+
+  _consumePendingVisitorSummary() {
+    if (!this._pendingVisitorVisits || this._pendingVisitorVisits.size === 0) return '';
+    const parts = [];
+    for (const item of this._pendingVisitorVisits.values()) {
+      if (item && item.count > 0) {
+        parts.push(`${item.displayName}来过 ${item.count} 次`);
+      }
+    }
+    this._pendingVisitorVisits.clear();
+    return parts.length ? `这期间${parts.join('、')}。` : '';
+  }
+
   takeReunionNote(now = Date.now()) {
     let mod;
     try {
@@ -1076,17 +1103,21 @@ class Brain {
     //   （否则新用户第一句会听到「你离开了 20 年」）
     if (verdict.coldStart) {
       this.touchLastSeen(now);
+      if (this._pendingVisitorVisits) this._pendingVisitorVisits.clear();
       return '';
     }
 
     if (!verdict.isReunion) {
       // 未达阈值 / 时钟回拨：也要刷新，否则这个时间会一直停在很久以前
       this.touchLastSeen(now);
+      if (this._pendingVisitorVisits) this._pendingVisitorVisits.clear();
       return '';
     }
 
     this.touchLastSeen(now);
-    return mod.formatReunionLine(verdict.awayMs);
+    const visitorSummary = this._consumePendingVisitorSummary();
+    const baseLine = mod.formatReunionLine(verdict.awayMs);
+    return visitorSummary ? `${baseLine}${visitorSummary}` : baseLine;
   }
 
   /* ---------- 🔴 v1.8-b：屏幕视觉探针 ---------- */
@@ -1405,6 +1436,16 @@ class Brain {
   async ask(userText, onDelta, opts = {}) {
     if (this.shutdownRequested) throw new Error('Brain 已停止');
     const proactive = !!opts.proactive;
+    const peerEnv = (opts && opts.peerEnvelope && typeof opts.peerEnvelope === 'object')
+      ? opts.peerEnvelope : null;
+    const isVisitor = Boolean(
+      !proactive
+      && peerEnv
+      && peerEnv.payload
+      && peerEnv.payload.sender
+      && peerEnv.payload.sender.kind === 'visitor'
+    );
+    const visitorSender = isVisitor ? peerEnv.payload.sender : null;
     // 每轮开头热读一次配置（改文件不必重启）。
     // 对缓存无害：model 变了不影响 system 文本，窗口参数也不进 prompt。
     this.refreshConfig();
@@ -1420,7 +1461,33 @@ class Brain {
        顺序要紧：recordUserInput 要在快照之前，否则"静默多久"算的是这一句之前。 */
     const tr = this.tracker;
     let sleepIntent = false, snap = null;
-    if (tr && !proactive) sleepIntent = tr.recordUserInput(userText);
+    if (tr && !proactive && !isVisitor) sleepIntent = tr.recordUserInput(userText);
+  // v2.2.3-b 第 2 批：访客睡着拦截（不唤醒、直接挂起成枕边留置并署名）
+  if (isVisitor && ((tr && tr.sleepMode) || (this.internalRegulation && this.internalRegulation.isSleeping === true))) {
+    this._pendingSandboxRead = null;
+    let bedsideId = null;
+    let failed = false;
+    try {
+      const rec = this.memory.append('user', userText, {
+        bedside: true,
+        sender: visitorSender
+      });
+      bedsideId = rec && rec.messageId ? rec.messageId : null;
+      this.memory.save(true);
+    } catch (e) {
+      failed = true;
+    }
+    this._recordPendingVisitorVisit(visitorSender);
+    return {
+      ok: !failed,
+      slept: true,
+      deferred: true,
+      status: 'sleeping_bedside',
+      reply: '',
+      note: failed ? '[初澜沉睡中，外部留言未能留置]' : '[初澜沉睡中，外部留言已留置在侧]',
+      messageId: bedsideId
+    };
+  }
   // v2.0 枕边信箱（客观物理拦截）：她睡着时消息不进大脑、不调 LLM ——
   // 只记账留置，醒来后自然出现在她的上下文里；说什么、说不说，归她。
   //
@@ -1484,22 +1551,27 @@ class Brain {
      * ⚠️ 本阶段**只判定、不建案**：建案与气泡提示留待后续接线，
      *   因为「内容从哪来」尚未定（见 agent-intent.js 头部注释）。
      */
-    try {
-      const { evaluateTrigger } = require('./agent-trigger');
-      const verdict = evaluateTrigger(userText, {
-        config: this.cfg,
-        proactive: proactive,
-      });
-      //ran=false 是**默认路径**（开关关着/ 主动搭话），此处什么都不做即正确。
-      if (verdict.ran && verdict.decision && verdict.decision.shouldPropose) {
-        this._pendingAgentIntent = verdict.decision;   // 供后续接线消费
-      } else if (verdict.ran) {
-        this._pendingAgentIntent = null;                // 判定跑过但没中：清掉上一轮残留
-      }
-    } catch (e) {
-      // 如实留痕但不外抛：触发源崩了不该影响她回话。
+    if (isVisitor) {
+      // v2.2.3-b 第 2 批 §3.4：访客发言不触发本地沙盒写提案，防止外部他者越权代主人写盘
       this._pendingAgentIntent = null;
-      console.warn('[AgentTrigger] 触发源判定异常，已跳过：', e && e.message);
+    } else {
+      try {
+        const { evaluateTrigger } = require('./agent-trigger');
+        const verdict = evaluateTrigger(userText, {
+          config: this.cfg,
+          proactive: proactive,
+        });
+        //ran=false 是**默认路径**（开关关着/ 主动搭话），此处什么都不做即正确。
+        if (verdict.ran && verdict.decision && verdict.decision.shouldPropose) {
+          this._pendingAgentIntent = verdict.decision;   // 供后续接线消费
+        } else if (verdict.ran) {
+          this._pendingAgentIntent = null;                // 判定跑过但没中：清掉上一轮残留
+        }
+      } catch (e) {
+        // 如实留痕但不外抛：触发源崩了不该影响她回话。
+        this._pendingAgentIntent = null;
+        console.warn('[AgentTrigger] 触发源判定异常，已跳过：', e && e.message);
+      }
     }
 
     // Phase 0.5: 内部调节中枢更新 (用户交互与物理刺激事件驱动)
@@ -1535,30 +1607,32 @@ class Brain {
       // isSleeping 卡在true，而唤醒分支永远进不去，两套状态从此分裂。
       // 拿不到可信睡眠时长就不做梦（SLEEP_ELAPSED_UNKNOWN 门禁负责这件事），
       // 但绝不能连带阻止苏醒同步 ——这两件事必须解耦。
-      try {
-        if (this.internalRegulation.isSleeping === true) {
-          const sleepCtx = this.internalRegulation.getSleepContext
-            ? this.internalRegulation.getSleepContext(now)
-            : null;
-          this.internalRegulation.updateOnSleep(false, { timestamp: now });
-          if (tr) tr.wakeUp(now);
-          // 原料齐全才结算梦；没有原料就只是醒过来，不做梦（如实跳过，绝不编造）
-          if (sleepCtx && sleepCtx.staging) {
-            // 不阻塞本次回复：梦在后台生成，回复不等它
-            this._settleDreamOnWake('message_wake', {
-              sleepStartTime: sleepCtx.sleepStartTime,
-              elapsedMs: sleepCtx.elapsedMs,
-              staging: sleepCtx.staging
-            }).catch(() => {});
+      if (!isVisitor) {
+        try {
+          if (this.internalRegulation.isSleeping === true) {
+            const sleepCtx = this.internalRegulation.getSleepContext
+              ? this.internalRegulation.getSleepContext(now)
+              : null;
+            this.internalRegulation.updateOnSleep(false, { timestamp: now });
+            if (tr) tr.wakeUp(now);
+            // 原料齐全才结算梦；没有原料就只是醒过来，不做梦（如实跳过，绝不编造）
+            if (sleepCtx && sleepCtx.staging) {
+              // 不阻塞本次回复：梦在后台生成，回复不等它
+              this._settleDreamOnWake('message_wake', {
+                sleepStartTime: sleepCtx.sleepStartTime,
+                elapsedMs: sleepCtx.elapsedMs,
+                staging: sleepCtx.staging
+              }).catch(() => {});
+            }
           }
-        }
-      } catch (e) { /* 惰性结算失败绝不影响本次回复 */ }
+        } catch (e) { /* 惰性结算失败绝不影响本次回复 */ }
 
-      // v2.1-a：置于 updateOnInteractionTurn / 静默回补 / 惰性苏醒之后、currentSelfContext() 之前：
-      // 防止 updateOnInteractionTurn 在长静默后把 arousal 回归 50 时抹除正预测误差 (+4~+8) 增益，
-      // 同时避开 proactive 走 takeReunionNote() 的污染与一轮错位。
-      if (typeof this.internalRegulation.recordUserTurnAndAllostasis === 'function') {
-        this.internalRegulation.recordUserTurnAndAllostasis(now);
+        // v2.1-a：置于 updateOnInteractionTurn / 静默回补 / 惰性苏醒之后、currentSelfContext() 之前：
+        // 防止 updateOnInteractionTurn 在长静默后把 arousal 回归 50 时抹除正预测误差 (+4~+8) 增益，
+        // 同时避开 proactive 走 takeReunionNote() 的污染与一轮错位。
+        if (typeof this.internalRegulation.recordUserTurnAndAllostasis === 'function') {
+          this.internalRegulation.recordUserTurnAndAllostasis(now);
+        }
       }
     }
 
@@ -1664,7 +1738,20 @@ class Brain {
     )
       ? '【系统环境事实】当前云端链路暂不可用，本次对话由本地轻量模型维持浅层离线陪伴（长程记忆归档将待云端恢复后继续）。'
       : '';
-    const dynamicBody = [currentSelf, involuntarySnippet, assocCueSnippet, perceptionSnippet, shouldAttach ? envText : '', sandboxInventoryNote, sandboxNotice, localOfflineNotice].filter(Boolean).join('\n\n');
+    const peerTransientNote = (isVisitor && typeof peerEnv.transientContext === 'string' && peerEnv.transientContext.trim())
+      ? peerEnv.transientContext.trim()
+      : '';
+    const dynamicBody = [
+      currentSelf,
+      involuntarySnippet,
+      assocCueSnippet,
+      perceptionSnippet,
+      shouldAttach ? envText : '',
+      isVisitor ? '' : sandboxInventoryNote,
+      isVisitor ? '' : sandboxNotice,
+      localOfflineNotice,
+      peerTransientNote
+    ].filter(Boolean).join('\n\n');
     // v0.9.9: 瞬时上下文挂在 user 尾部是护缓存的必要设计，但必须标明程序注入身份 ——
     // 否则模型会把状态快照误认成用户贴来的内容（实测她真的以为用户在「贴表」）
     const dynamicContext = dynamicBody
@@ -1709,6 +1796,8 @@ class Brain {
       // synthetic=true 在关窗小结时以“程序触发”标注，不会被当成用户事实。
       this.memory.append('user', historyText,
         { synthetic: true, source: 'proactive' });
+    } else if (isVisitor) {
+      this.memory.append('user', historyText, { sender: visitorSender });
     } else {
       this.memory.append('user', historyText);
     }
@@ -1742,27 +1831,39 @@ class Brain {
      *      事实行也已在 tail 里，与 reunion 的「失败即丢、不补发」同款。
      *      宁可不补，也不在下一轮补一句过期的观察。
      */
-    const visionPick = this.takeVisionPick();
-    const visionMod = visionPick && visionPick.dataUrl ? require('./vision') : null;
-    const visionUsable = !!(visionMod && visionMod.modelSupportsVision(this.cfg && this.cfg.model));
-    if (visionPick && visionPick.dataUrl) {
-      if (!visionUsable) {
-        // 显式失败：把错误挂到一个可被上层读到的位置，绝不静默
-        this.lastVisionError = 'MODEL_HAS_NO_VISION';
-        this.pendingVisionNote = '';
-      } else {
-        // 必须在 build 之前写：build 内部的 _visionNote() 会取走它
-        this.pendingVisionNote = visionMod.formatVisionNote(visionPick.width, visionPick.height);
-        this.lastVisionError = null;
+    let builtMessages;
+    if (isVisitor) {
+      builtMessages = this.memory.build({
+        currentTurnSuffix: dynamicContext,
+        skipReunion: true,
+        skipVision: true,
+        skipSandboxRead: true,
+        skipTicket: true
+      });
+    } else {
+      const visionPick = this.takeVisionPick();
+      const visionMod = visionPick && visionPick.dataUrl ? require('./vision') : null;
+      const visionUsable = !!(visionMod && visionMod.modelSupportsVision(this.cfg && this.cfg.model));
+      if (visionPick && visionPick.dataUrl) {
+        if (!visionUsable) {
+          // 显式失败：把错误挂到一个可被上层读到的位置，绝不静默
+          this.lastVisionError = 'MODEL_HAS_NO_VISION';
+          this.pendingVisionNote = '';
+        } else {
+          // 必须在 build 之前写：build 内部的 _visionNote() 会取走它
+          this.pendingVisionNote = visionMod.formatVisionNote(visionPick.width, visionPick.height);
+          this.lastVisionError = null;
+        }
       }
-    }
 
-    // 动态将瞬时上下文注入到本轮 API 请求的最后一条 user 消息副本中，不污染 this.memory.data.history
-    let messages = this.memory.build(dynamicContext);
+      // 动态将瞬时上下文注入到本轮 API 请求的最后一条 user 消息副本中，不污染 this.memory.data.history
+      let messages = this.memory.build(dynamicContext);
 
-    // 图本身附加在 build 的产出上（必须在 build 之后）
-    if (visionUsable) {
-      messages = visionMod.attachImageToLastUser(messages, visionPick.dataUrl);
+      // 图本身附加在 build 的产出上（必须在 build 之后）
+      if (visionUsable) {
+        messages = visionMod.attachImageToLastUser(messages, visionPick.dataUrl);
+      }
+      builtMessages = messages;
     }
 
     const ctrl = new AbortController();
@@ -1771,7 +1872,7 @@ class Brain {
     let text, usage, executedProvider;
     this._inFlight = (this._inFlight || 0) + 1;
     try {
-      const r = await this.api.stream(messages, onDelta, {
+      const r = await this.api.stream(builtMessages, onDelta, {
         signal: ctrl.signal
       });
       text = r.text; usage = r.usage;
@@ -1876,6 +1977,9 @@ class Brain {
     const wearNote = wearNotes.join('；') || null;
     this.memory.append('assistant', (clean || text)
       + (wearNote ? '\n[系统] 换装执行结果：' + wearNote : ''));
+    if (isVisitor) {
+      this._recordPendingVisitorVisit(visitorSender);
+    }
     // 🔴 2026-12-01 审计 B3：把「这次实际是谁回答的」透传给遥测，回落时不再按主配置计价。
     this.track(usage, false, 'chat', executedProvider);
 

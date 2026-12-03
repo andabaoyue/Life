@@ -179,5 +179,20 @@ check('⑧ 对话窗对 auth_failed 给出「去设置重填」的指引（而�
     keys.map((k) => en[k]).join(' | '));
 }
 
+
+/* ============================================================
+ * 三、v2.2.3-b：主动搭话撞会话占用（skipped）不得渲染成错误
+ * ============================================================ */
+
+/* 2026-12-04 实测事故：访客占线期间每 90 秒撞一次会话锁，连撞 9 次；
+ *   主进程正确返回 { ok:false, skipped:true }，但渲染端没有该分支，
+ *   掉进「出错了：{error}」兜底 —— errorType 与 error 都空，
+ *   上屏只剩一个空括号。更要紧的是语义错了：跳过不是失败。 */
+check('⑰ pet.js 有独立的 skipped 分支（不落进错误兜底）',
+  /else if \(res\.skipped\)/.test(petSrc));
+check('⑱ skipped 分支静默收尾：摘空记录节点 + 落回 streaming + 收气泡，且不调 finish',
+  /else if \(res\.skipped\)[\s\S]{0,1800}?if \(liveNode\) liveNode\.remove\(\);[\s\S]{0,200}?hideBubble\(\);/.test(petSrc)
+  && !/else if \(res\.skipped\)[\s\S]{0,800}?finish\(/.test(petSrc));
+
 console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));
 process.exit(failures ? 1 : 0);

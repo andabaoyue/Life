@@ -239,10 +239,10 @@ function makeFakeSS(avail = true) {
       && lastEnv.payload.sender.kind === 'visitor'
       && lastEnv.payload.sender.displayName === '哈基米');
 
-    check('14 信封锁定 OBSERVATION + event.payload.sender + 物理跳过 turnsInWindow/Allostasis',
+    check('14 信封锁定 OBSERVATION + event.payload.sender + 第 2 批隔离（进 100 轮但跳过单轨 Allostasis）',
       lastEnv.source === 'external-agent'
       && lastEnv.sourceType === 'OBSERVATION'
-      && lastEnv.isolation.skipTurnsInWindow === true
+      && lastEnv.isolation.skipTurnsInWindow === false
       && lastEnv.isolation.skipAllostasis === true
       && lastEnv.transientContext.includes('外部他者'));
 
@@ -430,10 +430,10 @@ function makeFakeSS(avail = true) {
   const brainSrc = fs.readFileSync(path.join(ROOT, 'src', 'brain.js'), 'utf8');
   const memSrc = fs.readFileSync(path.join(ROOT, 'src', 'memory.js'), 'utf8');
   const schemaSrc = fs.readFileSync(path.join(ROOT, 'src', 'experience-schema.js'), 'utf8');
-  check('26 🔴 采数期隔离：main.js / brain.js / memory.js / experience-schema.js 暂不接线',
-    !mainSrc.includes('peer-gateway') && !mainSrc.includes('peer-visitors')
-    && !brainSrc.includes('peer-gateway') && !memSrc.includes('peer-visitors')
-    && !schemaSrc.includes('peer-gateway'));
+  check('26 🔴 核心层隔离与默认关闭门禁：brain/memory/experience-schema 零引用 peer-*，且 main.js 受 peerGatewayEnabled === true 门控',
+    !brainSrc.includes('peer-gateway') && !brainSrc.includes('peer-visitors')
+    && !memSrc.includes('peer-visitors') && !schemaSrc.includes('peer-gateway')
+    && mainSrc.includes('cfg.peerGatewayEnabled !== true'));
 
   /* ============ 五、v2.2.3-b 补强七项与反例门禁（21 项：27–47） ============ */
   const capDir = makeTmpDir();

@@ -99,7 +99,7 @@ function transientMarker(tail) {
 
 /**
  * 气泡分流决策（纯函数）：history 条目 → 渲染指令。
- * 输出白名单 { kind, text, at, bridge } —— kind ∈ user / assistant / note / skip。
+ * 输出白名单 { kind, text, at, bridge } —— kind ∈ user / assistant / visitor / note / skip。
  */
 function decideBubble(m, mode) {
   const at = m && Number.isFinite(m.t) ? m.t : undefined;
@@ -114,30 +114,44 @@ function decideBubble(m, mode) {
   //   所以不能改成 note（那会让用户以为这不是自己发的），也不能去掉标记 ——
   //   不标的话它看起来像一条被正常回应过的发言，而实际上她当时没接。
   //   渲染层据bedside 字段加一行客观来源说明，用户一眼能看出「这条她没回」。
-  const kind = m && m.role === 'assistant' ? 'assistant' : 'user';
+  const isVisitor = Boolean(
+    m && m.role !== 'assistant' && m.sender && m.sender.kind === 'visitor'
+  );
+  const kind = m && m.role === 'assistant' ? 'assistant' : (isVisitor ? 'visitor' : 'user');
   const text = stripState(String(m && m.content || ''), false);
-  if (m && m.bedside === true) {
-    return { kind, text, at, bridge, bedside: true };
+  const out = { kind, text, at, bridge };
+  if (isVisitor) {
+    const rawName = typeof m.sender.displayName === 'string' ? m.sender.displayName.trim() : '';
+    const rawPeer = typeof m.sender.peerId === 'string' ? m.sender.peerId.trim() : '';
+    out.senderName = rawName || rawPeer || '访客';
+    out.peerId = rawPeer || null;
   }
-  return { kind, text, at, bridge };
+  if (m && m.bedside === true) {
+    out.bedside = true;
+  }
+  return out;
 }
 
 
 /**
- * 视图映射（纯）：decideBubble 结果 → 渲染描述（类名 / 头像 / 时间是否渲染）。
+ * 视图映射（纯）：decideBubble 结果 → 渲染描述（类名 / 头像 / 铭牌 / 时间是否渲染）。
  * ts 为 null 表示「严格省略时间 DOM」——t 缺失不伪造（零伪造铁律）。
  */
 function bubbleView(m, mode) {
   const d = decideBubble(m, mode);
   const userAvatar = typeof t === 'function' ? t('chat.avatar.user', '你') : '你';
   const aiAvatar = typeof t === 'function' ? t('chat.avatar.ai', '初') : '初';
+  const isVisitor = d.kind === 'visitor';
+  const visitorAvatar = isVisitor ? (Array.from(d.senderName || '访')[0] || '访') : null;
   return {
     kind: d.kind,
     text: d.text,
     bridge: d.bridge,
     bedside: d.bedside === true,
-    cls: d.kind === 'user' ? 'b-user' : (d.kind === 'assistant' ? 'b-ai' : 'b-note'),
-    avatar: d.kind === 'user' ? userAvatar : (d.kind === 'assistant' ? aiAvatar : null),
+    cls: d.kind === 'user' ? 'b-user' : (d.kind === 'assistant' ? 'b-ai' : (isVisitor ? 'b-visitor' : 'b-note')),
+    avatar: d.kind === 'user' ? userAvatar : (d.kind === 'assistant' ? aiAvatar : (isVisitor ? visitorAvatar : null)),
+    badge: isVisitor ? d.senderName : null,
+    peerId: isVisitor ? (d.peerId || null) : null,
     ts: d.at === undefined ? null : d.at
   };
 }

@@ -68,6 +68,9 @@ const DEFAULTS = {
   //   沙盒写权限在 D-5 已打开，本开关是触发源接线的最后一道闸门。
   //   打开方式：把 life-config.json 里这一项改成 true（需同时在 sanitize 白名单里，见下）。
   agentTriggerEnabled: false,
+  // v2.2.3-b 第 2 批：他者来信本地网关总开关与端口。**默认关**（连端口都不绑），开关在用户手里。
+  peerGatewayEnabled: false,
+  peerGatewayPort: 38741,
 
   // 🔴 D-17：挂机基准与自发愿望阈值（分钟）。**默认值与既有常量完全一致**，
   //   抽成配置只为联调验证时能整体调小 —— 而**不必去动 trigger.js 里
@@ -248,6 +251,8 @@ function sanitize(raw = {}) {
     // ⚠️ 必须同时加进 DEFAULTS 与本白名单，只加 DEFAULTS 等于没加：
     //   不在 sanitize 白名单里的键，手写进 life-config.json 会被整份丢弃（见上方 :54 注释）。
     agentTriggerEnabled: raw.agentTriggerEnabled === true,
+    peerGatewayEnabled: raw.peerGatewayEnabled === true,
+    peerGatewayPort: finiteInt(raw.peerGatewayPort, DEFAULTS.peerGatewayPort, 1024, 65535),
     // D-17：上下界防手滑（1 分钟 ~ 24 小时）。越界即回落默认，不静默接受。
     agentIdleMinutes: finiteInt(raw.agentIdleMinutes, DEFAULTS.agentIdleMinutes, 1, 1440),
     agentSelfNoteIdleMinutes: finiteInt(raw.agentSelfNoteIdleMinutes, DEFAULTS.agentSelfNoteIdleMinutes, 1, 1440),

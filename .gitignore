@@ -69,6 +69,12 @@ build/
 .cache/
 *.zip
 
+# 实测取证与一次性探针产出（不进仓库：音频体积大、探针为一次性材料）
+#   2026-12-03 v2.2.3 三档 TTS 实测留下的回环录音与探针脚本，
+#   复现方式见 output/README.md。要保留的是证据的「可复现性」，不是这些字节本身。
+#   ⚠️ 例外：scripts/voice/chulan-A3-final.wav **不能**忽略——见下方该条注释。
+output/
+
 # OS and Editor files
 .DS_Store
 Thumbs.db

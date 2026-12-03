@@ -78,8 +78,45 @@ function estimateTokens(text) {
   return Math.ceil(cjk + (text.length - cjk) / 3.5);
 }
 
+/**
+ * v2.2.3-b 第 1 批（数据层）：清洗并快照化消息 sender 元数据。
+ * - 仅 visitor 写入结构化快照（displayName 在落盘时刻静态固化，build() 只读快照不反查外部表，
+ *   确保中途改名也不破坏已发历史字节的前缀缓存不变式）；
+ * - owner 或缺省返回 null（历史旧消息无 sender 字段一律等价视作 owner，零迁移破坏）。
+ */
+function sanitizeMessageSender(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const kind = typeof raw.kind === 'string' ? raw.kind.trim() : '';
+  if (kind !== 'visitor') return null;
+  const peerId = typeof raw.peerId === 'string' && raw.peerId.trim() ? raw.peerId.trim().slice(0, 64) : null;
+  if (!peerId) return null;
+  const displayName = typeof raw.displayName === 'string' && raw.displayName.trim()
+    ? raw.displayName.trim().slice(0, 64)
+    : peerId;
+  const actorKind = typeof raw.actorKind === 'string' && raw.actorKind.trim()
+    ? raw.actorKind.trim().slice(0, 32)
+    : null;
+  return actorKind
+    ? { kind: 'visitor', peerId, displayName, actorKind }
+    : { kind: 'visitor', peerId, displayName };
+}
+
+/**
+ * v2.2.3-b 第 1 批（数据层）：build() 发送给模型的确定性消息文本投影。
+ * - history[].content 始终保存纯净原话（保护 experiences.jsonl 证据链与 quote 字面子串核验）；
+ * - visitor 消息在发送前确定性现拼 [来信·displayName] 前缀，字节永稳不破前缀缓存。
+ */
+function formatMessageForModel(m) {
+  const content = typeof (m && m.content) === 'string' ? m.content : '';
+  if (m && m.role === 'user' && !m.synthetic && m.sender && m.sender.kind === 'visitor') {
+    const name = m.sender.displayName || m.sender.peerId || '访客';
+    return `[来信·${name}] ${content}`;
+  }
+  return content;
+}
+
 function msgTokens(m) {
-  return estimateTokens(typeof m.content === 'string' ? m.content : '') + 4;
+  return estimateTokens(formatMessageForModel(m)) + 4;
 }
 
 /**
@@ -912,8 +949,10 @@ class Memory {
       t: _t,
       bridge: _b,
       synthetic: _syn,
+      sender: _sender,
       ...safeMeta
     } = meta;
+    const cleanSender = sanitizeMessageSender(meta.sender);
 
     const entry = {
       ...safeMeta,
@@ -925,6 +964,7 @@ class Memory {
       roundNo,
       synthetic: !!meta.synthetic,
       bridge,
+      ...(cleanSender ? { sender: cleanSender } : {}),
       t: Date.now()
     };
     this.data.history.push(entry);
@@ -1400,9 +1440,14 @@ class Memory {
    * 绝不污染持久化的 this.data.history。
    */
   build(optionsOrSuffix = '') {
+    const opts = (optionsOrSuffix && typeof optionsOrSuffix === 'object') ? optionsOrSuffix : {};
     const suffix = typeof optionsOrSuffix === 'string'
       ? optionsOrSuffix
-      : (optionsOrSuffix && optionsOrSuffix.currentTurnSuffix) || '';
+      : (opts.currentTurnSuffix || '');
+    const skipReunion = opts.skipReunion === true;
+    const skipVision = opts.skipVision === true;
+    const skipSandboxRead = opts.skipSandboxRead === true;
+    const skipTicket = opts.skipTicket === true;
 
     /* ---- 枕边留置折叠（10-07）----
      *
@@ -1448,7 +1493,7 @@ class Memory {
         bedsidePending.push(m);
         continue;
       }
-      msgs.push({ role: m.role, content: m.content });
+      msgs.push({ role: m.role, content: formatMessageForModel(m) });
     }
 
     const bedsideNote = this._bedsideNote(bedsidePending);
@@ -1470,17 +1515,17 @@ class Memory {
      *
      *   ⚠️ 顺序由远及近：bedside（你留的）→ selfNote（她写的）→ reunion（当下物理事实）。
      */
-    const reunionNote = this._reunionNote();
+    const reunionNote = skipReunion ? '' : this._reunionNote();
     /* 🔴 v1.8-b：视觉事实。与 reunion 同一个挂点。
      *
      *   ⚠️ 顺序由远及近：bedside → selfNote → reunion → **vision** → suffix。
      *      视觉是**当下这一秒**发生的事，比"你离开了多久"更贴近此刻，故排在 reunion 之后。
      */
-    const visionNote = this._visionNote();
+    const visionNote = skipVision ? '' : this._visionNote();
     // 🔴 v2.0-s1：只读感官结果（外部文件正文，与 selfNote 彻底物理隔离），一次性消费，绝不入 selfNotes、绝不进 system。
-    const sandboxReadNote = this._sandboxReadNote();
+    const sandboxReadNote = skipSandboxRead ? '' : this._sandboxReadNote();
     // 🔴 v2.0-b：未完 Ticket 摘要（最多 3 条 open/paused、单条 <= 80 字，空集不注入；绝不进 history 与 systemText）。
-    const ticketNote = this._ticketNote();
+    const ticketNote = skipTicket ? '' : this._ticketNote();
     /* 🔴 v1.9.0-dev（观察档缺口补齐）：观察期满补注入的**兜底通道**。
      *
      * ## 为什么需要兜底
@@ -1506,7 +1551,8 @@ class Memory {
     try {
       const lastUser = [...(Array.isArray(this.data.history) ? this.data.history : [])]
         .reverse().find((m) => m && m.role === 'user');
-      if (lastUser && lastUser.synthetic === true) {
+      if (lastUser && lastUser.synthetic === true
+          && !(lastUser.sender && lastUser.sender.kind === 'visitor')) {
         observeEcho = this.takeObserveEcho();
       }
     } catch { /* 补注入失败绝不影响这一轮对话 */ }
@@ -1725,10 +1771,21 @@ class Memory {
    */
   _bedsideNote(pending) {
     if (!pending || pending.length === 0) return '';
-    const lines = pending.map(m => '- ' + String(m.content || ''));
-    const head = pending.length === 1
-      ? '【你在她睡着时留了这条】（她当时没有回应。接不接、怎么接，由她自己决定。）'
-      : '【你在她睡着时留了这几条】（她当时没有回应。接不接、怎么接，由她自己决定。）';
+    const hasVisitor = pending.some(m => m && m.sender && m.sender.kind === 'visitor');
+    if (!hasVisitor) {
+      const lines = pending.map(m => '- ' + String(m.content || ''));
+      const head = pending.length === 1
+        ? '【你在她睡着时留了这条】（她当时没有回应。接不接、怎么接，由她自己决定。）'
+        : '【你在她睡着时留了这几条】（她当时没有回应。接不接、怎么接，由她自己决定。）';
+      return [head].concat(lines).join('\n');
+    }
+    const lines = pending.map((m) => {
+      const who = (m && m.sender && m.sender.kind === 'visitor')
+        ? (m.sender.displayName || m.sender.peerId || '访客')
+        : '你';
+      return `- [${who}] ` + String((m && m.content) || '');
+    });
+    const head = '【在她睡着时收到的留言】（她当时没有回应。接不接、怎么接，由她自己决定。）';
     return [head].concat(lines).join('\n');
   }
 
@@ -2089,4 +2146,4 @@ class Memory {
   }
 }
 
-module.exports = { Memory, estimateTokens, truncateFadingText, computeCuriosityGain };
+module.exports = { Memory, estimateTokens, truncateFadingText, computeCuriosityGain, sanitizeMessageSender, formatMessageForModel };

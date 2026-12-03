@@ -551,6 +551,19 @@ function checkMessageReference(messageId, msgMap, targetWindowNo = null, options
   }
 
   if (sourceType) {
+    const cleanSourceType = String(sourceType).trim().toUpperCase();
+    const senderKind = (message.sender && message.sender.kind)
+      || (message.payload && message.payload.sender && message.payload.sender.kind)
+      || null;
+    if (senderKind === 'visitor' && cleanSourceType === 'USER') {
+      return {
+        ok: false,
+        reason: 'VISITOR_MSG_NOT_USER_EVIDENCE',
+        messageId: id,
+        role: message.role,
+        sourceType: cleanSourceType
+      };
+    }
     const comp = validateSourceTypeCompatibility(sourceType, message.role, true);
     if (!comp.valid) {
       return { ok: false, reason: comp.reason, messageId: id, role: message.role, sourceType: comp.sourceType };

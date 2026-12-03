@@ -745,6 +745,85 @@ function fakeFetch(resOrFn) {
   check('41 🔴 百炼含语速请求体与 fixture (bailian-synth-request-with-rate.json) 逐键精确对齐',
     fReqFixture.calls[0].opts.body === JSON.stringify(reqRateFixture));
 
+  /* ============ 42–46. 百炼 WAV 头修正（fixWavHeader） ============
+   *
+   * 起因：百炼返回的 WAV 的 RIFF / data 长度字段是流式占位值（实测 0x7FFFFFBF / 0x7FFFFF9B），
+   * 从未回填真实长度。Chromium 的 <audio> 容忍它，但 ffmpeg 系工具报 Packet corrupt。
+   *
+   * ⚠️ fixture 是**真实返回的前 44 字节头 + 真实 PCM 前 512 字节**，不是照代码期望编的假头。
+   *    判据来源见文件头第 4 条「外部 API 长期规矩」。
+   */
+  const fakeHeaderWav = fs.readFileSync(path.join(__dirname, 'fixtures', 'bailian-fake-wav-header.wav'));
+  const fixedWav = tts.fixWavHeader(fakeHeaderWav);
+
+  check('42 🔴 真实百炼假头 fixture：RIFF 与 data 长度被修正为真实值',
+    fakeHeaderWav.readUInt32LE(4) === 2147483583
+    && fakeHeaderWav.readUInt32LE(40) === 2147483547
+    && fixedWav.readUInt32LE(4) === fixedWav.length - 8
+    && fixedWav.readUInt32LE(40) === fixedWav.length - 44,
+    `riff=${fixedWav.readUInt32LE(4)} data=${fixedWav.readUInt32LE(40)} len=${fixedWav.length}`);
+
+  check('43 🔴 只改长度字段：字节总数不变，音频负载逐字节一致',
+    fixedWav.length === fakeHeaderWav.length
+    && Buffer.compare(fixedWav.subarray(0, 4), Buffer.from('RIFF', 'latin1')) === 0
+    && Buffer.compare(fixedWav.subarray(44), fakeHeaderWav.subarray(44)) === 0);
+
+  const shortBuf = Buffer.alloc(10, 0x00);
+  const riffOnly = Buffer.from('RIFFxxxxWAVE', 'latin1');   // 12 字节，< 44 门槛
+  check('44 非 RIFF 数据（mp3 / 过短 / 非 Buffer）原样返回，不被误改',
+    tts.fixWavHeader(RAW_MP3_BYTES) === RAW_MP3_BYTES
+    && tts.fixWavHeader(shortBuf) === shortBuf
+    && tts.fixWavHeader(riffOnly) === riffOnly
+    && tts.fixWavHeader(null) === null
+    && tts.fixWavHeader(undefined) === undefined
+    && tts.fixWavHeader('RIFFxxxxWAVE') === 'RIFFxxxxWAVE');
+
+  check('45 已是正确头的 WAV 不被破坏（幂等，且返回原对象）',
+    tts.fixWavHeader(fixedWav) === fixedWav
+    && tts.fixWavHeader(tts.fixWavHeader(fakeHeaderWav)).readUInt32LE(40) === fixedWav.readUInt32LE(40));
+
+  /* 46. 🔴 data 长度已经正确时，绝不改写它（只修 RIFF）。
+   *
+   * 这条防的是「不管三七二十一都写 remaining」的写法——变异实测（M2）证明
+   * 原测试集抓不住它，因为「已正确 → 早返回」把写分支挡在了外面。
+   * 要真正走到写分支，必须构造「data 正确 + RIFF 错误」：
+   *   此时 dataIsBogus=false（data 不动）、riffOk=false（所以不早返回）。
+   * 这种文件真实存在——RIFF 长度是流式写入最后回填的，最容易漏；
+   * 而 data 长度若恰好正确，一律写 remaining 就会把尾部 chunk 算进音频。
+   */
+  const tailChunk = Buffer.from('LIST' + '\x04\x00\x00\x00' + 'INFO', 'latin1');
+  const tailCorrectData = Buffer.concat([fixedWav, tailChunk]);
+  tailCorrectData.writeUInt32LE(0x7FFFFFBF, 4);            // RIFF 假（百炼式），强制不早返回
+  // data 保持 fixedWav 的正确值 512，不动
+  const tailRes = tts.fixWavHeader(tailCorrectData);
+  check('46 🔴 data 长度已正确时不被改写（只修 RIFF），尾部 chunk 不被吞进音频',
+    tailRes.readUInt32LE(40) === fixedWav.length - 44
+    && tailRes.readUInt32LE(4) === tailCorrectData.length - 8,
+    `data=${tailRes.readUInt32LE(40)} 期望=${fixedWav.length - 44}（一律写剩余会变成 ${tailCorrectData.length - 44}）`);
+
+  /* 47. 端到端接线：百炼 synthesize 走 wav 时返回的音频头已被修正；
+   *     OpenAI 兼容分支的同名 wav 不被改动（施工单要求不套用到那条路径）。 */
+  const fakeWavBailian = fakeFetch(async (url) => url.includes('SpeechSynthesizer')
+    ? fakeBailianJsonRes({ output: { audio: { url: GOOD_OSS_URL } } })
+    : fakeStreamRes({ contentType: 'audio/wav', chunks: [fakeHeaderWav] }));
+  const rWavBailian = await tts.synthesize({
+    text: '百炼 wav 头修正',
+    cfg: { ...GOOD_BAILIAN_CFG, responseFormat: 'wav' },
+    fetchImpl: fakeWavBailian
+  });
+  const fakeWavOpenAi = fakeFetch(fakeStreamRes({ contentType: 'audio/wav', chunks: [fakeHeaderWav] }));
+  const rWavOpenAi = await tts.synthesize({
+    text: 'openai wav 不动',
+    cfg: { ...GOOD_CLOUD_CFG, responseFormat: 'wav' },
+    fetchImpl: fakeWavOpenAi
+  });
+  check('47 🔴 百炼分支 wav 返回头已修正，OpenAI 兼容分支原样透传（不误改）',
+    rWavBailian.ok === true
+    && rWavBailian.audio.readUInt32LE(4) === rWavBailian.audio.length - 8
+    && rWavBailian.bytes === rWavBailian.audio.length
+    && rWavOpenAi.ok === true
+    && rWavOpenAi.audio.readUInt32LE(4) === 2147483583);
+
   console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));
   process.exit(failures ? 1 : 0);
 })();

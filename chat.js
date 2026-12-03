@@ -127,6 +127,12 @@ function buildBubble(v, extraCls) {
   }
   const col = document.createElement('div');
   col.className = 'b-col';
+  if (v && typeof v.badge === 'string' && v.badge.trim()) {
+    const badge = document.createElement('div');
+    badge.className = 'b-badge';
+    badge.textContent = v.badge.trim();   // textContent 渲染，防注入；仅名字无等级词
+    col.appendChild(badge);
+  }
   const txt = document.createElement('div');
   txt.className = 'b-text';
   txt.textContent = v.text;          // textContent 渲染，防注入

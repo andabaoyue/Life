@@ -5,8 +5,8 @@
  *   1. 硬绑定本地回环地址（127.0.0.1 / ::1 / localhost），拒绝 0.0.0.0 或公网地址；
  *   2. 强认证硬身份信封：彻底忽略请求体里的 peerId / sender / isOwner / role 伪造字段，
  *      只由鉴权结果注入 actorKind='external_agent' 与 event.payload.sender；
- *   3. 严格物理隔离：信封声明 source='external-agent'、sourceType='OBSERVATION' 与不可覆盖的
- *      isolation={ skipTurnsInWindow: true, skipAllostasis: true }；
+ *   3. 第 2 批接线口径：信封声明 source='external-agent'、sourceType='OBSERVATION' 与不可覆盖的
+ *      isolation={ skipTurnsInWindow: false, skipAllostasis: true }（进 100 轮但跳过单轨节奏先验）；
  *   4. 提供 assertVisitorNotUserEvidence() 防访客发言充当 owner USER 证据；
  *   5. FIFO 单飞串行队列 + 同 peerId 频率冷却与 hopCount 防互回死循环。
  */
@@ -230,8 +230,11 @@ function buildPeerEnvelope(peer, text, meta = {}) {
       lastSeenWindow: safePeer.lastSeenWindow || null
     }),
     payload,
+    // v2.2.3-b 第 2 批：访客消息正常进入 100 轮（skipTurnsInWindow=false）；
+    // skipAllostasis=true 收窄为「仅跳过单轨 allostasisPrior（lastUserTurnAt/recentGapsMs）」，
+    // 精力与当下生理状态调节（updateOnInteractionTurn）由 brain.js 照常放行。
     isolation: Object.freeze({
-      skipTurnsInWindow: true,
+      skipTurnsInWindow: false,
       skipAllostasis: true
     })
   };
@@ -709,16 +712,32 @@ function createPeerGateway(opts = {}) {
         windowNo: getWindowNo()
       });
       const updatedPeer = visitRes && visitRes.ok ? visitRes.peer : latestPeer;
-      const responsePayload = {
-        ok: result.ok !== false,
-        reply: typeof result.reply === 'string' ? result.reply : '',
-        peer: {
-          peerId: updatedPeer.peerId,
-          displayName: updatedPeer.displayName,
-          familiarity: updatedPeer.familiarity,
-          interactionCount: updatedPeer.interactionCount
-        }
-      };
+      const isSlept = Boolean(result && result.slept === true);
+      const responsePayload = isSlept
+        ? {
+            ok: result.ok !== false,
+            slept: true,
+            deferred: result.deferred !== false,
+            status: result.status || 'sleeping_bedside',
+            reply: '',
+            messageId: result.messageId || null,
+            peer: {
+              peerId: updatedPeer.peerId,
+              displayName: updatedPeer.displayName,
+              familiarity: updatedPeer.familiarity,
+              interactionCount: updatedPeer.interactionCount
+            }
+          }
+        : {
+            ok: result.ok !== false,
+            reply: typeof result.reply === 'string' ? result.reply : '',
+            peer: {
+              peerId: updatedPeer.peerId,
+              displayName: updatedPeer.displayName,
+              familiarity: updatedPeer.familiarity,
+              interactionCount: updatedPeer.interactionCount
+            }
+          };
 
       if (idemSlotKey) {
         idempotencyCache.complete(idemSlotKey, responsePayload);

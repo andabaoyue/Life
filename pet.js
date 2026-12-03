@@ -697,6 +697,27 @@ async function runChat(text, opts) {
         openPanel();
       } else if (res.aborted) {
         finish(t('chat.abortedBubble', '(已取消)'));
+      } else if (res.skipped) {
+        /* 🔴 v2.2.3-b：主动搭话撞上会话占用时，主进程回 { ok:false, skipped:true, reason }。
+         *
+         * ## 为什么单列一支而不是并进「出错了」
+         *   `skipped` 不是失败 —— 她没开口，是因为这会儿有人正在跟她说话
+         *   （v2.2.3-b 之后可能是访客，之前只可能是用户自己）。
+         *   并进错误分支会有两个后果，第二个更糟：
+         *     ① 界面显示「(出错了：)」—— errorType / error 两个字段都空，
+         *        模板代入空串后只剩一个空括号，用户完全看不懂发生了什么
+         *        （2026-12-04 实测：访客占线期间她每 90 秒撞一次，连撞 9 次）；
+         *     ② 语义被写错 —— 让她看起来是「说话失败了」，实际只是排到后面。
+         *
+         * ## 为什么静默收尾而不是提示
+         *   撞锁是**正常调度结果**，不是故障，用户不需要知道。
+         *   而且要跟 declined 一样摘掉那条空的「初澜：」记录节点 ——
+         *   否则记录面板会留下一条她从没说过的发言。
+         *   streaming 同样必须先落回 false，理由见上面 declined 分支的注释
+         *   （不落回会让 hideBubble 直接 return，气泡卡在 thinking 动画里）。 */
+        if (liveNode) liveNode.remove();
+        streaming = false;
+        hideBubble();
       } else {
         // 🔴 2026-10-19：按错误类别给不同的话，别再一律「出错了：{error}」。
         //

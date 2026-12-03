@@ -245,6 +245,81 @@ async function readBinaryBodyCapped(res, maxBytes = MAX_TTS_AUDIO_BYTES) {
 }
 
 /**
+ * 修正 WAV 头里的长度字段。
+ *
+ * 🔴 为什么需要：百炼（阿里云 CosyVoice）返回的 WAV，RIFF 与 data 的长度字段
+ *    是流式占位值（实测 `0x7FFFFFBF` / `0x7FFFFF9B`，即 INT32_MAX 减常数），从未回填真实长度。
+ *    Chromium 的 `<audio>` 容忍它（实测 duration=9.439955s、readyState=4、播到 ended），
+ *    但 ffmpeg 系工具一律报 `Packet corrupt`——接 RVC / 转码 / 剪辑时会莫名失败，
+ *    且错误信息完全不指向这里。
+ *
+ * 只改长度字段，不动任何音频数据字节（返回等长新 Buffer，不改调用方持有的原 Buffer）。
+ * 非 WAV 格式（mp3 / opus / pcm）原样返回。
+ *
+ * ⚠️ data 长度只在**声明值明显不可能**时才改写（判据见下方注释）：
+ *    声明值可信时一律不动——否则会把尾部 chunk（LIST/INFO）算进音频。
+ *    声明值不可信时只能取「文件剩余字节」，其不可判定边界见下方注释。
+ *
+ * @param {Buffer} buf
+ * @returns {Buffer} 修正后的 Buffer（无需修正时返回原对象）
+ */
+function fixWavHeader(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 44) return buf;
+  if (buf.toString('latin1', 0, 4) !== 'RIFF') return buf;
+  if (buf.toString('latin1', 8, 12) !== 'WAVE') return buf;
+
+  // data chunk 不保证在标准偏移 36，必须遍历 chunk 找（fmt 可能带扩展、前面可能有 JUNK）
+  let dataOff = -1;
+  let declaredDataSize = 0;
+  let off = 12;
+  while (off + 8 <= buf.length) {
+    const id = buf.toString('latin1', off, off + 4);
+    const sz = buf.readUInt32LE(off + 4);
+    if (id === 'data') {
+      dataOff = off;
+      declaredDataSize = sz;
+      break;
+    }
+    // size 本身可能就是假的：next 不前进或越过文件尾就停，绝不死循环
+    const next = off + 8 + sz + (sz % 2);
+    if (next <= off || next > buf.length) break;
+    off = next;
+  }
+  if (dataOff < 0) return buf;
+
+  const bodyStart = dataOff + 8;
+  const remaining = buf.length - bodyStart;
+
+  /* 声明值「明显不可能」的两种形态才改：
+   *   ① 大于文件剩余字节 —— 百炼的 0x7FFFFF9B 属这类，物理上装不下；
+   *   ② 为 0 但实际有负载 —— 空 data 块等于没有音频。
+   * 声明值 <= 剩余时**不动**：那是「data 后面还有合法尾部 chunk」的正常形态，
+   * 一律写成剩余会把 LIST/INFO 的字节当成 PCM 播出去（听感是尾巴上一段噪声）。
+   */
+  const dataIsBogus = declaredDataSize > remaining
+    || (declaredDataSize === 0 && remaining > 0);
+
+  const riffOk = buf.readUInt32LE(4) === buf.length - 8;
+  if (!dataIsBogus && riffOk) return buf;   // 已是正确头：幂等，原样返回
+
+  const out = Buffer.from(buf);
+  // RIFF 长度定义上恒等于「文件总长 - 8」（覆盖 offset 8 之后的一切），与 chunk 顺序无关
+  out.writeUInt32LE(out.length - 8, 4);
+  if (dataIsBogus) {
+    /* 声明值不可信时取「文件剩余字节」。这里有一个**已知不可判定**的边界：
+     * 若 data 声明值是假的、同时文件尾还挂着 LIST/INFO 之类的尾部 chunk，
+     * 那么下一个 chunk 的起点 = bodyStart + declaredDataSize 本身不可信，
+     * 无法据此区分「音频到哪结束」。两种信息互相依赖，原理上无解。
+     * 百炼的真实形态是「假 data 长度 + 无尾部 chunk」，此时 remaining 恰好正确（已实测）。
+     * 反之，data 声明值正确时我们根本不改它（见上方 dataIsBogus 判据），尾部 chunk 不受影响。
+     * 所以这个不可判定组合只出现在「服务器既写假长度、又挂尾部 chunk」——
+     * 那种服务器连 data 多长都不知道，不可能正确放置尾部 chunk，实测样本里也未出现。 */
+    out.writeUInt32LE(remaining, dataOff + 4);
+  }
+  return out;
+}
+
+/**
  * 检查响应体前部是否实为 HTML / JSON 错误页（防网关以 200 + 缺省 MIME 返回错误页面）。
  */
 function looksLikeNonAudioPayload(buf) {
@@ -520,7 +595,18 @@ async function _synthBailian(cfg, ctx) {
     return fail(classifyStatus(dlRes ? dlRes.status : 0), 'OSS HTTP ' + (dlRes ? dlRes.status : 0));
   }
 
-  return _readAudioResponse(dlRes, cfg, ctx);
+  const result = await _readAudioResponse(dlRes, cfg, ctx);
+  /* 🔴 只在百炼分支修 WAV 头（见 fixWavHeader 注释）。
+   *    不套用到 OpenAI 兼容分支：那条路径的 WAV 头是好的，改了反而多一份风险，
+   *    而且本地 GPT-SoVITS / Kokoro 之类返回的容器格式我们无权假设。 */
+  if (result.ok && cfg.responseFormat === 'wav') {
+    const fixed = fixWavHeader(result.audio);
+    if (fixed !== result.audio) {
+      result.audio = fixed;
+      result.bytes = fixed.length;
+    }
+  }
+  return result;
 }
 
 /**
@@ -580,6 +666,7 @@ module.exports = {
   synthesize,
   validateConfig,
   validateBailianAudioUrl,
+  fixWavHeader,
   classifyStatus,
   readBinaryBodyCapped,
   SUPPORTED_PROVIDERS,

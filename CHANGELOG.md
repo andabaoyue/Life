@@ -5,6 +5,67 @@
 
 ---
 
+## [2.2.3] - 2026-12-03
+
+> **相比 `v2.2.2.2.2.1`**，本版是**对外接口与语音能力的首次开通**：
+> 初澜第一次能「说」——接入阿里云百炼 CosyVoice 成为她的云端音色；
+> 同时落地他者来信接口的纯离线底座（未接线）。
+> 包版本号仍保持 `2.2.2`；注意本版版本号 `2.2.3` **早于**已记录的 `2.3.0`，
+> 按**日期**排在前面（读者查的是"什么时候改了什么"，不是"版本号大小"）。
+
+### 🗣️ 语音输出（`v2.2.3-a`）
+
+- **多模式 TTS**：新增 `src/tts-transport.js` + `src/main-tts-ipc.js` + `ui-tts-player.js`，
+  支持四档（关闭 / 云端 API / 本地部署 / 浏览器内置）、试听、按句流式播报、双入口 Barge-in。
+  凭据走 `cred:tts_api_key` 物理隔离；音频内存流转不落盘。
+- **阿里云百炼（CosyVoice）兼容层**：新增 `provider: 'bailian'` 分支，
+  走 `/api/v1/services/audio/tts/SpeechSynthesizer`，嵌套 `{model, input}` 请求体。
+- **http→https 协议升级**：百炼返回的 OSS 音频链接是 `http:`，
+  代码主动升级为 `https:` 后执行全部五层安全校验（实测字节逐字节一致）。
+- **`parameters.rate` 语速接通**：实测 `rate` 有效（1.5x 精确 1.5 倍），
+  `speech_rate` 被静默忽略；仅在非默认语速时携带。
+- **初澜音色定案**：`cosyvoice-v3.5-plus-vd-chulan-5b0a7400...`（F0 185.3 Hz），
+  描述词取自她自己的原话「不要尖、不要飘、也别弄得太甜……别替我修平」。
+- **音色设计工具**：新增 `scripts/voice/design.js`（不出公开集），
+  含纯 JS YIN F0 测高、校准门禁（未校准阻断 create）、A/B/C 描述词模板、`probe-rate` 语速探测。
+
+### 🔗 他者来信接口（`v2.2.3-b`，纯离线）
+
+- 新增 `src/peer-visitors.js` / `src/peer-gateway.js` / `src/peer-mcp-server.js`：
+  本地 `127.0.0.1` HTTP+SSE 网关、`visitors.json` 独立访客档案、硬身份信封、FIFO 单飞队列。
+- 七项补强：`capabilities` 能力白名单（403 fail-closed）、`kind`+`data` 结构化信封、
+  `recordType`/`sourceType` 分层推导、`familiarity` 三档、版本协商（`Life-Peer-Version` + 426）、
+  幂等键（`peerId` 命名空间隔离 + 24h 有界 TTL + 在飞 409）、能力自描述。
+- **🔴 明确未接线**：`main.js` / `memory.js` / `brain.js` / `experience-schema.js` 零改动。
+  **接线严禁先于 `v3.0` 首轮采数完成**（会污染窗口口径）。
+
+### 🧪 三档实测状态（2026-12-03，明细见 `PLAN-v2.2.3` §1.3）
+
+- **云端档 ✅ 端到端可用**：416,346 字节 WAV；渲染层 `<audio>` 实测播到 `ended`（9.439955s）。
+- **浏览器档 ✅ 已实测出声**：本机 3 个中文语音包（Huihui / Kangkang / Yaoyao，全本地合成），
+  经真实 `ui-tts-player.js` 的 browser 后端朗读，回环录音取证 F0 中位 204.3 Hz、语音活动段 5.2s。
+  **音色是否自然需人耳**，脚本只能证明"有语音"。
+- **本地档 ❌ 未实测**：本机没有在跑的本地 TTS 服务（43 个监听端口逐个 `POST /v1/audio/speech` 无一返回音频）。
+  代码就绪、未验证，**不为此临时装服务**。
+- **⚠️ 已知边界**：百炼返回的 WAV 头 RIFF/data 长度是占位值（`0x7FFFFFBF` / `0x7FFFFF9B`），
+  `ffmpeg` 报 `Packet corrupt`；Chromium `<audio>` 容忍它，**换任何 ffmpeg 系后处理会踩坑**。
+- **已修**：`tts-transport.js` 新增 `fixWavHeader`，百炼分支返回前修正长度字段（只改头、不动音频字节）。
+  验收判据是 **ffmpeg 认不认**：修正后 `ffmpeg -v warning` 的 `Packet corrupt` 与
+  `Estimating duration from bitrate` 同时消失，解码采样数前后一致。
+  ⚠️ **`-v error` 抓不到**（修正前后都 exit=0、stderr 为空），用它验收会假绿。
+
+### 🧪 门禁规模
+
+- 已标项数门禁扩展至 **165 个套件**（`executed=165`）：
+  `v223a-tts-transport` 48 项、`v223a-tts-wiring` 25 项、`v223b-peer-foundation` 47 项。
+- **立下新规矩**：对接外部 API 的模块，必须有一条**用真实返回样本做 fixture** 的测试。
+  起因：`c227889` 的 36 项测试全绿但功能全废——mock 是照着代码期望编的，不是照着真实返回编的。
+- **WAV 假头修正的 6 条断言经变异测试验证**（5 个变异体全部被捕获）：
+  其中一个变异（「data 一律写文件剩余字节」）第一版**漏网**，原因是那条测试构造走了幂等早返回、
+  根本没执行写入分支；改用「data 正确 + RIFF 错误」的构造后才咬住。
+
+---
+
 ## [2.3.0] - 2026-12-02
 
 > **相对 `v2.2.2.2.2.1`**，本版是 **`v2.3` 主体性方向的收缩收口**，不是新功能版本：

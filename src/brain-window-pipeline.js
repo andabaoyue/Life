@@ -19,6 +19,20 @@ function summarySegmentPlan(turnCount) {
 }
 
 /**
+ * v2.2.3-b 第 1 批（数据层）：关窗总结对话稿的说话人标注（纯函数）。
+ * 区分程序触发、初澜、外部来信（含显示名快照）与用户，避免总结器把访客发言归成「用户」。
+ */
+function formatSummarySpeaker(m) {
+  if (m && m.synthetic) return '程序触发（不是用户原话）';
+  if (m && m.role === 'assistant') return '初澜';
+  if (m && m.role === 'user' && m.sender && m.sender.kind === 'visitor') {
+    const name = m.sender.displayName || m.sender.peerId || '访客';
+    return `外部来信（${name}）`;
+  }
+  return '用户';
+}
+
+/**
  * 窗口关闭与睡眠梦境流水线（从 Brain 抽离的领域服务）。
  * 涵盖：关窗重入防护、幂等收尾、5x20 总结与 Provenance 核验、
  * 两阶段 Archive + Provenance + SubjectState 提交、入睡冻结/苏醒结算与梦境循环。
@@ -110,12 +124,14 @@ class WindowClosingPipeline {
             const recoveryMsgMap = new Map();
             for (const evt of (Array.isArray(p.events) ? p.events : [])) {
               if (evt && evt.messageId) {
+                const evtSender = evt.payload && evt.payload.sender;
                 recoveryMsgMap.set(evt.messageId, {
                   messageId: evt.messageId,
                   windowNo: Number.isInteger(evt.windowNo) ? evt.windowNo : snap.windowNo,
                   role: evt.source || 'user',
                   synthetic: false,
-                  bridge: false
+                  bridge: false,
+                  ...(evtSender && evtSender.kind === 'visitor' ? { sender: evtSender } : {})
                 });
               }
             }
@@ -169,7 +185,7 @@ class WindowClosingPipeline {
     }
 
     const dialogue = activeItems.map(m => {
-      const speaker = m.synthetic ? '程序触发（不是用户原话）' : (m.role === 'user' ? '用户' : '初澜');
+      const speaker = formatSummarySpeaker(m);
       const idPrefix = m.messageId ? `[${m.messageId}] ` : '';
       const roundPrefix = m.roundNo ? `[第${m.roundNo}轮] ` : '';
       return `${idPrefix}${roundPrefix}${speaker}：` + b.memory.cleanContentForSummary(m.content);
@@ -276,6 +292,18 @@ class WindowClosingPipeline {
         const eventId = 'evt-' + crypto.createHash('sha256')
           .update(JSON.stringify({ windowNo: snap.windowNo, eventIndex, source: m.role || 'user', content: m.content || '' }), 'utf8')
           .digest('hex').slice(0, 24);
+        const evtPayload = {
+          content: m.content || '',
+          roundNo: m.roundNo
+        };
+        if (m.sender && m.sender.kind === 'visitor') {
+          evtPayload.sender = {
+            kind: 'visitor',
+            peerId: m.sender.peerId || null,
+            displayName: m.sender.displayName || m.sender.peerId || '访客',
+            ...(m.sender.actorKind ? { actorKind: m.sender.actorKind } : {})
+          };
+        }
         const evt = createEvent({
           eventId,
           type: 'message',
@@ -283,10 +311,7 @@ class WindowClosingPipeline {
           windowNo: snap.windowNo,
           messageId: m.messageId,
           source: m.role || 'user',
-          payload: {
-            content: m.content || '',
-            roundNo: m.roundNo
-          }
+          payload: evtPayload
         });
         const vEvt = validateEvent(evt);
         if (vEvt.valid) {
@@ -1175,4 +1200,4 @@ class WindowClosingPipeline {
   }
 }
 
-module.exports = { WindowClosingPipeline, summarySegmentPlan };
+module.exports = { WindowClosingPipeline, summarySegmentPlan, formatSummarySpeaker };

@@ -43,6 +43,9 @@ const { evaluateTrigger } = require('./src/agent-trigger');
 const { UserConfirmationGate } = require('./src/agent-confirmation');
 // v2.0-a：Agent 统一决策入口（Router：单一消费约束、统一事件分派、L1 沙盒门禁）
 const agentRouter = require('./src/agent-router');
+// v2.2.3-b 第 2 批：他者来信本地网关与访客存储（默认关闭，仅在 peerGatewayEnabled===true 时按需实例化）
+const { createVisitorStore } = require('./src/peer-visitors');
+const { createPeerGateway } = require('./src/peer-gateway');
 
 /* brain 是会被重建的（config-set-key 换 key 时新造一个），所以每样依赖的注入
    都收在这一个函数里。以前只有 wardrobe 在这里绑，tracker 若另处再绑一次，
@@ -118,6 +121,32 @@ let proactiveAuditLog = null;
 const motionUi = { bubble: false, talking: false, chatBusy: false, hidden: false };
 let keyEncrypted = false;   // 面板要如实显示「已加密 / 明文降级」，不吹安全状态
 let researchService = null;
+let peerGateway = null;
+let peerVisitorStore = null;
+
+// v2.2.3-b 第 2 批：主进程共享对话单飞调度器（chat-send / proactive / peer-gateway 三路互斥）
+// - owner（!proactive）：若访客正在说话则排队等其结束（不 abort 访客）；若同行 owner 则维持既有 seq 即时打断（NEW-P1）；
+// - peer-gateway（visitor）：遇任意对话占线均排队串行等待（不与主路并发写 history）；
+// - proactive（主动搭话）：遇忙直接跳过，绝不排队、不 abort、不 commit、不记失败审计。
+let activeConvKind = null;   // null | 'owner' | 'visitor' | 'proactive'
+const convIdleWaiters = [];
+async function waitForConvCondition(kind, pred) {
+  while (!pred()) {
+    await new Promise((resolve) => {
+      convIdleWaiters.push({ kind, pred, resolve });
+    });
+  }
+}
+function notifyConvWaiters() {
+  for (let i = 0; i < convIdleWaiters.length; i++) {
+    const w = convIdleWaiters[i];
+    if (w && w.pred()) {
+      convIdleWaiters.splice(i, 1);
+      w.resolve();
+      return;
+    }
+  }
+}
 let creativeStore = null;
 let creativeSession = null;
 
@@ -378,7 +407,16 @@ ipcGuard.handle('chat-send', async (e, text, opts) => {
   const offer = (opts && opts.proactive && opts.offer) || null;
   const proactive = !!offer;
   if (proactive && !validOffer(offer)) return { ok: false, declined: true };
+  // 🔴 v2.2.3-b 第 2 批：主动搭话遇忙直接跳过，绝不排队、不打断正在进行的人/访客对话、不 commit
+  if (proactive && (activeConvKind !== null || motionUi.chatBusy === true)) {
+    return { ok: false, skipped: true, reason: 'busy_with_conversation' };
+  }
+  // 主人说话遇到访客正在说话时排队等待，绝不 abort 访客对话；无访客占线时保持既有同源 seq 打断语义（NEW-P1）
+  if (!proactive && activeConvKind === 'visitor') {
+    await waitForConvCondition('owner', () => activeConvKind !== 'visitor');
+  }
   const mySeq = ++chatSendSeq;
+  activeConvKind = proactive ? 'proactive' : 'owner';
   motionUi.chatBusy = true;
   syncMotionBlock('chat');
   brain.abort();
@@ -438,6 +476,7 @@ ipcGuard.handle('chat-send', async (e, text, opts) => {
         }
       }
     }
+    // 🔴 v2.2.3-b 反冒充红线：chat-send 绝不透传渲染层 opts.peerEnvelope，peerEnvelope 只准由本地网关注入
     const res = await brain.ask(offer ? offer.reason : text, (delta) => {
       broadcastToWindows('chat-delta', delta);   // 流式增量：她身边与对话窗都要听得见
     }, { proactive, proactiveHint: offer && offer.hint,
@@ -566,9 +605,13 @@ ipcGuard.handle('chat-send', async (e, text, opts) => {
     };
   } finally {
     if (mySeq === chatSendSeq) {
+      if (activeConvKind === 'owner' || activeConvKind === 'proactive') {
+        activeConvKind = null;
+      }
       motionUi.chatBusy = false;
       syncMotionBlock('chat-done');
       scheduleProactiveCheck(proactiveBaseMs());
+      notifyConvWaiters();
     }
   }
 });
@@ -795,6 +838,14 @@ function checkAndPushProactive() {
   //   ⚠️ 位置必须在上面的 recordIdle 之后：只挡「开口」，不挡「感知与内稳态」。
   if (inAuthFailureBackoff()) {
     scheduleProactiveCheck(AUTH_FAILURE_BACKOFF_MS);
+    return;
+  }
+
+  // v2.2.3-b 第 2 批：当前正在与人或访客对话时，主动搭话派发前直接跳过并重排（不挡上面 recordIdle）
+  const convBusy = (typeof motionUi !== 'undefined' && motionUi && motionUi.chatBusy === true)
+    || (typeof activeConvKind !== 'undefined' && activeConvKind !== null);
+  if (convBusy) {
+    scheduleProactiveCheck(OFFER_RETRY_MS);
     return;
   }
 
@@ -1032,7 +1083,17 @@ ipcGuard.handle('chat-history', () => {
     //   而不是伪装成一条已被回应的普通发言。不给这个字段，渲染层就只能靠猜
     //   （比如「下一条不是 assistant ⇒ 这条没人接」），那是推断不是事实。
     bedside: m.bedside === true,
-    t: Number.isFinite(m.t) ? m.t : null
+    t: Number.isFinite(m.t) ? m.t : null,
+    // v2.2.3-b：仅访客条目附加最小白名单 sender；普通主人/初澜消息保持严格 8 字段投影
+    ...(m.sender && m.sender.kind === 'visitor'
+      ? {
+          sender: {
+            kind: 'visitor',
+            peerId: m.sender.peerId || null,
+            displayName: m.sender.displayName || m.sender.peerId || '访客'
+          }
+        }
+      : {})
   }));
 });
 
@@ -1590,7 +1651,87 @@ app.whenReady().then(() => {
     console.warn('[Security] 权限闸门安装失败：当前 Electron 版本的 session 不支持 handler');
   }
 
+// v2.2.3-b 第 2 批：他者来信本地网关启停（默认关闭，未开启时连 createPeerGateway 都不调用、绝不绑端口）
+async function startPeerGatewayIfEnabled() {
+  if (!cfg || cfg.peerGatewayEnabled !== true) return null;
+  if (peerGateway) return peerGateway;
+  try {
+    peerVisitorStore = createVisitorStore({
+      dataDir: app.getPath('userData'),
+      getSS
+    });
+    const gwPort = Number.isInteger(cfg.peerGatewayPort) ? cfg.peerGatewayPort : 38741;
+    const gw = createPeerGateway({
+      host: '127.0.0.1',
+      port: gwPort,
+      visitorStore: peerVisitorStore,
+      getWindowNo: () => (brain && brain.memory && brain.memory.data ? brain.memory.data.windowNo : null),
+      onMessage: async (envelope, ctx) => {
+        if (!brain || !brain.ready) {
+          return { ok: false, reply: '', errorType: 'BRAIN_NOT_READY' };
+        }
+        const sender = (envelope && envelope.payload && envelope.payload.sender) || {};
+        const peerId = sender.peerId || 'unknown';
+        const displayName = sender.displayName || peerId;
+        await waitForConvCondition('visitor', () => activeConvKind === null);
+        activeConvKind = 'visitor';
+        motionUi.chatBusy = true;
+        syncMotionBlock('peer-chat');
+        // 🔴 广播只传展示需要的字段，严禁夹带结构化 sender 对象防渲染层伪造身份
+        broadcastToWindows('peer-visitor-inbound', {
+          peerId,
+          displayName,
+          text: String((envelope && envelope.text) || '')
+        });
+        try {
+          const res = await brain.ask(
+            envelope.text,
+            (delta) => {
+              if (ctx && typeof ctx.emitDelta === 'function') ctx.emitDelta(delta);
+              broadcastToWindows('chat-delta', delta);
+            },
+            { peerEnvelope: envelope, signal: ctx && ctx.signal }
+          );
+          if (res && res.wearChanged) pushWardrobe();
+          if (res && res.windowClosed && trigger && brain && brain.subjectState) {
+            trigger.updateTraits(brain.subjectState.values);
+          }
+          broadcastToWindows('chat-history-changed', { reason: 'peer-visitor' });
+          if (!(res && res.slept === true)) {
+            broadcastToWindows('peer-visitor-reply-done', {
+              peerId,
+              text: String((res && res.text) || '')
+            });
+          }
+          return {
+            ok: res ? res.ok !== false : true,
+            reply: String((res && res.text) || ''),
+            slept: Boolean(res && res.slept === true),
+            deferred: Boolean(res && res.deferred === true),
+            status: (res && res.status) || null,
+            messageId: (res && res.messageId) || null
+          };
+        } finally {
+          if (activeConvKind === 'visitor') activeConvKind = null;
+          motionUi.chatBusy = false;
+          syncMotionBlock('chat-done');
+          scheduleProactiveCheck(proactiveBaseMs());
+          notifyConvWaiters();
+        }
+      }
+    });
+    await gw.start();
+    peerGateway = gw;
+    return peerGateway;
+  } catch (e) {
+    console.error('[PeerGateway] 启动失败，主程序继续运行:', e && e.message);
+    peerGateway = null;
+    return null;
+  }
+}
+
   createWindow();
+  void startPeerGatewayIfEnabled();
 
   /* 🔴 2026-10-19：系统从 Modern Standby / 休眠回来后对齐主动搭话的调度。
    *
@@ -1657,6 +1798,10 @@ app.on('before-quit', () => {
     tray = null;
   }
   if (powerMonitorSource && typeof powerMonitorSource.stop === 'function') powerMonitorSource.stop();
+  if (peerGateway) {
+    try { void peerGateway.stop(); } catch {}
+    peerGateway = null;
+  }
   saveChatBoundsImmediate();
   if (brain && typeof brain.flushAll === 'function') brain.flushAll();
 });
@@ -1675,6 +1820,10 @@ const handleShutdownSignal = () => {
   if (signalShuttingDown) return;
   signalShuttingDown = true;
   appQuitting = true;
+  if (peerGateway) {
+    try { void peerGateway.stop(); } catch {}
+    peerGateway = null;
+  }
   try { if (brain && typeof brain.flushAll === 'function') brain.flushAll(); } catch {}
   try { app.quit(); } catch {}
 };
