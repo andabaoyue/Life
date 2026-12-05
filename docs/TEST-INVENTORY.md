@@ -216,6 +216,7 @@ node test/v223b-visitor-data-layer.test.js # 20 项：v2.2.3-b 第 1 批访客�
 node test/v223b-visitor-ui.test.js # 14 项：v2.2.3-b 第 3 批访客 UI 层门禁（ui-chat-render.js decideBubble/bubbleView 识别 visitor 与仅名字无等级后缀铭牌/首字 Unicode 安全切片/visitor+bedside 与 visitor+bridge 透传/synthetic 与 assistant 边界守卫/owner 与 assistant 反向对照/零伪造时间戳/纯函数边界守卫/chat.js buildBubble 真实 DOM 渲染与防注入+反向对照/style.css 左侧 .b-visitor 专属色守卫/UI 层零接线隔离）
 node test/v223b-peer-wiring.test.js # 16 项：v2.2.3-b 第 2 批访客接线层正反双向门禁（默认关闭 peerGatewayEnabled=false 零调用零绑端口/端口占用启动降级不崩溃/开启开关真实 HTTP→gateway→brain.ask→memory→关窗总结完整端到端/turnsInWindow 进 100 轮/LLM 前缀与四瞬时槽零泄露/allostasisPrior 保护与 updateOnInteractionTurn 放行/chat-history 白名单透出/重逢附带期间来访摘要/睡眠留置立即返回 sleeping_bedside 不唤醒/不调 takeReunionNote 与不吞 visionPick/渲染层伪造 peerEnvelope 忽略/访客不触发 agentTrigger/并发互斥与 proactive 遇忙跳过/UI 广播无 sender 对象与 before-quit 停机）
 node test/v223-summary-skeleton-sync.test.js # 5 项：v2.2.3 关窗小结 SUMMARY_SYS 提示词与 JSON 骨架双向同步门禁（合法 JSON / 散文 windowSynthesis.xxx→骨架正向差集与「整块省略」规则化豁免 / 选项 A moodTone 不入骨架守卫 / 去注释骨架→brain-window-pipeline.js 反向消费点检查 / 3/3 变异判别力自检）
+node test/v223c-speaker-switch-note.test.js # 12 项：v2.2.3-c 发言人切换提醒门禁（纯用户历史零输出不误报/visitor→owner 注入切换提醒且点名来访者/🔴 文案不含「主人」所有权词并使用「用户」称呼/用户已接话后不再重复提醒 K=1 防噪音/中间夹 synthetic 主动搭话仍识别上一位访客/bedside 留置被跳过判据仍落访客/访客轮不注入/空历史与 memory 缺失与 history 为 null 三种异常安全返回空串不抛异常/调用后 systemText 与 history 逐字节不变护前缀缓存）
 node test/docs.test.js           # 它负责数上面几个的数字，所以不给它自己标项数
 node test/gate-selfcheck.test.js  # 同理：门禁自检，不标项数（只断言 docs.test.js 的调度层设计，不重跑全仓）
 ```

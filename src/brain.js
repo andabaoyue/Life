@@ -1076,6 +1076,62 @@ class Brain {
     });
   }
 
+  /**
+   * v2.2.3-c（2026-12-04）：发言人切换提醒。
+   *
+   * 起因（真实事故）：第 8 窗 r=6（访客哈基米）→ r=7（用户 takina，裸消息，间隔 100 秒）。
+   * `formatMessageForModel` 只给访客消息加 `[来信·名字]`，用户消息是裸的；
+   * 而 `_pendingVisitorVisits` 只在离开 ≥6h 的重逢时才顺带提一句，<6h 直接 clear()。
+   * 结果她看到「[来信·哈基米] …」后面紧跟一条无标记消息，当成还是哈基米在问，
+   * 连问 7 轮才理顺。
+   *
+   * 设计边界（为什么挂在 dynamicBody 而不是改 formatMessageForModel）：
+   *   1. **不破前缀缓存**：dynamicBody 拼在当轮 tail，历史与 systemText 一字节不改。
+   *      （对照：给所有用户消息加前缀会让升级后当前窗破一次缓存，且每句都带括号。）
+   *   2. **零旧测冲击**：无访客时严格返回 ''，现有请求逐字节不变。
+   *   3. **不依赖易失内存**：直接扫已持久化的 memory.data.history，
+   *      绕开 `_pendingVisitorVisits`（<6h 被 clear、重启即丢）的盲区。
+   *
+   * ⚠️ 调用时机：必须在 `memory.append('user', …)` **之前**（与 build 同一拍）。
+   *    此时历史末条 user 是上一轮，正好用来判断「刚才是谁在说话」。
+   *
+   * @returns {string} 提醒行或 ''
+   */
+  _buildSpeakerSwitchNote() {
+    try {
+      const hist = (this.memory && Array.isArray(this.memory.data && this.memory.data.history))
+        ? this.memory.data.history : null;
+      if (!hist || hist.length === 0) return '';
+
+      // 倒查最近 K 条非 synthetic 的 user（不含本轮——本轮尚未 append）。
+      // K=1：只要上一条是访客就提醒；之后连续用户发言不再重复提醒（避免噪音）。
+      const K = 1;
+      const recent = [];
+      for (let i = hist.length - 1; i >= 0 && recent.length < K; i--) {
+        const m = hist[i];
+        if (!m || m.role !== 'user') continue;
+        if (m.synthetic === true) continue;        // 跳过主动搭话
+        if (m.bedside === true) continue;          // 跳过睡着留置（已由 _bedsideNote 署名）
+        recent.push(m);
+      }
+      if (recent.length === 0) return '';
+
+      // 最近一条非 synthetic 的 user 必须是访客，才说明发生了「访客 → 用户」切换。
+      const last = recent[0];
+      if (!(last.sender && last.sender.kind === 'visitor')) return '';
+
+      const name = (typeof last.sender.displayName === 'string' && last.sender.displayName.trim())
+        ? last.sender.displayName.trim()
+        : (last.sender.peerId || '外部来访者');
+
+      return `【发言人切换】上一条来信来自外部来访者「${name}」（来访者消息都带 [来信·名字] 标记）；`
+        + '本轮消息没有该标记，来自平时与你相处的用户，不是来访者。';
+    } catch (e) {
+      // 提醒注入失败绝不影响这一轮对话。
+      return '';
+    }
+  }
+
   _consumePendingVisitorSummary() {
     if (!this._pendingVisitorVisits || this._pendingVisitorVisits.size === 0) return '';
     const parts = [];
@@ -1741,6 +1797,10 @@ class Brain {
     const peerTransientNote = (isVisitor && typeof peerEnv.transientContext === 'string' && peerEnv.transientContext.trim())
       ? peerEnv.transientContext.trim()
       : '';
+    // v2.2.3-c：发言人切换提醒。仅「正常用户轮」才需要——
+    //   访客轮自带 [来信·名字] 前缀、主动搭话轮不涉及谁在说话，都不注入。
+    //   挂这里（而非 formatMessageForModel）是为了不碰历史字节，护前缀缓存。
+    const speakerSwitchNote = (!isVisitor && !proactive) ? this._buildSpeakerSwitchNote() : '';
     const dynamicBody = [
       currentSelf,
       involuntarySnippet,
@@ -1750,6 +1810,7 @@ class Brain {
       isVisitor ? '' : sandboxInventoryNote,
       isVisitor ? '' : sandboxNotice,
       localOfflineNotice,
+      speakerSwitchNote,
       peerTransientNote
     ].filter(Boolean).join('\n\n');
     // v0.9.9: 瞬时上下文挂在 user 尾部是护缓存的必要设计，但必须标明程序注入身份 ——

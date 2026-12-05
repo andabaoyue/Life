@@ -102,10 +102,8 @@ const EXCLUDE = [
   ['V0.9.2-SYSTEM-AUDIT-REPORT.md', 'v0.9.2 系统审计；含前任工程开发机绝对路径'],
   ['V0.9.5.3-CODEX-FINDINGS-FIX-REPORT.md', 'v0.9.5.3 内部评审修复报告，非交付物'],
   ['V0.9.5.3-SECOND-REVIEW-REPORT.md', 'v0.9.5.3 内部二次评审报告，非交付物'],
-  ['V1.0-CHIBI-PIXEL-ACCEPTANCE-AUDIT.md', 'v1.0 像素验收审计；含开发机绝对路径'],
-  ['V1.0-CHIBI-PIXEL-REVERIFICATION-REPORT.md', 'v1.0 像素复验报告，非交付物'],
-  ['V1.0-CHIBI-PIXEL-REVERIFICATION-2-REPORT.md', 'v1.0 像素复验报告（第二次），非交付物'],
-  ['chulan_V3.1_讨论方案.md', '主体外观方案讨论稿；含开发机绝对路径'],
+  // ⚠️ 2026-12-06：V1.0-CHIBI-PIXEL-*（3 份）与 chulan_V3.1_讨论方案.md 已归档至 docs/agent/{audits,reports}/，
+  //    由下方 `'docs/agent/**'` 统一挡在公开集之外；同步摘除旧根路径规则以免触发 deadRules。
   ['chulan_subject_framework_spec_REVIEW.md', '主体框架规格评审稿；含开发机绝对路径'],
   ['P2诊断更正_self-ledger.md', 'Self-Ledger 诊断更正过程稿，非交付物'],
   ['Life-实验有效性修复-第二阶段.md', '实验有效性修复过程稿（第二阶段），非交付物'],

@@ -36,8 +36,8 @@
 
 | 文档 | 说明 |
 | :--- | :--- |
-| [`CHULAN-PORTRAIT-REQUIREMENTS.md`](CHULAN-PORTRAIT-REQUIREMENTS.md) | 初澜 64×80 桌宠立绘、动作序列、SpriteSheet 与分层拆件规范 |
-| [`ASSET-GENERATION-GUIDE.md`](ASSET-GENERATION-GUIDE.md) | 立绘生成提示词、抠图流程与资产制作工作流 |
+| [`CHULAN-PORTRAIT-REQUIREMENTS.md`](CHULAN-PORTRAIT-REQUIREMENTS.md) | 初澜 64×80 桌宠立绘、分层换装、动作互动、像素技法与 11 项门禁总规范（v2.0） |
+| [`ASSET-GENERATION-GUIDE.md`](ASSET-GENERATION-GUIDE.md) | 面向用户/贡献者的单图兜底、抠图、开源像素制作与衣柜槽位接入指南 |
 
 ## 历史归档
 
