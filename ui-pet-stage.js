@@ -28,8 +28,15 @@
     ]
   };
   const STATES = ['idle', 'happy', 'curious', 'thinking', 'sleepy', 'embarrassed', 'annoyed', 'sad'];
-  const PET_BASE_W = 64;
   const PIXEL_PREVIEW = true;
+  const PetDisplaySize = (typeof window !== 'undefined' && window.PetDisplaySize) || null;
+  const PET_SIZE_STORAGE_KEY = (PetDisplaySize && PetDisplaySize.STORAGE_KEY) || 'life.device.petSizePreset';
+  const BASE_PIXEL_SRC = 'assets/character/base/base_pixel_chibi.png';
+  const BLINK_PRELOAD_SRCS = [
+    'assets/character/base/base_pixel_chibi_blink_half.png',
+    'assets/character/base/base_pixel_chibi_blink_closed.png'
+  ];
+  const blinkImageCache = new Map();
   const DRAG_IDLE_MS = 2500;
   const PANEL_DRAG_SKIP = 'button, input, select, textarea, option, .pnav-item, .memlist, .wd-slots, .wd-presets, .stats, #wdSuggest, #logClose'
     + ', #researchBody, .r-trait-card, .r-table-container, .r-rounds-list, .r-seg-tabs, .r-subtabs, .r-toolbar';
@@ -56,12 +63,93 @@
     let middleTimer = null;
     let lastIgnoreMouse = false;
     let fallbackBlinkTimer = null;
+    let currentSizePreset = readSavedSizePreset();
+    let lastDisplayMetrics = null;
+    let dprMediaCleanup = null;
+
+    function readSavedSizePreset() {
+      let raw = null;
+      try {
+        if (typeof localStorage !== 'undefined') raw = localStorage.getItem(PET_SIZE_STORAGE_KEY);
+      } catch {}
+      return PetDisplaySize ? PetDisplaySize.normalizePreset(raw) : (raw || 'auto');
+    }
+
+    function writeSavedSizePreset(preset) {
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem(PET_SIZE_STORAGE_KEY, preset);
+      } catch {}
+    }
+
+    function preloadBlinkFrames() {
+      if (!PIXEL_PREVIEW || typeof Image === 'undefined') return;
+      for (const url of BLINK_PRELOAD_SRCS) {
+        if (blinkImageCache.has(url)) continue;
+        const im = new Image();
+        im.src = url;
+        blinkImageCache.set(url, im);
+      }
+    }
 
     function applyPetSize() {
-      if (pet) pet.style.width = PET_BASE_W + 'px';
-      if (PIXEL_PREVIEW) document.body.classList.add('pixel-sprite');
+      const availWidth = (typeof window !== 'undefined' && window.screen && window.screen.availWidth) || 1536;
+      const availHeight = (typeof window !== 'undefined' && window.screen && window.screen.availHeight) || 824;
+      const dpr = (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0)
+        ? window.devicePixelRatio
+        : 1;
+      const metrics = PetDisplaySize
+        ? PetDisplaySize.computePetDisplaySize({ availWidth, availHeight, dpr, preset: currentSizePreset })
+        : { width: 96, height: 120, preset: 'auto', deviceClass: 'desktop', maxSafeWidth: 160, dpr, usePixelated: false };
+      lastDisplayMetrics = metrics;
+      if (pet) {
+        pet.style.width = metrics.width + 'px';
+        pet.dataset.sizePreset = metrics.preset;
+      }
+      if (PIXEL_PREVIEW) {
+        document.body.classList.add('pixel-sprite');
+        document.body.classList.toggle('pixel-crisp', !!metrics.usePixelated);
+      }
+      preloadBlinkFrames();
+      return metrics;
     }
-    if (PIXEL_PREVIEW) document.body.classList.add('pixel-sprite');
+
+    function watchDprChanges() {
+      if (dprMediaCleanup) {
+        dprMediaCleanup();
+        dprMediaCleanup = null;
+      }
+      if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+      const curDpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+      const mq = window.matchMedia(`(resolution: ${curDpr}dppx)`);
+      const onChange = () => {
+        applyPetSize();
+        relayout();
+        watchDprChanges();
+      };
+      if (typeof mq.addEventListener === 'function') {
+        mq.addEventListener('change', onChange, { once: true });
+        dprMediaCleanup = () => mq.removeEventListener('change', onChange);
+      } else if (typeof mq.addListener === 'function') {
+        mq.addListener(onChange);
+        dprMediaCleanup = () => mq.removeListener(onChange);
+      }
+    }
+
+    function setPetSizePreset(preset) {
+      currentSizePreset = PetDisplaySize ? PetDisplaySize.normalizePreset(preset) : (preset || 'auto');
+      writeSavedSizePreset(currentSizePreset);
+      const metrics = applyPetSize();
+      relayout();
+      return metrics;
+    }
+
+    function cyclePetSizePreset() {
+      const next = PetDisplaySize ? PetDisplaySize.nextPreset(currentSizePreset) : 'auto';
+      return setPetSizePreset(next);
+    }
+
+    applyPetSize();
+    watchDprChanges();
 
     function playFrames(el, frames, fps, baseFrames) {
       if (!Array.isArray(frames) || frames.length === 0) return () => {};
@@ -84,8 +172,11 @@
     }
 
     function updateSpriteAnim(state) {
-      if (!PIXEL_PREVIEW) return;
       if (currentFrameStopper) { currentFrameStopper(); currentFrameStopper = null; }
+      if (PIXEL_PREVIEW) {
+        // v2.0 方案 A + L2 眨眼：像素模式停用旧 64×80 四帧定时器，由 AnimationController + DomAnimationRenderer 统一驱动
+        return;
+      }
       const frames = CHIBI_FRAMES[state] || CHIBI_FRAMES.idle;
       const baseFrames = CHIBI_BASE_FRAMES[state] || CHIBI_BASE_FRAMES.idle;
       const fps = state === 'walking' ? 6 : 2;
@@ -122,33 +213,52 @@
       layerSrcs = layers || [];
       if (!layerSrcs.length && !PIXEL_PREVIEW) return showFallbackSprite();
 
-      const srcs = [
-        PIXEL_PREVIEW ? 'assets/character/base/base_pixel_chibi.png' : 'assets/character/base/base.png',
-        ...layerSrcs.map(l => l.src)
+      preloadBlinkFrames();
+
+      const renderItems = [
+        { src: PIXEL_PREVIEW ? BASE_PIXEL_SRC : 'assets/character/base/base.png', z: 5, slot: 'base', isBase: true }
       ];
-      const imgs = srcs.map(src => new Promise((res, rej) => {
+      for (const l of layerSrcs) {
+        if (!l || !l.src) continue;
+        if (l.backSrc) {
+          renderItems.push({
+            src: l.backSrc,
+            z: Number.isFinite(l.backZ) ? l.backZ : 1,
+            slot: l.slot || 'unknown',
+            sublayer: 'back',
+            isBase: false
+          });
+        }
+        renderItems.push({
+          src: l.src,
+          z: l.z,
+          slot: l.slot || 'unknown',
+          sublayer: l.backSrc ? 'front' : null,
+          isBase: false
+        });
+      }
+      renderItems.sort((a, b) => (a.z || 0) - (b.z || 0));
+
+      const imgs = renderItems.map(item => new Promise((res, rej) => {
         const im = new Image();
         im.onload = () => res();
-        im.onerror = () => rej(new Error(src));
-        im.src = src;
+        im.onerror = () => rej(new Error(item.src));
+        im.src = item.src;
       }));
 
       Promise.all(imgs).then(() => {
         if (gen !== wardrobeApplyGen) return;
         if (currentFrameStopper) { currentFrameStopper(); currentFrameStopper = null; }
         layerBox.replaceChildren();
-        srcs.forEach((src, i) => {
+        renderItems.forEach((item) => {
           const im = document.createElement('img');
-          im.src = src;
+          im.src = item.src;
           im.draggable = false;
           im.alt = '';
-          im.className = i === 0 ? 'layer base' : 'layer';
-          if (i === 0) {
-            im.dataset.slot = 'base';
-          } else {
-            im.style.zIndex = String(layerSrcs[i - 1].z);
-            im.dataset.slot = layerSrcs[i - 1].slot || 'unknown';
-          }
+          im.className = item.isBase ? 'layer base' : 'layer';
+          im.style.zIndex = String(item.z);
+          im.dataset.slot = item.slot;
+          if (item.sublayer) im.dataset.sublayer = item.sublayer;
           layerBox.appendChild(im);
         });
         const animRenderer = getAnimRenderer();
@@ -319,6 +429,10 @@
     }
 
     function disposeStage() {
+      if (dprMediaCleanup) {
+        dprMediaCleanup();
+        dprMediaCleanup = null;
+      }
       if (fallbackBlinkTimer) {
         clearInterval(fallbackBlinkTimer);
         fallbackBlinkTimer = null;
@@ -333,6 +447,10 @@
       STATES,
       DRAG_IDLE_MS,
       applyPetSize,
+      getPetSizePreset: () => currentSizePreset,
+      setPetSizePreset,
+      cyclePetSizePreset,
+      getPetDisplayMetrics: () => lastDisplayMetrics,
       playFrames,
       updateSpriteAnim,
       setState,

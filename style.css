@@ -20,7 +20,7 @@ body.preview { background: linear-gradient(160deg,#2b2f4a,#4a3b5c); }
   left: 50%;
   bottom: 52px;
   transform: translateX(-50%);
-  width: 64px;
+  width: 96px;
   cursor: grab;
   transition: opacity .2s;
 }
@@ -112,6 +112,7 @@ body.outline #sprite {
   position: relative;   /* 必须显式声明：#figure 带 transform，
                            不设的话绝对定位的图层会越过容器去贴 #figure，
                            base 撑出的高度就和图层对不上 */
+  isolation: isolate;   /* 建立独立层叠上下文，确保全正数 z-index 稳定生效 */
 }
 #layers .layer {
   display: block;
@@ -119,6 +120,10 @@ body.outline #sprite {
   pointer-events: none;
   transform-origin: 50% 100%;
   will-change: transform;
+}
+#layers .layer.base {
+  position: relative;   /* 必须设为 relative，否则 z-index: 5 无效、hair_back(z=1) 会压到素体前面 */
+  z-index: 5;
 }
 #layers .layer:not(.base) {
   position: absolute;
@@ -1315,8 +1320,10 @@ body.showlog #bubble { display: none !important; }
 @keyframes streamPulse { 50% { opacity: 0; } }
 @keyframes cursor-blink { 50% { opacity: 0; } }
 
-/* v1.0 像素换代（休眠挂钩）：像素精灵用最近邻渲染，禁抗锯齿（等 body.pixel-sprite 激活） */
-body.pixel-sprite #sprite, body.pixel-sprite #layers img { image-rendering: pixelated; }
+/* v1.0 像素换代（休眠挂钩）：仅当物理缩放比严格命中 >=1x 整数倍时开启最近邻渲染，缩小/非整数倍自动走平滑缩图 */
+body.pixel-sprite.pixel-crisp #sprite, body.pixel-sprite.pixel-crisp #layers img { image-rendering: pixelated; }
+/* 分层像素模式下采用 L2 真实眼部差分，禁用旧 CSS scaleY(.94) 整体压扁假眨眼 */
+body.pixel-sprite #pet.blink #layers { animation: none; }
 
 /* ===== 真·终局块（v1.0 排版总令 · 2026-10 四修）====="
    血泪教训：上一个「终局块」锚在文件中段（405 行），被 880 行的原规则反超成死条文 ——

@@ -29,23 +29,9 @@ const CRITICAL_ASSETS = ['assets/pet.png'];
 const LAYER_ASSETS = [
   'assets/character/base/base.png',
   'assets/character/base/base_pixel_chibi.png',
-  // 帧动画：四个动作各 4 帧，与 ui-pet-stage.js 的帧表逐项对应
-  'assets/character/anim/idle/idle_0.png',
-  'assets/character/anim/idle/idle_1.png',
-  'assets/character/anim/idle/idle_2.png',
-  'assets/character/anim/idle/idle_3.png',
-  'assets/character/anim/walk/walk_0.png',
-  'assets/character/anim/walk/walk_1.png',
-  'assets/character/anim/walk/walk_2.png',
-  'assets/character/anim/walk/walk_3.png',
-  'assets/character/anim/idle_base/idle_base_0.png',
-  'assets/character/anim/idle_base/idle_base_1.png',
-  'assets/character/anim/idle_base/idle_base_2.png',
-  'assets/character/anim/idle_base/idle_base_3.png',
-  'assets/character/anim/walk_base/walk_base_0.png',
-  'assets/character/anim/walk_base/walk_base_1.png',
-  'assets/character/anim/walk_base/walk_base_2.png',
-  'assets/character/anim/walk_base/walk_base_3.png',
+  // L2 眨眼局部差分底模（睁眼复用 base_pixel_chibi.png，半睁与闭眼独立出图）
+  'assets/character/base/base_pixel_chibi_blink_half.png',
+  'assets/character/base/base_pixel_chibi_blink_closed.png',
 ];
 
 /**
@@ -88,18 +74,20 @@ function checkAssets(rootDir, catalog) {
     }
   }
 
-  // 3. 若提供衣柜 CATALOG，检查所有已登记配件图层文件
+  // 3. 若提供衣柜 CATALOG，检查所有已登记配件图层文件（含双层前后拆图）
   if (catalog && typeof catalog === 'object') {
     for (const [itemId, item] of Object.entries(catalog)) {
       if (!item || typeof item.file !== 'string') {
         continue;
       }
-      const file = item.file;
-      const relPath = `assets/character/${file}`;
-      const fullPath = path.join(baseDir, relPath);
-      if (!fs.existsSync(fullPath)) {
-        missing.push(relPath);
-        warnings.push(`衣柜图层缺失：assets/character/${file}（${itemId}）`);
+      const filesToCheck = [...new Set([item.file, item.frontFile, item.backFile].filter(f => typeof f === 'string' && f.length > 0))];
+      for (const file of filesToCheck) {
+        const relPath = `assets/character/${file}`;
+        const fullPath = path.join(baseDir, relPath);
+        if (!fs.existsSync(fullPath)) {
+          missing.push(relPath);
+          warnings.push(`衣柜图层缺失：assets/character/${file}（${itemId}）`);
+        }
       }
     }
   }

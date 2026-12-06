@@ -51,7 +51,7 @@ const SLOTS = [
   // v1.0：发型放开为自由可脱槽位（身份由发色承载，不由槽位承载）。
   // emptyLabel 给「无发素体形态」一个如实说法，避免穿着块写成「（没穿）」——
   // 那会让模型把"没戴的发型"当成一件没穿的衣服，与 persona 的头发描述打架。
-  { id: 'hair',          z: 10, name: '发型', emptyLabel: '（无发／素体形态）' },
+  { id: 'hair',          z: 48, backZ: 1, name: '发型', emptyLabel: '（无发／素体形态）' },
   { id: 'socks',         z: 20, name: '袜子' },
   { id: 'dress',         z: 30, name: '连衣裙' },
   { id: 'top',           z: 31, name: '上装' },
@@ -77,6 +77,7 @@ const CATALOG = {
      （新发型与新部件一律等 §6.7 工作流批量生成入册 —— GPU 管线出整图→切片，
        不零敲碎打地加件） */
   silver_wavy_01: { slot: 'hair', name: '银白微卷长发', file: 'hair/silver_wavy_01.png',
+                    frontFile: 'hair/silver_wavy_01_front.png', backFile: 'hair/silver_wavy_01_back.png',
                     tags: ['默认', '银白', '发梢淡冰蓝'] },
 
   black_bow_01: { slot: 'hairAccessory', name: '右侧黑色蝴蝶结', file: 'hair-accessories/black_bow_01.png',
@@ -388,16 +389,25 @@ class Wardrobe {
     return this.setEquip(it.slot, key);
   }
 
-  /** 渲染层用：按 z 排序的可见图层（跳过空槽） */
+  /** 渲染层用：按 z 排序的可见图层（跳过空槽；支持双层头发 backSrc/backZ） */
   layers() {
     return SLOTS
       .filter(s => this.data.equip[s.id])
-      .map(s => ({
-        slot: s.id,
-        z: s.z,
-        itemId: this.data.equip[s.id],
-        src: 'assets/character/' + CATALOG[this.data.equip[s.id]].file
-      }))
+      .map(s => {
+        const itemId = this.data.equip[s.id];
+        const it = CATALOG[itemId];
+        const layer = {
+          slot: s.id,
+          z: s.z,
+          itemId,
+          src: 'assets/character/' + (it.frontFile || it.file)
+        };
+        if (it.backFile) {
+          layer.backSrc = 'assets/character/' + it.backFile;
+          layer.backZ = Number.isFinite(s.backZ) ? s.backZ : 1;
+        }
+        return layer;
+      })
       .sort((a, b) => a.z - b.z);
   }
 

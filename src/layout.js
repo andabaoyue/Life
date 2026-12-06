@@ -12,7 +12,7 @@
  * 所以它必须是常量。
  */
 
-const BASE_W = 256;   // v1.0 像素换代：紧凑窗（64×80 原生 ×4 显示档）
+const BASE_W = 256;   // v2.0 跨端自适应紧凑窗（严守 4:5 比例：96×120 自动档下留 154px 气泡余量，128×160 原味 1:1 下留 114px）
 const BASE_H = 320;
 const ASPECT = BASE_H / BASE_W;   // 高/宽，写死
 const MIN_W = 200;

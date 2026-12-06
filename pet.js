@@ -37,7 +37,14 @@ if (typeof DomAnimationRenderer !== 'undefined' && typeof AnimationController !=
     figureElement: figure,
     layersElement: layerBox,
     spriteElement: spriteImg,
-    shadowElement: shadowBox
+    shadowElement: shadowBox,
+    pixelSnap: true,
+    eyeFrameMap: {
+      eye_open: 'assets/character/base/base_pixel_chibi.png',
+      eye_half: 'assets/character/base/base_pixel_chibi_blink_half.png',
+      eye_close: 'assets/character/base/base_pixel_chibi_blink_closed.png',
+      eye_wide: 'assets/character/base/base_pixel_chibi.png'
+    }
   });
 
   animController = new AnimationController({
@@ -171,10 +178,10 @@ const BUBBLE_MIN = 48;    // 一行字 + 上下 padding：再小就不是气泡�
    预览模式的小代价：手动放大后再扭浏览器窗口，手动尺寸会被按比例覆盖 ——
    预览页是测试用的，不是用户界面，这个方向比"两个尺寸各长各的"清楚。 */
 const PET_RATIO = 210 / 340;
-/* v1.0 像素换代·缩放退役（用户拍板）：体型固定、无缩放档 ——
-   立绘宽度恒为 PET_BASE_W；窗口只随面板家族扩收（panel-viewport 收口复位基准），
-   永不因体型而动。像素画铁律：日后显示一律走「原生 × 整数倍」。 */
-const PET_BASE_W = 64;   // v1.0 像素换代：64 原生 1:1（极致精致小巧的掌心桌宠体型，点阵绝对清晰，守住像素整数倍铁律）
+/* v2.0 跨屏/跨端自适应显示尺寸（方案 B）：
+   素材母本恒为 160×200，运行时由 src/pet-display-size.js 依据 screen.availWidth/availHeight + dpr
+   与本机体型档位（life.device.petSizePreset，永不同步跨端数据）解耦计算 CSS 显示宽度，
+   window resize 绝不触动立绘体型。 */
 /* 面板互斥（v1.0 用户实测）：任一满幅面板在场时先收掉其余 —— 不叠层、深底不叠染她 */
 function closeOtherOverlays(keepId) {
   if (keepId !== 'wardrobe') {
@@ -868,6 +875,13 @@ if (act === 'wardrobe') return toggleWardrobe();   // v1.0：衣橱自设置独�
     });
     return;
   }
+  if (act === 'petSize') {
+    if (stageUi && typeof stageUi.cyclePetSizePreset === 'function') {
+      stageUi.cyclePetSizePreset();
+    }
+    updatePetSizeLabel();
+    return;
+  }
   if (act === 'outline') {
     document.body.classList.toggle('outline');
     localStorage.setItem('outline', document.body.classList.contains('outline') ? '1' : '0');
@@ -897,6 +911,17 @@ function updateMenuI18n() {
     if (el) el.textContent = t(key);
   }
   updatePinLabel();
+  updatePetSizeLabel();
+}
+
+function updatePetSizeLabel() {
+  const el = document.getElementById('menuPetSize');
+  if (!el) return;
+  const preset = (stageUi && typeof stageUi.getPetSizePreset === 'function')
+    ? stageUi.getPetSizePreset()
+    : 'auto';
+  const presetLabel = t('menu.petSize.' + preset, preset);
+  el.textContent = t('menu.petSize', { preset: presetLabel });
 }
 
 function updatePinLabel() {

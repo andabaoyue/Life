@@ -191,5 +191,114 @@ function createMockElement(tag, id = '') {
   });
 })();
 
+/* ---------- 3. pixelSnap 整像素吸附与 L2 眨眼差异帧切换 ---------- */
+(() => {
+  const mockPet = createMockElement('div', 'pet');
+  const mockFigure = createMockElement('div', 'figure');
+  const mockLayers = createMockElement('div', 'layers');
+  const mockSprite = createMockElement('img', 'sprite');
+  const mockShadow = createMockElement('div', 'shadow');
+  mockFigure.classList.add('layered');
+
+  const baseImg = createMockElement('img');
+  baseImg.classList.add('layer', 'base');
+  baseImg.dataset.slot = 'base';
+  baseImg.src = 'assets/character/base/base_pixel_chibi.png';
+
+  const hairBack = createMockElement('img');
+  hairBack.classList.add('layer');
+  hairBack.dataset.slot = 'hair';
+
+  const hairFront = createMockElement('img');
+  hairFront.classList.add('layer');
+  hairFront.dataset.slot = 'hair';
+
+  mockLayers.appendChild(hairBack);
+  mockLayers.appendChild(baseImg);
+  mockLayers.appendChild(hairFront);
+
+  const pxRenderer = new DomAnimationRenderer({
+    petElement: mockPet,
+    figureElement: mockFigure,
+    layersElement: mockLayers,
+    spriteElement: mockSprite,
+    shadowElement: mockShadow,
+    pixelSnap: true,
+    eyeFrameMap: {
+      eye_open: 'assets/character/base/base_pixel_chibi.png',
+      eye_half: 'assets/character/base/base_pixel_chibi_blink_half.png',
+      eye_close: 'assets/character/base/base_pixel_chibi_blink_closed.png',
+      eye_wide: 'assets/character/base/base_pixel_chibi.png'
+    }
+  });
+
+  check('pixelSnap: true 对位移做整像素吸附且禁用亚像素旋转与缩放（含双层头发零旋转）', () => {
+    pxRenderer.render({
+      state: 'walk',
+      body: { scaleX: 1.003, scaleY: 1.011, translateX: 0.6, translateY: -3.4, rotate: 1.25 },
+      hair: { rotate: 1.8, origin: '50% 18%' },
+      clothes: { rotate: 0.9, scaleY: 1.008, origin: '50% 45%' },
+      eyes: { state: 'eye_open', openness: 1.0 },
+      shadow: { scaleX: 0.92, opacity: 0.42 }
+    });
+    assert.strictEqual(mockFigure.style.transform, 'translate(1px, -3px)');
+    assert.strictEqual(hairBack.style.transform, undefined);
+    assert.strictEqual(hairFront.style.transform, undefined);
+  });
+
+  check('eyeFrameMap 随 eyes.state 切换 base 图层 L2 眨眼帧（open -> half -> close）', () => {
+    pxRenderer.render({
+      state: 'idle',
+      body: { scaleX: 1, scaleY: 1, translateX: 0, translateY: 0, rotate: 0 },
+      eyes: { state: 'eye_half', openness: 0.45 },
+      shadow: { scaleX: 1, opacity: 0.48 }
+    });
+    assert(baseImg.src.endsWith('base_pixel_chibi_blink_half.png'));
+
+    pxRenderer.render({
+      state: 'sleep',
+      body: { scaleX: 1, scaleY: 1, translateX: 0, translateY: 1, rotate: 0 },
+      eyes: { state: 'eye_close', openness: 0.0 },
+      shadow: { scaleX: 1, opacity: 0.48 }
+    });
+    assert(baseImg.src.endsWith('base_pixel_chibi_blink_closed.png'));
+  });
+
+  check('refreshLayers() 重置 _lastEyeState，换装重建 base 后闭眼态立即同步', () => {
+    baseImg.src = 'assets/character/base/base_pixel_chibi.png';
+    pxRenderer.refreshLayers();
+    assert.strictEqual(pxRenderer._lastEyeState, null);
+    pxRenderer.render({
+      state: 'sleep',
+      body: { scaleX: 1, scaleY: 1, translateX: 0, translateY: 1, rotate: 0 },
+      eyes: { state: 'eye_close', openness: 0.0 },
+      shadow: { scaleX: 1, opacity: 0.48 }
+    });
+    assert(baseImg.src.endsWith('base_pixel_chibi_blink_closed.png'));
+  });
+
+  check('pixelSnap: true 按 dpr 吸附物理整像素（dpr=1.25 时 0.6->0.8px, -3.4->-3.2px）', () => {
+    const dpiRenderer = new DomAnimationRenderer({
+      petElement: mockPet,
+      figureElement: mockFigure,
+      layersElement: mockLayers,
+      spriteElement: mockSprite,
+      shadowElement: mockShadow,
+      pixelSnap: true,
+      getDpr: () => 1.25
+    });
+    dpiRenderer.render({
+      state: 'walk',
+      body: { scaleX: 1, scaleY: 1, translateX: 0.6, translateY: -3.4, rotate: 0 },
+      eyes: { state: 'eye_open', openness: 1.0 },
+      shadow: { scaleX: 1, opacity: 0.48 }
+    });
+    assert.strictEqual(mockFigure.style.transform, 'translate(0.8px, -3.2px)');
+    dpiRenderer.destroy();
+  });
+
+  pxRenderer.destroy();
+})();
+
 console.log('\n' + (failures ? failures + ' 项失败' : 'RenderAdapter 测试全部通过'));
 process.exit(failures ? 1 : 0);

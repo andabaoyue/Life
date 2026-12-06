@@ -528,9 +528,10 @@
           this.motion.walkPhase = (this.motion.walkPhase + deltaSec * stepFreq * Math.PI * 2) % (Math.PI * 2);
 
           const walkSin = Math.sin(this.motion.walkPhase);
-          // 步态重心微幅沉浮（由交替迈步点阵帧主导腿部动效，躯干保持平稳贴地，消除僵硬上下颠簸）
-          bodyTranslateY = -0.5 * Math.abs(walkSin);
-          // 左右微幅摇摆
+          // 方案 A：整像素轻快弹跳步态 + 轻微重心偏移（保持正面不水平镜像以守住右眼泪痣与右侧蝴蝶结）
+          bodyTranslateY = -4.0 * Math.abs(walkSin);
+          bodyTranslateX = 1.0 * walkSin * this.motion.direction;
+          // 左右微幅摇摆（非像素模式保留；pixelSnap 下由渲染器过滤亚像素旋转）
           bodyRotate = 1.0 * walkSin * this.motion.direction;
 
           // 步态相位分类

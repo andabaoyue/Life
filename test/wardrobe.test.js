@@ -296,5 +296,27 @@ check('promptBlock(null) 保持经典向下兼容', (() => {
     wipBlk.includes('你拥有自己的审美与舒适偏好；在疲惫或心绪不合时，你有权温和表达异议或推迟换装。'));
 }
 
+/* ---------- v2.0 双层头发全正数 z-index 契约（零破坏 9 槽位） ---------- */
+(() => {
+  const dir2 = tmp();
+  const wd = new Wardrobe(dir2);
+  const hairSlot = SLOTS.find(s => s.id === 'hair');
+  check('双层头发全正数 z-index 契约（hair_back=1 < base=5 < hair_front=48 < bow=50）',
+    hairSlot && hairSlot.backZ === 1 && hairSlot.z === 48 && hairSlot.z < SLOTS.find(s => s.id === 'hairAccessory').z);
+
+  const hairItem = CATALOG.silver_wavy_01;
+  check('silver_wavy_01 的 frontFile / backFile 在磁盘上真实存在',
+    !!hairItem.frontFile && !!hairItem.backFile
+    && fs.existsSync(path.join(__dirname, '..', 'assets', 'character', hairItem.frontFile))
+    && fs.existsSync(path.join(__dirname, '..', 'assets', 'character', hairItem.backFile)));
+
+  const ls = wd.layers();
+  const hl = ls.find(l => l.slot === 'hair');
+  check('默认 layers() 仍为 7 条且 hair 携带双层前/后发路径与正数 backZ',
+    ls.length === 7 && !!hl && hl.z === 48 && hl.backZ === 1
+    && hl.src.endsWith('silver_wavy_01_front.png')
+    && typeof hl.backSrc === 'string' && hl.backSrc.endsWith('silver_wavy_01_back.png'));
+})();
+
 console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));
 process.exit(failures ? 1 : 0);

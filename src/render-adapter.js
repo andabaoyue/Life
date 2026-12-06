@@ -85,15 +85,37 @@
       this.shadow = opts.shadowElement || (typeof document !== 'undefined' ? document.getElementById('shadow') : null);
 
       this.cachedSlots = new Map();
+      this.pixelSnap = !!opts.pixelSnap;
+      this.getDpr = typeof opts.getDpr === 'function'
+        ? opts.getDpr
+        : () => (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1);
+      this.eyeFrameMap = (opts.eyeFrameMap && typeof opts.eyeFrameMap === 'object') ? { ...opts.eyeFrameMap } : null;
+      this._lastEyeState = null;
+      this._preloadedEyeImages = [];
       this.destroyed = false;
 
+      this._preloadEyeFrames();
       this.refreshLayers();
+    }
+
+    /**
+     * 预加载 L2 眨眼差异帧并保留强引用，避免首次 140ms 眨眼加载闪烁
+     */
+    _preloadEyeFrames() {
+      if (!this.eyeFrameMap || typeof Image === 'undefined') return;
+      const urls = [...new Set(Object.values(this.eyeFrameMap).filter(u => typeof u === 'string' && u.length > 0))];
+      for (const url of urls) {
+        const im = new Image();
+        im.src = url;
+        this._preloadedEyeImages.push(im);
+      }
     }
 
     /**
      * 刷新分层缓存（在衣柜图层切换或重新加载后调用）
      */
     refreshLayers() {
+      this._lastEyeState = null;
       if (!this.layers || typeof this.layers.querySelectorAll !== 'function') return;
       this.cachedSlots.clear();
       const imgs = this.layers.querySelectorAll('img.layer');
@@ -123,14 +145,23 @@
           const ty = Number.isFinite(body.translateY) ? body.translateY : 0;
           const rot = Number.isFinite(body.rotate) ? body.rotate : 0;
 
-          this.figure.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) rotate(${rot.toFixed(2)}deg) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+          if (this.pixelSnap) {
+            // 像素模式：按实时 dpr 吸附到物理整像素位移，禁用小数 scale 与亚像素微角 rotate，防止锯齿抖动与镜像错位
+            const rawDpr = this.getDpr();
+            const dpr = Number.isFinite(rawDpr) && rawDpr > 0 ? rawDpr : 1;
+            const qx = Math.round(tx * dpr) / dpr;
+            const qy = Math.round(ty * dpr) / dpr;
+            this.figure.style.transform = `translate(${qx === 0 ? 0 : qx}px, ${qy === 0 ? 0 : qy}px)`;
+          } else {
+            this.figure.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) rotate(${rot.toFixed(2)}deg) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+          }
 
           if (this.figure.dataset.animState !== state) {
             this.figure.dataset.animState = state;
           }
         }
 
-        // 2. 眼睛表达层（设置属性供 CSS 渲染或表情切图使用）
+        // 2. 眼睛表达层（设置属性并切换 L2 像素眨眼差异帧）
         if (eyes && this.figure) {
           const eyeState = eyes.state || 'eye_open';
           if (this.figure.dataset.eyeState !== eyeState) {
@@ -139,11 +170,19 @@
           if (this.pet && this.pet.style && typeof this.pet.style.setProperty === 'function' && Number.isFinite(eyes.openness)) {
             this.pet.style.setProperty('--eye-openness', eyes.openness.toFixed(3));
           }
+          if (this.eyeFrameMap && eyeState !== this._lastEyeState) {
+            const baseImgs = this.cachedSlots.get('base');
+            const eyeSrc = this.eyeFrameMap[eyeState] || this.eyeFrameMap.eye_open;
+            if (eyeSrc && baseImgs && baseImgs[0]) {
+              baseImgs[0].src = eyeSrc;
+              this._lastEyeState = eyeState;
+            }
+          }
         }
 
-        // 3. 分层服装与头发独立摆动（Layered 模式下）
+        // 3. 分层服装与头发独立摆动（非 pixelSnap 模式下）
         const isLayered = this.figure && this.figure.classList && this.figure.classList.contains('layered');
-        if (isLayered && this.layers) {
+        if (!this.pixelSnap && isLayered && this.layers) {
           // 3.1 头发与发饰层（以头顶为锚点微摆）
           if (hair && Number.isFinite(hair.rotate)) {
             const hairElements = [
@@ -175,7 +214,7 @@
         }
 
         // 4. 单张兜底立绘（Fallback Sprite）
-        if (!isLayered && this.sprite && hair) {
+        if (!this.pixelSnap && !isLayered && this.sprite && hair) {
           const hRot = Number.isFinite(hair.rotate) ? hair.rotate * 0.3 : 0;
           this.sprite.style.transform = `rotate(${hRot.toFixed(2)}deg)`;
         }
@@ -199,6 +238,7 @@
      * 重置所有内联变换与状态标注
      */
     reset() {
+      this._lastEyeState = null;
       try {
         if (this.figure && this.figure.style) {
           this.figure.style.transform = '';
@@ -230,6 +270,7 @@
       this.destroyed = true;
       this.reset();
       this.cachedSlots.clear();
+      this._preloadedEyeImages = [];
     }
   }
 

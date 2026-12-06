@@ -189,7 +189,7 @@ with sync_playwright() as p:
     // 与 src/wardrobe.js 同款：v1.0 发型放开为自由可脱槽位（身份由发色承载，不由槽位承载），
     // 槽位上若标 required 则不许脱空（保留机制，当前 0 个槽位 required）。
     const SLOTS = [
-      {id:'hair',z:10,name:'发型'},{id:'socks',z:20,name:'袜子'},
+      {id:'hair',z:48,backZ:1,name:'发型'},{id:'socks',z:20,name:'袜子'},
       {id:'dress',z:30,name:'连衣裙'},{id:'top',z:31,name:'上装'},
       {id:'bottom',z:32,name:'下装'},{id:'outerwear',z:40,name:'外套'},
       {id:'shoes',z:45,name:'鞋子'},{id:'hairAccessory',z:50,name:'发饰'},
@@ -213,8 +213,12 @@ with sync_playwright() as p:
     }));
     function layers(){
       return SLOTS.filter(s=>window.__wd.equip[s.id])
-        .map(s=>({slot:s.id,z:s.z,itemId:window.__wd.equip[s.id],
-                  src:'assets/character/'+FILE[window.__wd.equip[s.id]]}))
+        .map(s=>{
+          const id=window.__wd.equip[s.id];
+          const layer={slot:s.id,z:s.z,itemId:id,src:'assets/character/'+(id==='silver_wavy_01'?'hair/silver_wavy_01_front.png':FILE[id])};
+          if(id==='silver_wavy_01'){layer.backSrc='assets/character/hair/silver_wavy_01_back.png';layer.backZ=s.backZ;}
+          return layer;
+        })
         .sort((a,b)=>a.z-b.z);
     }
     // 与数据层同款规则：连衣裙不与上装/下装共存，身份件不许脱空
@@ -305,15 +309,17 @@ with sync_playwright() as p:
     check("mock 桥接下页面无 JS 报错", not errs2, "; ".join(errs2[:2]))
     check("图层上屏后进入 layered 模式",
           pg2.evaluate("document.querySelector('#figure').classList.contains('layered')"))
-    check("默认套装渲染出 base + 7 层",
-          pg2.evaluate("document.querySelector('#layers').children.length") == 8,
+    check("默认套装渲染出 base(z=5) + 双层头发 + 其余 6 层（共 9 个 img）",
+          pg2.evaluate("document.querySelector('#layers').children.length") == 9,
           "n=%s" % pg2.evaluate("document.querySelector('#layers').children.length"))
     check("layered 时单图皮套隐藏（不出现重影）",
           not pg2.is_visible("#sprite"))
     z = pg2.evaluate("""[...document.querySelectorAll('#layers .layer:not(.base)')]
-        .map(e => e.style.zIndex)""")
-    check("图层 z 顺序按数据层下发（袜子在鞋之前）",
-          [int(x) for x in z] == sorted(int(x) for x in z) and len(z) == 7, ",".join(z))
+        .map(e => Number(e.style.zIndex))""")
+    base_z = pg2.evaluate("Number(document.querySelector('#layers .layer.base').style.zIndex)")
+    check("图层全正数 z 顺序：hair_back(1) < base(5) < 衣物 < hair_front(48) < 发饰(50)",
+          base_z == 5 and len(z) == 8 and min(z) == 1 and 48 in z and 50 in z and sorted(z) == z,
+          "base=%s z=%s" % (base_z, z))
     check("每张图层都占满画布（同锚点对齐）",
           pg2.evaluate("""(() => {const a=[...document.querySelectorAll('#layers img')];
             const w=a[0].clientWidth;
@@ -399,7 +405,7 @@ with sync_playwright() as p:
           pg2.evaluate("window.__wd.equip.dress") == "gothic_black_01"
           and pg2.evaluate("window.__wd.equip.top") is None)
     n2 = pg2.evaluate("document.querySelectorAll('#layers .layer:not(.base)').length")
-    check("屏幕图层同步为 5 层（默认7 - 上装/下装/外套 + 连衣裙）", n2 == 5, "n=%s" % n2)
+    check("屏幕图层同步为 6 个非素体层（默认 8 - 上装/下装/外套 + 连衣裙，含双层头发）", n2 == 6, "n=%s" % n2)
     check("换装客观汇报迁续：chat.js 承载客观事实行（chatNotice）",
           pg2.evaluate("fetch('chat.js').then(r => r.text()).then(t => t.includes('chatNotice'))"))
     pg2.screenshot(path=_get_screenshot_path("pw_wardrobe_gothic.png"))
@@ -412,24 +418,51 @@ with sync_playwright() as p:
     check("气泡收起后状态回落 idle",
           pg2.evaluate("document.body.dataset.state") == "idle")
 
-    # ---- 运动状态与分层基座解耦验证（P0-A / P1-C / 审查断言补齐）----
+    # ---- 运动状态与方案 A 整像素步态 + 跨屏自适应体型档位验证 ----
     pet_w = pg2.evaluate("document.getElementById('pet').offsetWidth")
-    check("立绘宽度严格为 64px 原生点阵 1:1（守住像素整数倍铁律）", pet_w == 64, "width=%s" % pet_w)
+    expected_auto_w = pg2.evaluate(
+        "window.PetDisplaySize.computePetDisplaySize({ availWidth: screen.availWidth, availHeight: screen.availHeight, dpr: devicePixelRatio, preset: 'auto' }).width"
+    )
+    check("默认 auto 体型按跨屏逻辑像素（avail/dpr）解耦计算（不跟随窗口宽）",
+          abs(pet_w - expected_auto_w) <= 1, "width=%s expected=%s" % (pet_w, expected_auto_w))
+    pg2.set_viewport_size({"width": 1280, "height": 800})
+    pg2.wait_for_timeout(120)
+    pg2.click("#pet", button="right")
+    pg2.wait_for_timeout(150)
+    pg2.click('#menu [data-act="petSize"]')   # auto -> mini
+    pg2.wait_for_timeout(100)
+    pg2.click("#pet", button="right")
+    pg2.wait_for_timeout(150)
+    pg2.click('#menu [data-act="petSize"]')   # mini -> compact (96px on desktop)
+    pg2.wait_for_timeout(120)
+    compact_w = pg2.evaluate("document.getElementById('pet').offsetWidth")
+    saved_preset = pg2.evaluate("localStorage.getItem('life.device.petSizePreset')")
+    check("右键菜单切换体型档位持久化并精确应用 compact=96px",
+          saved_preset == "compact" and abs(compact_w - 96) <= 1,
+          "preset=%s width=%s" % (saved_preset, compact_w))
+    pg2.set_viewport_size({"width": 340, "height": 480})
+    pg2.wait_for_timeout(80)
+    pg2.evaluate("""(() => {
+      const m = document.getElementById('menuPetSize');
+      for (let i = 0; i < 4; i++) m.click();
+      localStorage.removeItem('life.device.petSizePreset');
+    })()""")
+    pg2.wait_for_timeout(80)
     pg2.evaluate("window.__motionCb && window.__motionCb({ state: 'walking', speed: 2, direction: 1, label: '行走' })")
     pg2.wait_for_timeout(150)
     check("运动状态桥接生效（body.dataset.motionState == 'walking'）",
           pg2.evaluate("document.body.dataset.motionState") == "walking")
     base_src = pg2.evaluate("document.querySelector('#layers img[data-slot=\"base\"]').src")
-    check("P0-A 修复：分层步态 base 槽播放素体步态帧（非整装帧）",
-          "walk_base" in base_src and "walk/walk" not in base_src, "base_src=%s" % base_src)
+    check("方案 A：分层走动 base 槽保持纯净 L2 素体基座（绝不混入旧整装 walk 帧）",
+          "base_pixel_chibi" in base_src and "walk/walk" not in base_src, "base_src=%s" % base_src)
     # 模拟脱掉衣物后再次走动：base 槽绝不复活衣物
     pg2.evaluate("window.deskpet.wardrobeSet('dress', null)")
     pg2.wait_for_timeout(200)
     pg2.evaluate("window.__motionCb && window.__motionCb({ state: 'walking', speed: 2, direction: 1, label: '行走' })")
     pg2.wait_for_timeout(150)
     undressed_base = pg2.evaluate("document.querySelector('#layers img[data-slot=\"base\"]').src")
-    check("脱掉衣物后运动 base 仍为素体无衣步态（衣物绝不复活）",
-          "walk_base" in undressed_base and "walk/walk" not in undressed_base, "src=%s" % undressed_base)
+    check("脱掉衣物后运动 base 仍为纯净 L2 素体（衣物绝不复活）",
+          "base_pixel_chibi" in undressed_base and "walk/walk" not in undressed_base, "src=%s" % undressed_base)
     pg2.evaluate("window.__motionCb && window.__motionCb({ state: 'idle', label: '静止' })")
     pg2.wait_for_timeout(100)
 
@@ -864,8 +897,8 @@ with sync_playwright() as p:
     # v1.0 菜单退役「记录」= 7 项（梦境归入个体观测大分区，不占菜单）
     # v1.8-b 新增「看看这个…」（屏幕视觉探针）= 7 项 → 8 项，实测 8 项 ≈ 250px
     #   区间随之演进 +36px（与历史每次加/减项的做法一致：按实测同步，不做无界放宽）
-    check("8 项菜单高度符合跨平台字体渲染布局契约 [231px, 281px]",
-          231 <= mrect["h"] <= 281, "h=%s" % round(mrect["h"]))
+    check("9 项菜单高度符合跨平台字体渲染布局契约 [260px, 315px]",
+          260 <= mrect["h"] <= 315, "h=%s" % round(mrect["h"]))
     check("菜单下沿不出窗口", mrect["bottom"] <= mrect["vh"] + 1,
           "bottom=%s vh=%s" % (round(mrect["bottom"]), mrect["vh"]))
     check("菜单右沿不出窗口", mrect["right"] <= mrect["vw"] + 1,
@@ -934,10 +967,10 @@ with sync_playwright() as p:
           max:getComputedStyle(document.documentElement).getPropertyValue('--bubble-max'),
           ch:el.clientHeight, sh:el.scrollHeight, top:el.getBoundingClientRect().top});
         const before=snap();
-        // 64x80 像素资产规整化后图层与单图高宽比一致；注入测试级样式差模拟图层更大幅身姿场景，测试 fitBubble 动态重算
+        // 160x200 像素资产规整化后图层与单图高宽比一致；注入测试级样式差模拟图层高度变化，测试 fitBubble 动态重算
         const style = document.createElement('style');
         style.id = 'test-layer-delta';
-        style.textContent = '#figure.layered #layers .layer.base { height: 114px !important; }';
+        style.textContent = '#figure.layered #layers .layer.base { height: 234px !important; }';
         document.head.appendChild(style);
         applyLayers([{src:'assets/character/dresses/gothic_black_01.png',z:30},
                      {src:'assets/character/hair/silver_wavy_01.png',z:10}]);
