@@ -178,7 +178,8 @@
 
 - **P0（打地基 · ✅ 已实装）**：`160×200`（`BASE_y = 185`，泪痣 `(89, 63)` `#A86E6A`）纯素体 + 9 槽位默认套装与双层头发（`hair_back z=1` / `base z=5` / `hair_front z=48`）+ L2 眨眼已落地。
 - **P1-①（8 态情绪表情 + 受戳睁大眼 · ✅ 已实装）**：补齐 `base_pixel_chibi_expr_{happy,embarrassed,sad,annoyed,curious,thinking}.png` 6 张 `160×200` L2 面部局部差分帧（`sleepy` 复用 `blink_half`，`POKE / eye_wide` 复用 `expr_curious`），由 `AnimationController.computeFrame()` 透传 `dialogueState` 并在 `DomAnimationRenderer._resolveBaseFrameSrc()` 统一仲裁优先级（`SLEEP > POKE/eye_wide > 眨眼 > 常态情绪`）。
-- **P1-② / P2（核心动作帧拓展）**：后续按需补齐 `poked`(3) / `dragged`(2) / `sit`(2) / `sleep`(4) 全身动作帧与精选自主微动作帧。
+- **P1-②（`casual` 与 `gothic` 160×200 换装重做与解锁 · ✅ 已实装）**：已完成 `tops/gray_tee_01.png`、`bottoms/sport_shorts_01.png`、`shoes/white_sneakers_01.png` 与 `dresses/gothic_black_01.png` 4 件 `160×200` 像素部件重绘与漏边验收，`assets/character/` 全部 14 件衣柜资产已全面升级至 `160×200`（0 件遗留 `64×80`）；`WIP_UNAVAILABLE_PRESETS` 已清空解锁，保留 `isPresetProposable()` / `wipPresets` 机制供后续新预设复用。
+- **P2（核心动作帧拓展）**：后续按需补齐 `poked`(3) / `dragged`(2) / `sit`(2) / `sleep`(4) 全身动作帧与精选自主微动作帧。
 
 ---
 

@@ -200,11 +200,12 @@ function evaluatePresetPreference(presetId, traits = {}) {
  *   测试完全透明（UI 手动切换与对话被动响应都仍可用，符合「关起门来
  *   慢慢修」的现实需求 —— 用户面板仍能试穿，只是不由她主动提出）。
  *
- * 🔴 铁律（解除条件）：新点阵资产补齐并验收后，删掉本数组即可恢复，
- *    不需要动任何测试。本白名单**不得**被「前端已提示」替代 ——
- *    那正是本次修复要堵的漏。
+ * 🔴 铁律（解除条件）：新点阵资产补齐并验收后，清空本集合即可恢复，
+ *    不需要改任何测试机制。本机制继续保留供未来新预设 WIP 期间复用。
+ * ✅ P1-②（2026-12 实装）：`casual`（3 件）与 `gothic`（1 件）160×200 点阵
+ *    已全部补齐并通过视觉与漏边门禁，本集合现已清空解锁。
  */
-const WIP_UNAVAILABLE_PRESETS = new Set(['casual', 'gothic']);
+const WIP_UNAVAILABLE_PRESETS = new Set();
 
 /**
  * 某套预设当前是否允许被主体主动提议（WIP 期间为 false）。
@@ -419,7 +420,7 @@ class Wardrobe {
       items[it.slot].push({ id, name: it.name, tags: it.tags || [], file: it.file });   // v1.0：带 file 供缩略图
     const presets = {};
     for (const [id, p] of Object.entries(PRESETS)) presets[id] = p.name;
-    return { slots: SLOTS, items, presets, equip: this.data.equip, preset: this.data.preset };
+    return { slots: SLOTS, items, presets, wipPresets: [...WIP_UNAVAILABLE_PRESETS], equip: this.data.equip, preset: this.data.preset };
   }
 
   reset() {

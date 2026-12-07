@@ -120,7 +120,7 @@
 
       for (const [pid, pname] of Object.entries(cat.presets)) {
         const b = document.createElement('button');
-        const isWip = (pid === 'casual' || pid === 'gothic');
+        const isWip = Array.isArray(cat.wipPresets) && cat.wipPresets.includes(pid);
         const localizedPname = t('wardrobe.preset.' + pid, pname);
         b.textContent = isWip ? localizedPname + t('wardrobe.wipSuffix', ' (待制作)') : localizedPname;
         b.className = 'wd-preset' + (cat.preset === pid ? ' on' : '') + (isWip ? ' wd-wip' : '');

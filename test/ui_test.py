@@ -252,6 +252,7 @@ with sync_playwright() as p:
       async wardrobeState(){
         return { catalog:{ slots:SLOTS, items:ITEMS,
                   presets:{default:'默认白毛套装',casual:'日常休闲',gothic:'哥特风'},
+                  wipPresets:[],
                   equip:window.__wd.equip, preset:window.__wd.preset },
                  layers: layers() };
       },
@@ -350,6 +351,67 @@ with sync_playwright() as p:
     check("面板文案不泄漏 itemId 之外的内部字段",
           pg2.evaluate("document.querySelector('#wdSlots').innerHTML.includes('<script')")
           is False)
+
+    # P1-② 解锁验证：casual / gothic 无 (待制作) 拦截，点击直出 160x200 图层
+    check("衣柜 presets 均已解锁（无 wd-wip 与待制作后缀）",
+          pg2.evaluate("""(() => {
+            const btns = [...document.querySelectorAll('#wdPresets button')];
+            return btns.length === 3
+              && !document.querySelector('#wdPresets button.wd-wip')
+              && btns.every(b => !b.textContent.includes('待制作') && !b.textContent.includes('In Progress'));
+          })()"""))
+
+    pg2.evaluate("[...document.querySelectorAll('#wdPresets button')].find(b => b.textContent.trim() === '日常休闲').click()")
+    pg2.wait_for_function("""() => {
+      const imgs = [...document.querySelectorAll('#layers img')];
+      return window.__wd.preset === 'casual'
+        && imgs.some(i => i.src.includes('gray_tee_01.png'))
+        && imgs.every(i => i.complete && i.naturalWidth > 0);
+    }""")
+    casual_info = pg2.evaluate("""(() => {
+      const imgs = [...document.querySelectorAll('#layers img')];
+      const srcs = imgs.map(i => i.getAttribute('src') || '');
+      return {
+        preset: window.__wd.preset,
+        hasTee: srcs.some(s => s.endsWith('tops/gray_tee_01.png')),
+        hasShorts: srcs.some(s => s.endsWith('bottoms/sport_shorts_01.png')),
+        hasShoes: srcs.some(s => s.endsWith('shoes/white_sneakers_01.png')),
+        all160x200: imgs.every(i => i.naturalWidth === 160 && i.naturalHeight === 200),
+      };
+    })()""")
+    check("点击日常休闲预设切换到 casual 并加载 160x200 新资产",
+          casual_info["preset"] == "casual" and casual_info["hasTee"]
+          and casual_info["hasShorts"] and casual_info["hasShoes"] and casual_info["all160x200"],
+          repr(casual_info))
+
+    pg2.evaluate("[...document.querySelectorAll('#wdPresets button')].find(b => b.textContent.trim() === '哥特风').click()")
+    pg2.wait_for_function("""() => {
+      const imgs = [...document.querySelectorAll('#layers img')];
+      return window.__wd.preset === 'gothic'
+        && imgs.some(i => i.src.includes('gothic_black_01.png'))
+        && imgs.every(i => i.complete && i.naturalWidth > 0);
+    }""")
+    gothic_info = pg2.evaluate("""(() => {
+      const imgs = [...document.querySelectorAll('#layers img')];
+      const srcs = imgs.map(i => i.getAttribute('src') || '');
+      return {
+        preset: window.__wd.preset,
+        top: window.__wd.equip.top,
+        bottom: window.__wd.equip.bottom,
+        hasDress: srcs.some(s => s.endsWith('dresses/gothic_black_01.png')),
+        all160x200: imgs.every(i => i.naturalWidth === 160 && i.naturalHeight === 200),
+      };
+    })()""")
+    check("点击哥特风预设切换到 gothic、清空上下装并加载 160x200 新资产",
+          gothic_info["preset"] == "gothic" and gothic_info["top"] is None
+          and gothic_info["bottom"] is None and gothic_info["hasDress"] and gothic_info["all160x200"],
+          repr(gothic_info))
+
+    # 复位回 default 套装，保持后续用例基线隔离
+    pg2.evaluate("[...document.querySelectorAll('#wdPresets button')].find(b => b.textContent.trim() === '默认白毛套装').click()")
+    pg2.wait_for_function("""() => window.__wd.preset === 'default' &&
+      [...document.querySelectorAll('#layers img')].some(i => i.src.includes('lace_corset_01.png'))""")
+    pg2.wait_for_timeout(150)
 
     # 统计面板：来自配置文件的 model 只能当文本，不许变成标签
     pg2.keyboard.press("Escape")   # 关衣橱

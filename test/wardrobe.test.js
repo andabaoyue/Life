@@ -249,52 +249,98 @@ check('promptBlock(null) 保持经典向下兼容', (() => {
   return !blk.includes('【主体着装偏好与当下心境】') && blk.includes('【当前穿着】');
 })());
 
-/* ---------- v3.1 WIP 套装收敛回归（堵对话换装漏洞）---------- *
+/* ---------- v3.1/P1-② WIP 套装收敛与解锁回归 ---------- *
  *
- * 病灶（2026-10-06 复核）：`casual`/`gothic` 的 PNG 点阵未完成重做。
- * 前端面板加了「(待制作)」与点击拦截，但那**只挡 UI 路径** ——
- * 对话通路 `brain.js:948 → applyProposal(id)` 完全畅通：
- * 只要主体输出 `[wear:gothic]`，遮挡头部的黑块连衣裙就会挂上立绘。
- * 实测 `applyProposal('gothic')` 返回 {ok:true, changed:true}。
- *
- * 修法：在 promptBlock（主体能看到的换装说明书）里收敛主动提议，
- * 而**不**拦 applyProposal —— 后者是数据层闸门，拦它要动3 套 8 处硬断言
- * （含 Playwright「图层精确等于 5 层」），且会把「资产没做好」与
- * 「换装机制坏了」绑死。下面的断言锁住这个选择。
+ * 背景：早期 `casual`/`gothic` 因 64×80 点阵未完成重做，经 `WIP_UNAVAILABLE_PRESETS`
+ * 与前端 `(待制作)` 收敛提议入口。
+ * P1-② 实装后：`gray_tee_01`、`sport_shorts_01`、`white_sneakers_01` 与
+ * `gothic_black_01` 均已升级为 160×200 并通过漏边门禁，`WIP_UNAVAILABLE_PRESETS`
+ * 现已清空解锁，同时保留 `isPresetProposable()` / `catalog().wipPresets` 机制
+ * 供未来新预设扩展复用。
  */
 {
   const { isPresetProposable, WIP_UNAVAILABLE_PRESETS } = require('../src/wardrobe');
 
-  check('WIP白名单含 casual 与 gothic', isPresetProposable('casual') === false && isPresetProposable('gothic') === false);
-  check('非WIP 套装（default）仍可提议', isPresetProposable('default') === true);
-  check('白名单恰为两套（不多拦也不少拦）', WIP_UNAVAILABLE_PRESETS.size === 2);
+  check('P1-② 解锁后 default / casual / gothic 均可主动提议',
+    isPresetProposable('default') === true
+    && isPresetProposable('casual') === true
+    && isPresetProposable('gothic') === true);
+  check('WIP 白名单已清空（P1-② 解锁后为 0 项）', WIP_UNAVAILABLE_PRESETS.size === 0);
+  const catNow = w.catalog();
+  check('catalog().wipPresets 暴露为空数组供前端单一事实源消费',
+    Array.isArray(catNow.wipPresets) && catNow.wipPresets.length === 0);
 
-  // 首选落在 WIP 上时，说明书必须给出安全退路
-  const wipBlk = w.promptBlock({ quiet_preference: 200, philosophical_curiosity: 100 });
-  check('首选为 WIP 时 prompt 追加「不适合主动提议」提醒',
-    wipBlk.includes('不适合主动提议换上它'), wipBlk.split('\n').slice(-1)[0] || '');
-  check('WIP 提醒里给出安全退路 [wear:default]',
-    wipBlk.includes('[wear:default]'));
-  check('WIP 提醒不删除原有偏好块结构（向后兼容）',
-    wipBlk.includes('【主体着装偏好与当下心境】') && wipBlk.includes('[wear:gothic]'));
+  // 首选落在 gothic 上时，解锁后不应再追加「正在重做中」退路提醒
+  const gothicBlk = w.promptBlock({ quiet_preference: 200, philosophical_curiosity: 100 });
+  check('gothic 解锁后 prompt 不再追加「正在重做中 / 不适合主动提议」提醒',
+    !gothicBlk.includes('正在重做中') && !gothicBlk.includes('不适合主动提议换上它'),
+    gothicBlk.split('\n').slice(-1)[0] || '');
+  const casualBlk = w.promptBlock({ vitality: 150, quiet_preference: -20 });
+  check('casual 解锁后 prompt 推荐 [wear:casual] 且无「正在重做中」提醒',
+    casualBlk.includes('[wear:casual]') && !casualBlk.includes('正在重做中'),
+    casualBlk.split('\n').slice(-1)[0] || '');
+  check('gothic 偏好块结构完整（保留着装偏好与 [wear:gothic]）',
+    gothicBlk.includes('【主体着装偏好与当下心境】') && gothicBlk.includes('[wear:gothic]'));
 
-  // 首选非 WIP 时，绝不能无端追加提醒（否则每轮都在提示「重做中」，成新口癖）
+  // 首选为 default 时，也不得无端出现 WIP 提醒
   const okBlk = w.promptBlock({ attachment_need: 160, vitality: -10 });
-  check('首选非 WIP 时不追加任何 WIP 提醒（防每轮复读"重做中"）',
+  check('首选 default 时不含任何 WIP 提醒',
     !okBlk.includes('正在重做中'), okBlk.split('\n').slice(-1)[0] || '');
 
-  check('promptBlock(null) 也不含 WIP 提醒（无 traits 时无偏好可提醒）',
+  check('promptBlock(null) 也不含 WIP 提醒',
     !w.promptBlock().includes('正在重做中'));
 
-  // 🔴 关键不变式：数据层 applyProposal 必须保持对既有测试透明 —— 手动试穿
-  // 与被动响应仍可用（资产补齐后只需删白名单，不必回滚任何测试）。
-  const applyR = w.applyProposal('gothic');
-  check('数据层 applyProposal 保持可用（修法只收敛提议、不砸机制）',
-    applyR && applyR.ok === true);
+  // 关键不变式：gothic 与 casual 两条提案通路均可用
+  const applyG = w.applyProposal('gothic');
+  const applyC = w.applyProposal('casual');
+  check('数据层 applyProposal("gothic") 与 ("casual") 均正常生效',
+    applyG && applyG.ok === true && applyC && applyC.ok === true);
   w.applyPreset('default'); // 复位，避免污染后续用例
   check('v1.0.4 promptBlock(traits) 包含审美自决与推迟换装授权提示',
-    wipBlk.includes('你拥有自己的审美与舒适偏好；在疲惫或心绪不合时，你有权温和表达异议或推迟换装。'));
+    gothicBlk.includes('你拥有自己的审美与舒适偏好；在疲惫或心绪不合时，你有权温和表达异议或推迟换装。'));
 }
+
+/* ---------- P1-② 全衣柜 160×200 PNG 尺寸锁 ---------- */
+(() => {
+  function readPngSize(filePath) {
+    const buf = fs.readFileSync(filePath);
+    // PNG IHDR: bytes 16..19 width, 20..23 height (big-endian uint32)
+    return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+  }
+  const charRoot = path.join(__dirname, '..', 'assets', 'character');
+  const files = new Set();
+  for (const it of Object.values(CATALOG)) {
+    if (it.file) files.add(it.file);
+    if (it.frontFile) files.add(it.frontFile);
+    if (it.backFile) files.add(it.backFile);
+  }
+  const badSizes = [];
+  for (const rel of files) {
+    const fp = path.join(charRoot, rel);
+    if (!fs.existsSync(fp)) {
+      badSizes.push(rel + ':missing');
+      continue;
+    }
+    const sz = readPngSize(fp);
+    if (sz.w !== 160 || sz.h !== 200) badSizes.push(`${rel}:${sz.w}x${sz.h}`);
+  }
+  check('P1-② CATALOG 全部 14 个衣柜 PNG 均存在且严格为 160×200',
+    files.size === 14 && badSizes.length === 0,
+    `files=${files.size} bad=${JSON.stringify(badSizes)}`);
+
+  const w2 = new Wardrobe(tmp());
+  w2.applyPreset('casual');
+  const casualSrcs = w2.layers().map(l => l.src);
+  const casualOk = casualSrcs.includes('assets/character/tops/gray_tee_01.png')
+    && casualSrcs.includes('assets/character/bottoms/sport_shorts_01.png')
+    && casualSrcs.includes('assets/character/shoes/white_sneakers_01.png');
+  w2.applyPreset('gothic');
+  const gothicSrcs = w2.layers().map(l => l.src);
+  const gothicOk = gothicSrcs.includes('assets/character/dresses/gothic_black_01.png')
+    && w2.equip.top === null && w2.equip.bottom === null;
+  check('P1-② casual 3 件套与 gothic 连衣裙预设图层路径解析正确且互通不冲突',
+    casualOk && gothicOk);
+})();
 
 /* ---------- v2.0 双层头发全正数 z-index 契约（零破坏 9 槽位） ---------- */
 (() => {
