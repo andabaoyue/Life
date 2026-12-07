@@ -11,6 +11,8 @@
     /* 对话窗（深空冰蓝微光质感）：深空暗底 + 冰蓝半透微光 + 呼吸动效 */
     html, body {
       margin: 0;
+      padding: 0;
+      width: 100%;
       height: 100%;
       background: #0f121d;
       overflow: hidden;
@@ -19,7 +21,8 @@
     #chatPage {
       display: flex;
       flex-direction: column;
-      height: 100vh;
+      width: 100%;
+      height: 100%;
       background: radial-gradient(circle at 50% 0%, rgba(26, 32, 54, 0.95) 0%, rgba(13, 16, 26, 0.98) 100%);
       color: #e6ebf3;
       /* 不加 backdrop-filter：本窗是实底（transparent:false），它糊到的只是同色底，
@@ -70,7 +73,7 @@
       transition: all 0.15s ease;
     }
     .chat-tool-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.12); }
-    #chatClose { font-size: 14px; }
+    #chatClose { font-size: 14px; -webkit-app-region: no-drag; }
     #chatClose:hover { background: rgba(231, 76, 60, 0.2); color: #ff8b8b; }
     #chatList {
       flex: 1;

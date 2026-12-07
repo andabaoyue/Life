@@ -1761,7 +1761,7 @@ async function startPeerGatewayIfEnabled() {
     tray.setToolTip('Life');
     const rebuildTrayMenu = () => {
       tray.setContextMenu(Menu.buildFromTemplate([
-        { label: '打开对话 (Alt+Shift+C)', click: () => showChatWindow() },
+        { label: '打开对话 (Ctrl+Alt+Shift+C)', click: () => showChatWindow() },
         { label: '窗口置顶 (Alt+Shift+P)', type: 'checkbox',
           checked: !!(win && !win.isDestroyed() && win.isAlwaysOnTop()),
           click: () => { togglePinState(); rebuildTrayMenu(); } },
@@ -1776,10 +1776,10 @@ async function startPeerGatewayIfEnabled() {
     console.warn('[Tray] 托盘初始化失败（不影响主功能）:', e.message);
   }
 
-  // v1.0 全局快捷键（合流批）：Alt+Shift+C 对话窗切换 / Alt+Shift+P 置顶切换
+  // v1.0 全局快捷键（合流批）：Ctrl+Alt+Shift+C 对话窗切换（避开 Windows Alt+Shift 切换输入法后连按 C 误触弹出）/ Alt+Shift+P 置顶切换
   try {
-    const okC = globalShortcut.register('Alt+Shift+C', () => toggleChatWindow());
-    if (!okC) console.warn('[Shortcut] Alt+Shift+C 注册被系统或其它应用占用');
+    const okC = globalShortcut.register('CommandOrControl+Alt+Shift+C', () => toggleChatWindow());
+    if (!okC) console.warn('[Shortcut] CommandOrControl+Alt+Shift+C 注册被系统或其它应用占用');
     const okP = globalShortcut.register('Alt+Shift+P', () => { togglePinState(); });
     if (!okP) console.warn('[Shortcut] Alt+Shift+P 注册被系统或其它应用占用');
   } catch (e) {

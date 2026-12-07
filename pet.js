@@ -43,7 +43,17 @@ if (typeof DomAnimationRenderer !== 'undefined' && typeof AnimationController !=
       eye_open: 'assets/character/base/base_pixel_chibi.png',
       eye_half: 'assets/character/base/base_pixel_chibi_blink_half.png',
       eye_close: 'assets/character/base/base_pixel_chibi_blink_closed.png',
-      eye_wide: 'assets/character/base/base_pixel_chibi.png'
+      eye_wide: 'assets/character/base/base_pixel_chibi_expr_curious.png'
+    },
+    expressionFrameMap: {
+      idle: 'assets/character/base/base_pixel_chibi.png',
+      happy: 'assets/character/base/base_pixel_chibi_expr_happy.png',
+      embarrassed: 'assets/character/base/base_pixel_chibi_expr_embarrassed.png',
+      sad: 'assets/character/base/base_pixel_chibi_expr_sad.png',
+      annoyed: 'assets/character/base/base_pixel_chibi_expr_annoyed.png',
+      curious: 'assets/character/base/base_pixel_chibi_expr_curious.png',
+      thinking: 'assets/character/base/base_pixel_chibi_expr_thinking.png',
+      sleepy: 'assets/character/base/base_pixel_chibi_blink_half.png'
     }
   });
 

@@ -117,7 +117,7 @@
 
 #### 头发双层画法与全正数 `z-index` 实装（v2.0 已落地）
 - 在 `.ase` 绘制与运行时渲染中，长发拆分为「`hair_back`（`z = 1`，位于 `base z = 5` 后方）」与「`hair_front`（`z = 48`，刘海/呆毛/鬓角前发，位于衣着之上、发饰之下）」—— **严禁使用负数 `z-index`**，且 `#layers` 建立 `isolation: isolate`、`.layer.base` 显式设 `position: relative; z-index: 5;`。
-- **契约保持**：[`src/wardrobe.js`](../src/wardrobe.js) 对外仍维持 **9 槽位** 契约与 `default` 套装 7 条 `layers()`（`silver_wavy_01` 保留 `file` 作缩略图，新增 `frontFile` / `backFile` 供 `applyLayers()` 同时挂载前后发两张 `img`）；L2 眨眼通过 `base_pixel_chibi.png` / `_blink_half.png` / `_blink_closed.png` 驱动，走动采用 **方案 A（保持正面不水平镜像 + 整像素弹跳 `translate`）**。
+- **契约保持**：[`src/wardrobe.js`](../src/wardrobe.js) 对外仍维持 **9 槽位** 契约与 `default` 套装 7 条 `layers()`（`silver_wavy_01` 保留 `file` 作缩略图，新增 `frontFile` / `backFile` 供 `applyLayers()` 同时挂载前后发两张 `img`）；L2 眨眼与 P1-① 8 态情绪表情通过 `base_pixel_chibi.png`、`base_pixel_chibi_blink_{half,closed}.png` 与 `base_pixel_chibi_expr_{happy,embarrassed,sad,annoyed,curious,thinking}.png` 驱动（`sleepy` 复用 `blink_half`，`POKE / eye_wide` 复用 `expr_curious`），走动采用 **方案 A（保持正面不水平镜像 + 整像素弹跳 `translate`）**。
 
 ### 2.3 分层纸娃娃四条铁律
 
@@ -176,9 +176,9 @@
 
 ### 3.4 分期执行路线
 
-- **P0（打地基）**：定稿 `y=74 / x=32` 带手臂纯素体（`base` + `idle_base` 4 帧 + `walk_base` 4 帧）→ 对齐默认套装 7 层可见部件，替换旧 `y=79` 资产并修复 `base_pixel_chibi.png` 指向。
-- **P1（核心互动闭环）**：补齐 `poked`(3) / `dragged`(2) / `sit`(2) / `sleep`(4) 互动帧，并接入 `ui-pet-stage.js` 状态切换。
-- **P2（神态丰富化）**：落地 4 态眼部局部差分图层 + 精选自主微动作帧，配合 `render-adapter.js` 的像素模式整像素约束。
+- **P0（打地基 · ✅ 已实装）**：`160×200`（`BASE_y = 185`，泪痣 `(89, 63)` `#A86E6A`）纯素体 + 9 槽位默认套装与双层头发（`hair_back z=1` / `base z=5` / `hair_front z=48`）+ L2 眨眼已落地。
+- **P1-①（8 态情绪表情 + 受戳睁大眼 · ✅ 已实装）**：补齐 `base_pixel_chibi_expr_{happy,embarrassed,sad,annoyed,curious,thinking}.png` 6 张 `160×200` L2 面部局部差分帧（`sleepy` 复用 `blink_half`，`POKE / eye_wide` 复用 `expr_curious`），由 `AnimationController.computeFrame()` 透传 `dialogueState` 并在 `DomAnimationRenderer._resolveBaseFrameSrc()` 统一仲裁优先级（`SLEEP > POKE/eye_wide > 眨眼 > 常态情绪`）。
+- **P1-② / P2（核心动作帧拓展）**：后续按需补齐 `poked`(3) / `dragged`(2) / `sit`(2) / `sleep`(4) 全身动作帧与精选自主微动作帧。
 
 ---
 

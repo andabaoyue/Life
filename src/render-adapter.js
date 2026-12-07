@@ -90,7 +90,9 @@
         ? opts.getDpr
         : () => (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1);
       this.eyeFrameMap = (opts.eyeFrameMap && typeof opts.eyeFrameMap === 'object') ? { ...opts.eyeFrameMap } : null;
+      this.expressionFrameMap = (opts.expressionFrameMap && typeof opts.expressionFrameMap === 'object') ? { ...opts.expressionFrameMap } : null;
       this._lastEyeState = null;
+      this._lastBaseSrc = null;
       this._preloadedEyeImages = [];
       this.destroyed = false;
 
@@ -99,11 +101,15 @@
     }
 
     /**
-     * 预加载 L2 眨眼差异帧并保留强引用，避免首次 140ms 眨眼加载闪烁
+     * 预加载 L2 眨眼与情绪表情差异帧并保留强引用，避免首次切换加载闪烁
      */
     _preloadEyeFrames() {
-      if (!this.eyeFrameMap || typeof Image === 'undefined') return;
-      const urls = [...new Set(Object.values(this.eyeFrameMap).filter(u => typeof u === 'string' && u.length > 0))];
+      if ((!this.eyeFrameMap && !this.expressionFrameMap) || typeof Image === 'undefined') return;
+      const rawUrls = [
+        ...(this.eyeFrameMap ? Object.values(this.eyeFrameMap) : []),
+        ...(this.expressionFrameMap ? Object.values(this.expressionFrameMap) : [])
+      ];
+      const urls = [...new Set(rawUrls.filter(u => typeof u === 'string' && u.length > 0))];
       for (const url of urls) {
         const im = new Image();
         im.src = url;
@@ -116,6 +122,7 @@
      */
     refreshLayers() {
       this._lastEyeState = null;
+      this._lastBaseSrc = null;
       if (!this.layers || typeof this.layers.querySelectorAll !== 'function') return;
       this.cachedSlots.clear();
       const imgs = this.layers.querySelectorAll('img.layer');
@@ -129,6 +136,54 @@
     }
 
     /**
+     * 仲裁当前帧应显示的 base 图层路径：
+     * SLEEP(闭眼) > POKE/eye_wide > 瞬时眨眼/显式半睁闭眼 > 常态对话情绪 > 默认睁眼
+     */
+    _resolveBaseFrameSrc(frameData) {
+      const eyeMap = this.eyeFrameMap || {};
+      const exprMap = this.expressionFrameMap;
+      const state = frameData.state;
+      const dialogueState = frameData.dialogueState || 'idle';
+      const eyes = frameData.eyes || {};
+      const eyeState = eyes.state || 'eye_open';
+      const isBlinking = !!eyes.isBlinking;
+      const defaultOpen = eyeMap.eye_open || (exprMap && exprMap.idle) || null;
+
+      // 1. SLEEP 最高优先
+      if (state === 'sleep') {
+        return eyeMap.eye_close || defaultOpen;
+      }
+
+      // 2. POKE / 受戳睁大眼次优先
+      if (state === 'poke' || eyeState === 'eye_wide') {
+        return eyeMap.eye_wide || defaultOpen;
+      }
+
+      // 3. 瞬时眨眼或显式半睁/闭眼（兼容 WAKE 与未传 isBlinking 的既有调用）
+      if (isBlinking || eyeState === 'eye_close' || eyeState === 'eye_half') {
+        if (isBlinking && dialogueState === 'happy' && exprMap && exprMap.happy) {
+          // 开心弯眼笑期间跳过普通眨眼帧，防止弯眼↔闭眼抽搐
+          return exprMap.happy;
+        }
+        if (isBlinking && dialogueState === 'sleepy') {
+          if (eyeState === 'eye_close') {
+            return eyeMap.eye_close || defaultOpen;
+          }
+          return (exprMap && exprMap.sleepy) || eyeMap.eye_half || defaultOpen;
+        }
+        if (eyeState === 'eye_close' || eyeState === 'eye_half') {
+          return eyeMap[eyeState] || defaultOpen;
+        }
+      }
+
+      // 4. 常态对话情绪
+      if (exprMap && dialogueState && exprMap[dialogueState]) {
+        return exprMap[dialogueState];
+      }
+      return defaultOpen;
+    }
+
+    /**
      * 渲染一帧纯数据 FrameData
      */
     render(frameData) {
@@ -136,6 +191,7 @@
 
       try {
         const { body, hair, clothes, eyes, shadow, state } = frameData;
+        const dialogueState = frameData.dialogueState || 'idle';
 
         // 1. 身体与躯干姿态渲染（#figure）
         if (this.figure && body) {
@@ -161,21 +217,27 @@
           }
         }
 
-        // 2. 眼睛表达层（设置属性并切换 L2 像素眨眼差异帧）
-        if (eyes && this.figure) {
-          const eyeState = eyes.state || 'eye_open';
-          if (this.figure.dataset.eyeState !== eyeState) {
-            this.figure.dataset.eyeState = eyeState;
+        // 2. 眼睛与情绪表达层（记录属性并切换 L2 眨眼/情绪差分帧）
+        if (this.figure) {
+          if (this.figure.dataset.dialogueState !== dialogueState) {
+            this.figure.dataset.dialogueState = dialogueState;
           }
-          if (this.pet && this.pet.style && typeof this.pet.style.setProperty === 'function' && Number.isFinite(eyes.openness)) {
-            this.pet.style.setProperty('--eye-openness', eyes.openness.toFixed(3));
+          if (eyes) {
+            const eyeState = eyes.state || 'eye_open';
+            if (this.figure.dataset.eyeState !== eyeState) {
+              this.figure.dataset.eyeState = eyeState;
+            }
+            if (this.pet && this.pet.style && typeof this.pet.style.setProperty === 'function' && Number.isFinite(eyes.openness)) {
+              this.pet.style.setProperty('--eye-openness', eyes.openness.toFixed(3));
+            }
           }
-          if (this.eyeFrameMap && eyeState !== this._lastEyeState) {
+          if (this.eyeFrameMap || this.expressionFrameMap) {
             const baseImgs = this.cachedSlots.get('base');
-            const eyeSrc = this.eyeFrameMap[eyeState] || this.eyeFrameMap.eye_open;
-            if (eyeSrc && baseImgs && baseImgs[0]) {
-              baseImgs[0].src = eyeSrc;
-              this._lastEyeState = eyeState;
+            const targetSrc = this._resolveBaseFrameSrc(frameData);
+            if (targetSrc && targetSrc !== this._lastBaseSrc && baseImgs && baseImgs[0]) {
+              baseImgs[0].src = targetSrc;
+              this._lastBaseSrc = targetSrc;
+              this._lastEyeState = (eyes && eyes.state) || 'eye_open';
             }
           }
         }
@@ -239,11 +301,13 @@
      */
     reset() {
       this._lastEyeState = null;
+      this._lastBaseSrc = null;
       try {
         if (this.figure && this.figure.style) {
           this.figure.style.transform = '';
           delete this.figure.dataset.animState;
           delete this.figure.dataset.eyeState;
+          delete this.figure.dataset.dialogueState;
         }
         if (this.sprite && this.sprite.style) {
           this.sprite.style.transform = '';

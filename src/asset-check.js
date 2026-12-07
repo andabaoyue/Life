@@ -32,6 +32,13 @@ const LAYER_ASSETS = [
   // L2 眨眼局部差分底模（睁眼复用 base_pixel_chibi.png，半睁与闭眼独立出图）
   'assets/character/base/base_pixel_chibi_blink_half.png',
   'assets/character/base/base_pixel_chibi_blink_closed.png',
+  // L2 8 态对话情绪与受戳惊讶差分底模（sleepy 复用 blink_half，POKE 复用 expr_curious）
+  'assets/character/base/base_pixel_chibi_expr_happy.png',
+  'assets/character/base/base_pixel_chibi_expr_embarrassed.png',
+  'assets/character/base/base_pixel_chibi_expr_sad.png',
+  'assets/character/base/base_pixel_chibi_expr_annoyed.png',
+  'assets/character/base/base_pixel_chibi_expr_curious.png',
+  'assets/character/base/base_pixel_chibi_expr_thinking.png',
 ];
 
 /**

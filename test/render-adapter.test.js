@@ -300,5 +300,145 @@ function createMockElement(tag, id = '') {
   pxRenderer.destroy();
 })();
 
+/* ---------- 4. L2 8 态情绪表情差分与眨眼优先级仲裁 ---------- */
+(() => {
+  const mockPet = createMockElement('div', 'pet');
+  const mockFigure = createMockElement('div', 'figure');
+  const mockLayers = createMockElement('div', 'layers');
+  const mockSprite = createMockElement('img', 'sprite');
+  const mockShadow = createMockElement('div', 'shadow');
+  mockFigure.classList.add('layered');
+
+  const baseImg = createMockElement('img');
+  baseImg.classList.add('layer', 'base');
+  baseImg.dataset.slot = 'base';
+  baseImg.src = 'assets/character/base/base_pixel_chibi.png';
+  mockLayers.appendChild(baseImg);
+
+  const eyeFrameMap = {
+    eye_open: 'assets/character/base/base_pixel_chibi.png',
+    eye_half: 'assets/character/base/base_pixel_chibi_blink_half.png',
+    eye_close: 'assets/character/base/base_pixel_chibi_blink_closed.png',
+    eye_wide: 'assets/character/base/base_pixel_chibi_expr_curious.png'
+  };
+  const expressionFrameMap = {
+    idle: 'assets/character/base/base_pixel_chibi.png',
+    happy: 'assets/character/base/base_pixel_chibi_expr_happy.png',
+    embarrassed: 'assets/character/base/base_pixel_chibi_expr_embarrassed.png',
+    sad: 'assets/character/base/base_pixel_chibi_expr_sad.png',
+    annoyed: 'assets/character/base/base_pixel_chibi_expr_annoyed.png',
+    curious: 'assets/character/base/base_pixel_chibi_expr_curious.png',
+    thinking: 'assets/character/base/base_pixel_chibi_expr_thinking.png',
+    sleepy: 'assets/character/base/base_pixel_chibi_blink_half.png'
+  };
+
+  const exprRenderer = new DomAnimationRenderer({
+    petElement: mockPet,
+    figureElement: mockFigure,
+    layersElement: mockLayers,
+    spriteElement: mockSprite,
+    shadowElement: mockShadow,
+    pixelSnap: true,
+    eyeFrameMap,
+    expressionFrameMap
+  });
+
+  const baseFrame = (overrides = {}) => ({
+    state: 'idle',
+    dialogueState: 'idle',
+    body: { scaleX: 1, scaleY: 1, translateX: 0, translateY: 0, rotate: 0 },
+    eyes: { state: 'eye_open', openness: 1.0, isBlinking: false },
+    shadow: { scaleX: 1, opacity: 0.48 },
+    ...overrides
+  });
+
+  check('dialogueState 8 态情绪切换准确更新 base.src 与 dataset.dialogueState', () => {
+    for (const [mood, expected] of Object.entries(expressionFrameMap)) {
+      exprRenderer.render(baseFrame({ dialogueState: mood }));
+      assert.strictEqual(baseImg.src, expected, `mood=${mood}`);
+      assert.strictEqual(mockFigure.dataset.dialogueState, mood);
+    }
+  });
+
+  check('happy 弯眼期间瞬时眨眼被抑制，保持 expr_happy 不抽搐', () => {
+    exprRenderer.render(baseFrame({ dialogueState: 'happy' }));
+    assert.strictEqual(baseImg.src, expressionFrameMap.happy);
+
+    exprRenderer.render(baseFrame({
+      dialogueState: 'happy',
+      eyes: { state: 'eye_half', openness: 0.45, isBlinking: true }
+    }));
+    assert.strictEqual(baseImg.src, expressionFrameMap.happy);
+
+    exprRenderer.render(baseFrame({
+      dialogueState: 'happy',
+      eyes: { state: 'eye_close', openness: 0.0, isBlinking: true }
+    }));
+    assert.strictEqual(baseImg.src, expressionFrameMap.happy);
+  });
+
+  check('睁眼情绪眨眼瞬间切 blink_closed，眨完自动回落原情绪（sleepy 仅全闭切 closed）', () => {
+    for (const mood of ['sad', 'embarrassed']) {
+      exprRenderer.render(baseFrame({ dialogueState: mood }));
+      assert.strictEqual(baseImg.src, expressionFrameMap[mood]);
+
+      exprRenderer.render(baseFrame({
+        dialogueState: mood,
+        eyes: { state: 'eye_close', openness: 0.0, isBlinking: true }
+      }));
+      assert.strictEqual(baseImg.src, eyeFrameMap.eye_close);
+
+      exprRenderer.render(baseFrame({
+        dialogueState: mood,
+        eyes: { state: 'eye_open', openness: 1.0, isBlinking: false }
+      }));
+      assert.strictEqual(baseImg.src, expressionFrameMap[mood]);
+    }
+
+    exprRenderer.render(baseFrame({
+      dialogueState: 'sleepy',
+      eyes: { state: 'eye_half', openness: 0.45, isBlinking: true }
+    }));
+    assert.strictEqual(baseImg.src, expressionFrameMap.sleepy);
+
+    exprRenderer.render(baseFrame({
+      dialogueState: 'sleepy',
+      eyes: { state: 'eye_close', openness: 0.0, isBlinking: true }
+    }));
+    assert.strictEqual(baseImg.src, eyeFrameMap.eye_close);
+  });
+
+  check('POKE / eye_wide 优先显示 expr_curious，SLEEP 最高优先显示 blink_closed', () => {
+    exprRenderer.render(baseFrame({
+      state: 'poke',
+      dialogueState: 'sad',
+      eyes: { state: 'eye_wide', openness: 1.15, isBlinking: false }
+    }));
+    assert.strictEqual(baseImg.src, eyeFrameMap.eye_wide);
+
+    exprRenderer.render(baseFrame({
+      state: 'sleep',
+      dialogueState: 'happy',
+      eyes: { state: 'eye_close', openness: 0.0, isBlinking: false }
+    }));
+    assert.strictEqual(baseImg.src, eyeFrameMap.eye_close);
+  });
+
+  check('refreshLayers() 换装重建 DOM 后重置 _lastBaseSrc 并立刻同步当前情绪帧', () => {
+    exprRenderer.render(baseFrame({ dialogueState: 'thinking' }));
+    assert.strictEqual(baseImg.src, expressionFrameMap.thinking);
+
+    // 模拟 applyLayers 重建 baseImg，初始 src 被复位为默认 idle
+    baseImg.src = 'assets/character/base/base_pixel_chibi.png';
+    exprRenderer.refreshLayers();
+    assert.strictEqual(exprRenderer._lastBaseSrc, null);
+
+    exprRenderer.render(baseFrame({ dialogueState: 'thinking' }));
+    assert.strictEqual(baseImg.src, expressionFrameMap.thinking);
+  });
+
+  exprRenderer.destroy();
+})();
+
 console.log('\n' + (failures ? failures + ' 项失败' : 'RenderAdapter 测试全部通过'));
 process.exit(failures ? 1 : 0);

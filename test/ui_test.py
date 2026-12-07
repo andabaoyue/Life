@@ -466,6 +466,43 @@ with sync_playwright() as p:
     pg2.evaluate("window.__motionCb && window.__motionCb({ state: 'idle', label: '静止' })")
     pg2.wait_for_timeout(100)
 
+    # ---- L2 8 态情绪表情差分端到端切换与回落 ----
+    pg2.evaluate("""(() => {
+      if (window.__animController) {
+        window.__animController.isBlinking = false;
+        window.__animController.eyeState = 'eye_open';
+        window.__animController.nextBlinkTime = performance.now() + 60000;
+      }
+      setState('happy');
+      if (window.__animController) window.__animController.tick();
+    })()""")
+    pg2.wait_for_timeout(60)
+    happy_src = pg2.evaluate("document.querySelector('#layers img[data-slot=\"base\"]').src")
+    happy_ds = pg2.evaluate("document.getElementById('figure').dataset.dialogueState")
+    pg2.evaluate("""(() => {
+      setState('embarrassed');
+      if (window.__animController) window.__animController.tick();
+    })()""")
+    pg2.wait_for_timeout(60)
+    emb_src = pg2.evaluate("document.querySelector('#layers img[data-slot=\"base\"]').src")
+    check("L2 情绪表情端到端切换：setState('happy') / setState('embarrassed') 切换 base 图层表情 PNG",
+          "base_pixel_chibi_expr_happy.png" in happy_src
+          and happy_ds == "happy"
+          and "base_pixel_chibi_expr_embarrassed.png" in emb_src,
+          "happy=%s ds=%s emb=%s" % (happy_src, happy_ds, emb_src))
+
+    pg2.evaluate("""(() => {
+      streaming = false;
+      hideBubble();
+      if (window.__animController) window.__animController.tick();
+    })()""")
+    pg2.wait_for_timeout(60)
+    idle_src = pg2.evaluate("document.querySelector('#layers img[data-slot=\"base\"]').src")
+    idle_ds = pg2.evaluate("document.getElementById('figure').dataset.dialogueState")
+    check("L2 情绪表情回落：收起气泡回到 idle 后 base 图层恢复常态 base_pixel_chibi.png",
+          idle_src.endswith("/base_pixel_chibi.png") and idle_ds == "idle",
+          "idle=%s ds=%s" % (idle_src, idle_ds))
+
     # ---- v0.8 本地活动上报：戳一下就要被主进程看见 ----
     # 判据是"渲染端只报事件、不自己算账"：所以这里只看有没有把 click 送出去，
     # 不看触发结果（触发由 test/trigger.test.js 与 main 层各自钉）。

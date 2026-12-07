@@ -34,7 +34,13 @@
   const BASE_PIXEL_SRC = 'assets/character/base/base_pixel_chibi.png';
   const BLINK_PRELOAD_SRCS = [
     'assets/character/base/base_pixel_chibi_blink_half.png',
-    'assets/character/base/base_pixel_chibi_blink_closed.png'
+    'assets/character/base/base_pixel_chibi_blink_closed.png',
+    'assets/character/base/base_pixel_chibi_expr_happy.png',
+    'assets/character/base/base_pixel_chibi_expr_embarrassed.png',
+    'assets/character/base/base_pixel_chibi_expr_sad.png',
+    'assets/character/base/base_pixel_chibi_expr_annoyed.png',
+    'assets/character/base/base_pixel_chibi_expr_curious.png',
+    'assets/character/base/base_pixel_chibi_expr_thinking.png'
   ];
   const blinkImageCache = new Map();
   const DRAG_IDLE_MS = 2500;

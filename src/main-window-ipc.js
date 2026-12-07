@@ -6,6 +6,37 @@ const PANEL_W = 440;
 const PANEL_H = 680;
 const CHAT_WIN_W = 380;
 const CHAT_WIN_H = 520;
+const CHAT_MIN_W = 320;
+const CHAT_MIN_H = 360;
+const CHAT_MAX_W = 640;
+const CHAT_MAX_H = 680;
+
+/**
+ * 将对话窗几何限制在当前显示器工作区内，防止旧记忆（chat-window.json）
+ * 或跨 DPI 缩放切屏导致窗口高出屏幕裁掉底部输入条。
+ */
+function clampChatBounds(bounds, area) {
+  const safeArea = (area && Number.isFinite(area.width) && Number.isFinite(area.height))
+    ? area
+    : { x: 0, y: 0, width: 1920, height: 1080 };
+  const ax = Number.isFinite(safeArea.x) ? safeArea.x : 0;
+  const ay = Number.isFinite(safeArea.y) ? safeArea.y : 0;
+  const aw = Math.max(CHAT_MIN_W + 16, Math.round(safeArea.width));
+  const ah = Math.max(CHAT_MIN_H + 16, Math.round(safeArea.height));
+
+  const maxW = Math.max(CHAT_MIN_W, Math.min(CHAT_MAX_W, aw - 16));
+  const maxH = Math.max(CHAT_MIN_H, Math.min(CHAT_MAX_H, ah - 16));
+  const rawW = bounds && Number.isFinite(bounds.width) ? bounds.width : CHAT_WIN_W;
+  const rawH = bounds && Number.isFinite(bounds.height) ? bounds.height : CHAT_WIN_H;
+  const width = Math.max(CHAT_MIN_W, Math.min(maxW, Math.round(rawW)));
+  const height = Math.max(CHAT_MIN_H, Math.min(maxH, Math.round(rawH)));
+
+  const rawX = bounds && Number.isFinite(bounds.x) ? bounds.x : (ax + 8);
+  const rawY = bounds && Number.isFinite(bounds.y) ? bounds.y : (ay + 8);
+  const x = Math.max(ax + 8, Math.min(Math.round(rawX), Math.max(ax + 8, ax + aw - width - 8)));
+  const y = Math.max(ay + 8, Math.min(Math.round(rawY), Math.max(ay + 8, ay + ah - height - 8)));
+  return { x, y, width, height };
+}
 
 /**
  * 窗口位置、拖拽、置顶、对话独立窗与主窗尺寸视口 IPC 管理器。
@@ -18,6 +49,7 @@ function createWindowManager(ctx) {
   let intendedSize = { w: layout.BASE_W, h: layout.BASE_H };
   let chatWin = null;
   let chatWinBounds = null;
+  let chatWinUnhealthy = false;
   let _chatBoundsSaveTimer = null;
 
   function togglePinState() {
@@ -68,8 +100,10 @@ function createWindowManager(ctx) {
       _chatBoundsSaveTimer = null;
     }
     try {
-      if (chatWin && !chatWin.isDestroyed()) {
-        chatWinBounds = chatWin.getBounds();
+      if (chatWin && !chatWin.isDestroyed() && !chatWinUnhealthy) {
+        const raw = chatWin.getBounds();
+        const area = getWorkArea(raw.x, raw.y);
+        chatWinBounds = clampChatBounds(raw, area);
         writeJsonAtomic(path.join(app.getPath('userData'), 'chat-window.json'), chatWinBounds);
       }
     } catch (e) { /* 记忆失败不致命 */ }
@@ -77,8 +111,9 @@ function createWindowManager(ctx) {
 
   function saveChatBounds() {
     try {
-      if (chatWin && !chatWin.isDestroyed()) {
-        chatWinBounds = chatWin.getBounds();
+      if (chatWin && !chatWin.isDestroyed() && !chatWinUnhealthy) {
+        const raw = chatWin.getBounds();
+        chatWinBounds = clampChatBounds(raw, getWorkArea(raw.x, raw.y));
       }
     } catch {}
     if (_chatBoundsSaveTimer) clearTimeout(_chatBoundsSaveTimer);
@@ -88,23 +123,36 @@ function createWindowManager(ctx) {
     }, 250);
   }
 
+  function destroyChatWindowQuietly() {
+    if (_chatBoundsSaveTimer) {
+      clearTimeout(_chatBoundsSaveTimer);
+      _chatBoundsSaveTimer = null;
+    }
+    const target = chatWin;
+    chatWin = null;
+    chatWinUnhealthy = false;
+    if (target && (!target.isDestroyed || !target.isDestroyed())) {
+      try {
+        if (typeof target.destroy === 'function') target.destroy();
+      } catch {}
+    }
+  }
+
   function chatBirthPosition() {
     const win = getWin();
     const cw = (chatWinBounds && chatWinBounds.width) || CHAT_WIN_W;
     const ch = (chatWinBounds && chatWinBounds.height) || CHAT_WIN_H;
     if (!win || win.isDestroyed()) {
       const area = getWorkArea(0, 0);
-      return { x: Math.round(area.x + 8), y: Math.round(area.y + 8), width: cw, height: ch };
+      return clampChatBounds({ x: area.x + 8, y: area.y + 8, width: cw, height: ch }, area);
     }
     const [px, py] = win.getPosition();
     const [pw, ph] = win.getSize();
     const area = getWorkArea(px, py);
     let x = px + pw + 20;
     if (x + cw > area.x + area.width - 8) x = px - cw - 20;
-    let y = py + Math.max(0, Math.round((ph - ch) / 2));
-    x = Math.max(area.x + 8, Math.min(x, area.x + area.width - cw - 8));
-    y = Math.max(area.y + 8, Math.min(y, area.y + area.height - ch - 8));
-    return { x: Math.round(x), y: Math.round(y), width: cw, height: ch };
+    const y = py + Math.max(0, Math.round((ph - ch) / 2));
+    return clampChatBounds({ x, y, width: cw, height: ch }, area);
   }
 
   function broadcastToWindows(channel, payload, opts = null) {
@@ -117,13 +165,19 @@ function createWindowManager(ctx) {
   }
 
   function createChatWindow() {
-    if (chatWin && !chatWin.isDestroyed()) return chatWin;
+    if (chatWin && !chatWin.isDestroyed() && !chatWinUnhealthy) return chatWin;
+    if (chatWin && !chatWin.isDestroyed() && chatWinUnhealthy) {
+      destroyChatWindowQuietly();
+    }
     chatWinBounds = loadChatBounds();
     const b = chatBirthPosition();
+    chatWinUnhealthy = false;
     chatWin = new BrowserWindow({
       title: '对话',
       x: b.x, y: b.y, width: b.width, height: b.height,
+      minWidth: CHAT_MIN_W, minHeight: CHAT_MIN_H,
       frame: false, transparent: false, backgroundColor: '#10121b',
+      hasShadow: false, maximizable: false, minimizable: false,
       alwaysOnTop: true, show: false,
       webPreferences: {
         preload: path.join(ctx.appDir, 'preload.js'),
@@ -132,45 +186,98 @@ function createWindowManager(ctx) {
     });
     chatWin.loadFile('chat.html');
     ipcGuard.attachNavigationGuard(chatWin.webContents);
-    chatWin.on('move', saveChatBounds);
-    chatWin.on('resize', saveChatBounds);
-    chatWin.on('close', (e) => {
-      saveChatBoundsImmediate();
-      if (!isAppQuitting()) {
-        e.preventDefault();
-        chatWin.hide();
+    if (typeof chatWin.on === 'function') {
+      chatWin.on('move', saveChatBounds);
+      chatWin.on('resize', saveChatBounds);
+      chatWin.on('unresponsive', () => {
+        chatWinUnhealthy = true;
+      });
+      chatWin.on('responsive', () => {
+        chatWinUnhealthy = false;
+      });
+      chatWin.on('close', (e) => {
+        if (!chatWinUnhealthy) saveChatBoundsImmediate();
+        // 渲染进程无响应/卡死时允许系统真实销毁窗口（如 Win+Tab 关闭），避免变成关不掉的僵尸窗
+        if (!isAppQuitting() && !chatWinUnhealthy) {
+          e.preventDefault();
+          chatWin.hide();
+          broadcastToWindows('chat-window-hidden', {});
+          syncMotionBlock('chat-hide');
+        }
+      });
+      chatWin.on('show', () => syncMotionBlock('chat-open'));
+      chatWin.on('hide', () => syncMotionBlock('chat-hide'));
+      chatWin.on('closed', () => {
+        if (_chatBoundsSaveTimer) {
+          clearTimeout(_chatBoundsSaveTimer);
+          _chatBoundsSaveTimer = null;
+        }
+        chatWin = null;
+        chatWinUnhealthy = false;
+        syncMotionBlock('chat-closed');
+      });
+    }
+    if (chatWin.webContents && typeof chatWin.webContents.on === 'function') {
+      chatWin.webContents.on('render-process-gone', () => {
+        chatWinUnhealthy = true;
+        destroyChatWindowQuietly();
         broadcastToWindows('chat-window-hidden', {});
-        syncMotionBlock('chat-hide');
-      }
-    });
-    chatWin.on('show', () => syncMotionBlock('chat-open'));
-    chatWin.on('hide', () => syncMotionBlock('chat-hide'));
-    chatWin.on('closed', () => {
-      if (_chatBoundsSaveTimer) {
-        clearTimeout(_chatBoundsSaveTimer);
-        _chatBoundsSaveTimer = null;
-      }
-      chatWin = null;
-      syncMotionBlock('chat-closed');
-    });
+        syncMotionBlock('chat-crashed');
+      });
+    }
     return chatWin;
   }
 
-  function showChatWindow() {
+  function presentChatWindow() {
     const w = createChatWindow();
-    if (!w.isVisible()) w.show();
-    w.focus();
+    if (typeof w.isMinimized === 'function' && w.isMinimized() && typeof w.restore === 'function') {
+      w.restore();
+    }
+    if (typeof w.getBounds === 'function' && typeof w.setBounds === 'function') {
+      const cur = w.getBounds();
+      const clamped = clampChatBounds(cur, getWorkArea(cur.x, cur.y));
+      if (clamped.x !== cur.x || clamped.y !== cur.y || clamped.width !== cur.width || clamped.height !== cur.height) {
+        w.setBounds(clamped);
+      }
+    }
+    if (typeof w.isVisible !== 'function' || !w.isVisible()) {
+      if (typeof w.show === 'function') w.show();
+    }
+    if (typeof w.focus === 'function') w.focus();
+    // 125% DPI 无边框窗 hide/show 后主动重绘，防止右侧 DWM 白边与点击热区脱节
+    if (w.webContents && typeof w.webContents.invalidate === 'function') {
+      w.webContents.invalidate();
+    }
+    return w;
+  }
+
+  function hideChatWindow() {
+    if (chatWin && !chatWin.isDestroyed()) {
+      if (chatWinUnhealthy) {
+        destroyChatWindowQuietly();
+      } else {
+        if (typeof chatWin.isMinimized === 'function' && chatWin.isMinimized() && typeof chatWin.restore === 'function') {
+          chatWin.restore();
+        }
+        // 不再依赖 isVisible() 守卫：Windows 状态失步时也必须无条件隐藏
+        if (typeof chatWin.hide === 'function') chatWin.hide();
+      }
+    }
+    broadcastToWindows('chat-window-hidden', {});
+    syncMotionBlock('chat-hide');
+  }
+
+  function showChatWindow() {
+    presentChatWindow();
   }
 
   function toggleChatWindow() {
     const w = createChatWindow();
-    if (w.isVisible()) {
-      w.hide();
-      broadcastToWindows('chat-window-hidden', {});
+    if (typeof w.isVisible === 'function' && w.isVisible()) {
+      hideChatWindow();
       return { ok: true, visible: false };
     }
-    w.show();
-    w.focus();
+    presentChatWindow();
     return { ok: true, visible: true };
   }
 
@@ -233,9 +340,7 @@ function createWindowManager(ctx) {
     });
 
     ipcGuard.handle('chat-window-open', () => {
-      const w = createChatWindow();
-      if (!w.isVisible()) w.show();
-      w.focus();
+      presentChatWindow();
       return { ok: true };
     });
 
@@ -253,8 +358,7 @@ function createWindowManager(ctx) {
     });
 
     ipcGuard.handle('chat-window-close', () => {
-      if (chatWin && !chatWin.isDestroyed() && chatWin.isVisible()) chatWin.hide();
-      broadcastToWindows('chat-window-hidden', {});
+      hideChatWindow();
       return { ok: true };
     });
 
@@ -306,7 +410,10 @@ function createWindowManager(ctx) {
     saveChatBoundsImmediate,
     saveChatBounds,
     chatBirthPosition,
+    clampChatBounds,
     createChatWindow,
+    presentChatWindow,
+    hideChatWindow,
     showChatWindow,
     toggleChatWindow,
     broadcastToWindows,
@@ -316,4 +423,4 @@ function createWindowManager(ctx) {
   };
 }
 
-module.exports = { createWindowManager };
+module.exports = { createWindowManager, clampChatBounds };

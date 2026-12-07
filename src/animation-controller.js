@@ -627,6 +627,7 @@
       // 返回 100% 纯数据结构 FrameData，杜绝携带任何 DOM/渲染环境引用
       return {
         state: this.state,
+        dialogueState: this.dialogueState,
         priority: this.getCurrentPriority(),
         time: now,
         deltaMs,
