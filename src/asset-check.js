@@ -39,6 +39,22 @@ const LAYER_ASSETS = [
   'assets/character/base/base_pixel_chibi_expr_annoyed.png',
   'assets/character/base/base_pixel_chibi_expr_curious.png',
   'assets/character/base/base_pixel_chibi_expr_thinking.png',
+  // P2-① L2 核心互动动作表情差分底模
+  'assets/character/base/base_pixel_chibi_action_poked_squint.png',
+  'assets/character/base/base_pixel_chibi_action_dragged.png',
+  'assets/character/base/base_pixel_chibi_action_yawn.png',
+  'assets/character/base/base_pixel_chibi_action_look_left.png',
+  'assets/character/base/base_pixel_chibi_action_look_right.png',
+  'assets/character/base/base_pixel_chibi_action_sleep.png',
+  // P2-① z=70 独立像素特效 FX 叠层
+  'assets/character/fx/sleep_zzz_0.png',
+  'assets/character/fx/sleep_zzz_1.png',
+  'assets/character/fx/sleep_zzz_2.png',
+  'assets/character/fx/sleep_zzz_3.png',
+  'assets/character/fx/poke_spark_0.png',
+  'assets/character/fx/poke_spark_1.png',
+  'assets/character/fx/drag_fluster_0.png',
+  'assets/character/fx/drag_fluster_1.png'
 ];
 
 /**

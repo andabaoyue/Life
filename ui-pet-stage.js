@@ -40,7 +40,21 @@
     'assets/character/base/base_pixel_chibi_expr_sad.png',
     'assets/character/base/base_pixel_chibi_expr_annoyed.png',
     'assets/character/base/base_pixel_chibi_expr_curious.png',
-    'assets/character/base/base_pixel_chibi_expr_thinking.png'
+    'assets/character/base/base_pixel_chibi_expr_thinking.png',
+    'assets/character/base/base_pixel_chibi_action_poked_squint.png',
+    'assets/character/base/base_pixel_chibi_action_dragged.png',
+    'assets/character/base/base_pixel_chibi_action_yawn.png',
+    'assets/character/base/base_pixel_chibi_action_look_left.png',
+    'assets/character/base/base_pixel_chibi_action_look_right.png',
+    'assets/character/base/base_pixel_chibi_action_sleep.png',
+    'assets/character/fx/sleep_zzz_0.png',
+    'assets/character/fx/sleep_zzz_1.png',
+    'assets/character/fx/sleep_zzz_2.png',
+    'assets/character/fx/sleep_zzz_3.png',
+    'assets/character/fx/poke_spark_0.png',
+    'assets/character/fx/poke_spark_1.png',
+    'assets/character/fx/drag_fluster_0.png',
+    'assets/character/fx/drag_fluster_1.png'
   ];
   const blinkImageCache = new Map();
   const DRAG_IDLE_MS = 2500;
@@ -269,6 +283,8 @@
         });
         const animRenderer = getAnimRenderer();
         if (animRenderer) animRenderer.refreshLayers();
+        const animController = getAnimController();
+        if (animController && typeof animController.tick === 'function') animController.tick();
         figure.classList.add('layered');
         relayout();
         updateSpriteAnim(document.body.dataset.motionState || 'idle');
@@ -286,6 +302,10 @@
       dragWatch = null;
       pet.classList.remove('dragging');
       document.body.classList.remove('pet-dragging');
+      const animController = getAnimController();
+      if (animController && typeof animController.setDragging === 'function') {
+        animController.setDragging(false, 'user_drag_end');
+      }
       pet.style.left = pet.style.right = pet.style.top = pet.style.bottom = '';
       pet.style.transform = '';
       syncMotionPriority();
@@ -303,6 +323,10 @@
       lastMoveAt = Date.now();
       pet.classList.add('dragging');
       document.body.classList.add('pet-dragging');
+      const animController = getAnimController();
+      if (animController && typeof animController.setDragging === 'function') {
+        animController.setDragging(true, 'user_drag');
+      }
       syncMotionPriority();
       if (api) api.dragStart();
       clearInterval(dragWatch);

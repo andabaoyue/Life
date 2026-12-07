@@ -54,6 +54,30 @@ if (typeof DomAnimationRenderer !== 'undefined' && typeof AnimationController !=
       curious: 'assets/character/base/base_pixel_chibi_expr_curious.png',
       thinking: 'assets/character/base/base_pixel_chibi_expr_thinking.png',
       sleepy: 'assets/character/base/base_pixel_chibi_blink_half.png'
+    },
+    actionFrameMap: {
+      poked_squint: 'assets/character/base/base_pixel_chibi_action_poked_squint.png',
+      dragged: 'assets/character/base/base_pixel_chibi_action_dragged.png',
+      yawn: 'assets/character/base/base_pixel_chibi_action_yawn.png',
+      look_left: 'assets/character/base/base_pixel_chibi_action_look_left.png',
+      look_right: 'assets/character/base/base_pixel_chibi_action_look_right.png',
+      sleep: 'assets/character/base/base_pixel_chibi_action_sleep.png'
+    },
+    fxFrameMap: {
+      sleep: [
+        'assets/character/fx/sleep_zzz_0.png',
+        'assets/character/fx/sleep_zzz_1.png',
+        'assets/character/fx/sleep_zzz_2.png',
+        'assets/character/fx/sleep_zzz_3.png'
+      ],
+      poke: [
+        'assets/character/fx/poke_spark_0.png',
+        'assets/character/fx/poke_spark_1.png'
+      ],
+      drag: [
+        'assets/character/fx/drag_fluster_0.png',
+        'assets/character/fx/drag_fluster_1.png'
+      ]
     }
   });
 

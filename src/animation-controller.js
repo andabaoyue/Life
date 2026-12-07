@@ -185,6 +185,9 @@
       } else if (nextState === ANIMATION_STATES.POKE) {
         this.eyeState = EYE_STATES.WIDE;
         this.isBlinking = false;
+      } else if (nextState === ANIMATION_STATES.DRAG) {
+        this.eyeState = EYE_STATES.OPEN;
+        this.isBlinking = false;
       } else if (nextState === ANIMATION_STATES.WAKE) {
         this.eyeState = EYE_STATES.HALF;
       } else if (nextState === ANIMATION_STATES.IDLE || nextState === ANIMATION_STATES.WALK) {
@@ -248,8 +251,8 @@
       this.motion.speed = speed;
       this.motion.direction = direction;
 
-      // 如果当前正处于高优先级状态（POKE / SLEEP），保留运动向量并在 fallback 中等待恢复
-      if (this.state === ANIMATION_STATES.POKE || this.state === ANIMATION_STATES.SLEEP) {
+      // 如果当前正处于高优先级状态（POKE / DRAG / SLEEP），保留运动向量并在 fallback 中等待恢复
+      if (this.state === ANIMATION_STATES.POKE || this.state === ANIMATION_STATES.DRAG || this.state === ANIMATION_STATES.SLEEP) {
         this.stateFallback = isMoving ? ANIMATION_STATES.WALK : ANIMATION_STATES.IDLE;
         return;
       }
@@ -335,6 +338,28 @@
     }
 
     /**
+     * 同步悬空拖拽状态（由 ui-pet-stage.js startWindowDrag / endDrag 驱动，P2-①）
+     * 拖拽期间高优先级进入 DRAG 并禁用眨眼；结束时恢复至 WALK 或 IDLE。
+     */
+    setDragging(dragging, reason) {
+      if (this._destroyed) return false;
+      if (dragging) {
+        return this.transitionTo(ANIMATION_STATES.DRAG, {
+          force: true,
+          fallbackState: this.motion.isMoving ? ANIMATION_STATES.WALK : ANIMATION_STATES.IDLE,
+          reason: reason || 'user_drag'
+        });
+      }
+      if (this.state === ANIMATION_STATES.DRAG) {
+        return this.transitionTo(
+          this.motion.isMoving ? ANIMATION_STATES.WALK : ANIMATION_STATES.IDLE,
+          { force: true, reason: reason || 'user_drag_end' }
+        );
+      }
+      return false;
+    }
+
+    /**
      * 设置调试模式
      */
     setDebug(enabled) {
@@ -389,6 +414,12 @@
 
       if (this.state === ANIMATION_STATES.POKE) {
         this.eyeState = EYE_STATES.WIDE;
+        this.isBlinking = false;
+        return;
+      }
+
+      if (this.state === ANIMATION_STATES.DRAG) {
+        this.eyeState = EYE_STATES.OPEN;
         this.isBlinking = false;
         return;
       }
@@ -603,6 +634,16 @@
           bodyTranslateY += 1.5;
           bodyScaleY = 1.0 + 0.006 * breatheNorm;
           bodyRotate = -0.5;
+          break;
+        }
+
+        case ANIMATION_STATES.DRAG: {
+          // 拖拽态由窗口实时位移驱动（#pet.dragging #figure 冻结 transform），保持零偏移纯数据输出
+          bodyScaleX = 1.0;
+          bodyScaleY = 1.0;
+          bodyTranslateX = 0;
+          bodyTranslateY = 0;
+          bodyRotate = 0;
           break;
         }
 

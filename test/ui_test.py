@@ -565,6 +565,185 @@ with sync_playwright() as p:
           idle_src.endswith("/base_pixel_chibi.png") and idle_ds == "idle",
           "idle=%s ds=%s" % (idle_src, idle_ds))
 
+    # ---- P2-① 动作表情差分 + DRAG 状态机 + z=70 FX 叠层端到端验证 ----
+    # 先暂停 RAF 循环并用确定性时钟步进，避免 600ms 动作窗口内竞态
+    poke_check = pg2.evaluate("""async () => {
+      const c = window.__animController;
+      c.stop();
+      let now = performance.now();
+      c.now = () => now;
+      c.setDialogueState('idle');
+      c.poke();
+      c.tick(now + 60);  // progress=0.10 (<0.35) -> poked_squint + poke_spark_0
+      const waitFxReady = async () => {
+        for (let i = 0; i < 40; i++) {
+          const b = document.querySelector('#layers img[data-slot="base"]');
+          const fx = document.querySelector('#layers img.fx[data-slot="fx"]');
+          if (b && b.complete && b.naturalWidth > 0 && fx && fx.complete && fx.naturalWidth > 0) return;
+          await new Promise(r => setTimeout(r, 20));
+        }
+      };
+      await waitFxReady();
+      const beat1 = {
+        base: document.querySelector('#layers img[data-slot="base"]').getAttribute('src'),
+        fx: document.querySelector('#layers img.fx[data-slot="fx"]')?.getAttribute('src'),
+        z: document.querySelector('#layers img.fx[data-slot="fx"]')?.style.zIndex,
+        bw: document.querySelector('#layers img[data-slot="base"]')?.naturalWidth,
+        bh: document.querySelector('#layers img[data-slot="base"]')?.naturalHeight,
+        fw: document.querySelector('#layers img.fx[data-slot="fx"]')?.naturalWidth,
+        fh: document.querySelector('#layers img.fx[data-slot="fx"]')?.naturalHeight
+      };
+      c.tick(now + 240); // progress=0.40 (>=0.35 && <0.60) -> expr_curious + poke_spark_1
+      await waitFxReady();
+      const beat2 = {
+        base: document.querySelector('#layers img[data-slot="base"]').getAttribute('src'),
+        fx: document.querySelector('#layers img.fx[data-slot="fx"]')?.getAttribute('src')
+      };
+      c.tick(now + 420); // progress=0.70 (>=0.60) -> expr_curious, fx hidden
+      const beat3FxCount = document.querySelectorAll('#layers img.fx').length;
+      c.tick(now + 660); // finished -> idle
+      return { beat1, beat2, beat3FxCount, endState: c.state };
+    }""")
+    check("P2-① POKE 2 拍切脸与 z=70 fx/poke_spark 实机渲染（160×200）",
+          "action_poked_squint.png" in (poke_check["beat1"]["base"] or "")
+          and "fx/poke_spark_0.png" in (poke_check["beat1"]["fx"] or "")
+          and poke_check["beat1"]["z"] == "70"
+          and poke_check["beat1"]["bw"] == 160 and poke_check["beat1"]["bh"] == 200
+          and poke_check["beat1"]["fw"] == 160 and poke_check["beat1"]["fh"] == 200
+          and "expr_curious.png" in (poke_check["beat2"]["base"] or "")
+          and "fx/poke_spark_1.png" in (poke_check["beat2"]["fx"] or "")
+          and poke_check["beat3FxCount"] == 0 and poke_check["endState"] == "idle",
+          repr(poke_check))
+
+    drag_sleep_check = pg2.evaluate("""async () => {
+      const c = window.__animController;
+      let t = c.now();
+      const waitFxLoaded = async () => {
+        for (let i = 0; i < 40; i++) {
+          const b = document.querySelector('#layers img[data-slot="base"]');
+          const fx = document.querySelector('#layers img.fx[data-slot="fx"]');
+          if (b && b.complete && b.naturalWidth > 0 && fx && fx.complete && fx.naturalWidth > 0) return;
+          await new Promise(r => setTimeout(r, 20));
+        }
+      };
+      c.setDragging(true, 'e2e_drag');
+      t = Math.floor((t + 560) / 560) * 560 + 10;
+      c.now = () => t;
+      c.tick(t);
+      await waitFxLoaded();
+      const d0 = {
+        state: c.state,
+        base: document.querySelector('#layers img[data-slot="base"]').getAttribute('src'),
+        fx: document.querySelector('#layers img.fx')?.getAttribute('src'),
+        fw: document.querySelector('#layers img.fx')?.naturalWidth,
+        fh: document.querySelector('#layers img.fx')?.naturalHeight
+      };
+      t += 280;
+      c.tick(t);
+      await waitFxLoaded();
+      const d1fx = document.querySelector('#layers img.fx')?.getAttribute('src');
+      c.setDragging(false, 'e2e_drag_end');
+      c.tick(t + 10);
+      const dEndFx = document.querySelectorAll('#layers img.fx').length;
+
+      c.setSleeping(true, 'e2e_sleep');
+      t = Math.floor((t + 2400) / 2400) * 2400 + 20;
+      c.tick(t);
+      await waitFxLoaded();
+      const s0 = {
+        state: c.state,
+        base: document.querySelector('#layers img[data-slot="base"]').getAttribute('src'),
+        fx: document.querySelector('#layers img.fx')?.getAttribute('src'),
+        fw: document.querySelector('#layers img.fx')?.naturalWidth,
+        fh: document.querySelector('#layers img.fx')?.naturalHeight
+      };
+      t += 1200; // step +2 frames -> sleep_zzz_2
+      c.tick(t);
+      await waitFxLoaded();
+      const s2fx = document.querySelector('#layers img.fx')?.getAttribute('src');
+      c.setSleeping(false, 'e2e_wake');
+      c.tick(t + 10);
+      const sEndFx = document.querySelectorAll('#layers img.fx').length;
+      return { d0, d1fx, dEndFx, s0, s2fx, sEndFx };
+    }""")
+    check("P2-① DRAG 切换 dragged 脸与 fx/drag_fluster_0..1（160×200），结束卸载 FX",
+          drag_sleep_check["d0"]["state"] == "drag"
+          and "action_dragged.png" in (drag_sleep_check["d0"]["base"] or "")
+          and "fx/drag_fluster_0.png" in (drag_sleep_check["d0"]["fx"] or "")
+          and drag_sleep_check["d0"]["fw"] == 160 and drag_sleep_check["d0"]["fh"] == 200
+          and "fx/drag_fluster_1.png" in (drag_sleep_check["d1fx"] or "")
+          and drag_sleep_check["dEndFx"] == 0,
+          repr(drag_sleep_check["d0"]))
+    check("P2-① SLEEP 切换 action_sleep 安睡脸与 fx/sleep_zzz_0..2（160×200），醒来卸载 FX",
+          drag_sleep_check["s0"]["state"] == "sleep"
+          and "action_sleep.png" in (drag_sleep_check["s0"]["base"] or "")
+          and "fx/sleep_zzz_0.png" in (drag_sleep_check["s0"]["fx"] or "")
+          and drag_sleep_check["s0"]["fw"] == 160 and drag_sleep_check["s0"]["fh"] == 200
+          and "fx/sleep_zzz_2.png" in (drag_sleep_check["s2fx"] or "")
+          and drag_sleep_check["sEndFx"] == 0,
+          repr(drag_sleep_check["s0"]))
+
+    micro_check = pg2.evaluate("""async () => {
+      const c = window.__animController;
+      let t = c.now();
+      c.now = () => t;
+      c.playAction('yawn', { duration: 1000, reason: 'e2e_yawn' });
+      const stYawn = c.stateStartTime;
+      t = stYawn + 500;
+      c.tick(t);
+      const yawnBase = document.querySelector('#layers img[data-slot="base"]').getAttribute('src');
+      t = stYawn + 1100;
+      c.tick(t);
+
+      c.playAction('look_around', { duration: 1000, reason: 'e2e_look' });
+      const stLook = c.stateStartTime;
+      t = stLook + 100;
+      c.tick(t);
+      const lookL = document.querySelector('#layers img[data-slot="base"]').getAttribute('src');
+      t = stLook + 600;
+      c.tick(t);
+      const lookR = document.querySelector('#layers img[data-slot="base"]').getAttribute('src');
+      const fxCount = document.querySelectorAll('#layers img.fx').length;
+      t = stLook + 1100;
+      c.tick(t);
+
+      // 恢复真实时钟并重启动画循环供后续真实鼠标交互用例使用
+      c.now = () => performance.now();
+      c.stateStartTime = performance.now();
+      c.lastBlinkTime = 0;
+      c.nextBlinkTime = performance.now() + 5000;
+      c.start();
+      return { yawnBase, lookL, lookR, fxCount, endState: c.state };
+    }""")
+    check("P2-① YAWN / LOOK_AROUND 微动作切换 action_yawn 与 look_left/look_right 且无 FX",
+          "action_yawn.png" in (micro_check["yawnBase"] or "")
+          and "action_look_left.png" in (micro_check["lookL"] or "")
+          and "action_look_right.png" in (micro_check["lookR"] or "")
+          and micro_check["fxCount"] == 0 and micro_check["endState"] == "idle",
+          repr(micro_check))
+
+    # 真实鼠标按住拖拽触发 DRAG + fx/drag_fluster，松手后恢复 idle 并卸载 FX
+    bb_drag = pg2.evaluate("""(()=>{const r=document.getElementById('pet').getBoundingClientRect();
+        return {x:Math.round(r.left+r.width/2), y:Math.round(r.top+40)};})()""")
+    pg2.mouse.move(bb_drag["x"], bb_drag["y"])
+    pg2.mouse.down()
+    pg2.wait_for_function("""() => {
+      const b = document.querySelector('#layers img[data-slot="base"]');
+      const fx = document.querySelector('#layers img.fx[data-slot="fx"]');
+      return window.__animController && window.__animController.state === 'drag'
+        && b && b.getAttribute('src').includes('action_dragged.png')
+        && fx && fx.getAttribute('src').includes('drag_fluster_');
+    }""")
+    pg2.mouse.move(bb_drag["x"] + 20, bb_drag["y"] + 8, steps=3)
+    pg2.wait_for_timeout(40)
+    pg2.mouse.up()
+    pg2.wait_for_function("""() => window.__animController && window.__animController.state === 'idle'
+      && document.querySelectorAll('#layers img.fx').length === 0""")
+    pg2.wait_for_timeout(80)
+    check("真实 DOM mousedown 拖拽联动进入 DRAG 与 fx/drag_fluster，mouseup 自动回落",
+          pg2.evaluate("document.querySelectorAll('#layers img.fx').length") == 0
+          and pg2.evaluate("window.__animController.state") == "idle")
+
     # ---- v0.8 本地活动上报：戳一下就要被主进程看见 ----
     # 判据是"渲染端只报事件、不自己算账"：所以这里只看有没有把 click 送出去，
     # 不看触发结果（触发由 test/trigger.test.js 与 main 层各自钉）。

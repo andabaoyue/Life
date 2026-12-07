@@ -91,8 +91,13 @@
         : () => (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1);
       this.eyeFrameMap = (opts.eyeFrameMap && typeof opts.eyeFrameMap === 'object') ? { ...opts.eyeFrameMap } : null;
       this.expressionFrameMap = (opts.expressionFrameMap && typeof opts.expressionFrameMap === 'object') ? { ...opts.expressionFrameMap } : null;
+      this.actionFrameMap = (opts.actionFrameMap && typeof opts.actionFrameMap === 'object') ? { ...opts.actionFrameMap } : null;
+      this.fxFrameMap = (opts.fxFrameMap && typeof opts.fxFrameMap === 'object') ? { ...opts.fxFrameMap } : null;
+      this._createElement = typeof opts.createElement === 'function' ? opts.createElement : null;
       this._lastEyeState = null;
       this._lastBaseSrc = null;
+      this._lastFxSrc = null;
+      this._fxEl = null;
       this._preloadedEyeImages = [];
       this.destroyed = false;
 
@@ -101,13 +106,18 @@
     }
 
     /**
-     * 预加载 L2 眨眼与情绪表情差异帧并保留强引用，避免首次切换加载闪烁
+     * 预加载 L2 眨眼、情绪表情、动作差分与 z=70 FX 帧并保留强引用，避免首次切换加载闪烁
      */
     _preloadEyeFrames() {
-      if ((!this.eyeFrameMap && !this.expressionFrameMap) || typeof Image === 'undefined') return;
+      if ((!this.eyeFrameMap && !this.expressionFrameMap && !this.actionFrameMap && !this.fxFrameMap) || typeof Image === 'undefined') return;
+      const fxUrls = this.fxFrameMap
+        ? Object.values(this.fxFrameMap).reduce((acc, v) => acc.concat(Array.isArray(v) ? v : [v]), [])
+        : [];
       const rawUrls = [
         ...(this.eyeFrameMap ? Object.values(this.eyeFrameMap) : []),
-        ...(this.expressionFrameMap ? Object.values(this.expressionFrameMap) : [])
+        ...(this.expressionFrameMap ? Object.values(this.expressionFrameMap) : []),
+        ...(this.actionFrameMap ? Object.values(this.actionFrameMap) : []),
+        ...fxUrls
       ];
       const urls = [...new Set(rawUrls.filter(u => typeof u === 'string' && u.length > 0))];
       for (const url of urls) {
@@ -123,11 +133,14 @@
     refreshLayers() {
       this._lastEyeState = null;
       this._lastBaseSrc = null;
+      this._lastFxSrc = null;
+      this._hideFxLayer();
       if (!this.layers || typeof this.layers.querySelectorAll !== 'function') return;
       this.cachedSlots.clear();
       const imgs = this.layers.querySelectorAll('img.layer');
       imgs.forEach((img) => {
         const slot = img.dataset.slot || 'unknown';
+        if (slot === 'fx') return;
         if (!this.cachedSlots.has(slot)) {
           this.cachedSlots.set(slot, []);
         }
@@ -136,30 +149,75 @@
     }
 
     /**
-     * 仲裁当前帧应显示的 base 图层路径：
-     * SLEEP(闭眼) > POKE/eye_wide > 瞬时眨眼/显式半睁闭眼 > 常态对话情绪 > 默认睁眼
+     * 仲裁当前帧应显示的 base 图层路径（P2-① 8 级仲裁，未传 actionFrameMap 时保持原逻辑）：
+     * DRAG > SLEEP > WAKE > POKE/eye_wide > YAWN > LOOK_AROUND > 瞬时眨眼/半睁闭眼 > 常态对话情绪 > 默认睁眼
      */
     _resolveBaseFrameSrc(frameData) {
       const eyeMap = this.eyeFrameMap || {};
       const exprMap = this.expressionFrameMap;
+      const actionMap = this.actionFrameMap;
       const state = frameData.state;
+      const progress = Number.isFinite(frameData.progress) ? frameData.progress : 0;
       const dialogueState = frameData.dialogueState || 'idle';
       const eyes = frameData.eyes || {};
       const eyeState = eyes.state || 'eye_open';
       const isBlinking = !!eyes.isBlinking;
       const defaultOpen = eyeMap.eye_open || (exprMap && exprMap.idle) || null;
 
-      // 1. SLEEP 最高优先
-      if (state === 'sleep') {
-        return eyeMap.eye_close || defaultOpen;
+      // 1. DRAG 最高优先（悬空拎起慌张脸）
+      if (state === 'drag' && actionMap && actionMap.dragged) {
+        return actionMap.dragged;
       }
 
-      // 2. POKE / 受戳睁大眼次优先
-      if (state === 'poke' || eyeState === 'eye_wide') {
+      // 2. SLEEP（优先专用安睡脸，缺省回退 eye_close）
+      if (state === 'sleep') {
+        return (actionMap && actionMap.sleep) || eyeMap.eye_close || defaultOpen;
+      }
+
+      // 3. WAKE（前半程半睁眼，后半程揉眼打哈欠过渡）
+      if (state === 'wake' && actionMap) {
+        if (progress < 0.5) {
+          return eyeMap.eye_half || defaultOpen;
+        }
+        return actionMap.yawn || defaultOpen;
+      }
+
+      // 4. POKE / 受戳睁大眼（P2-① 启用 2 拍切换：前 35% >_< 紧闭瞬间，后 65% 受惊睁大眼）
+      if (state === 'poke') {
+        if (progress < 0.35 && actionMap && actionMap.poked_squint) {
+          return actionMap.poked_squint;
+        }
+        return eyeMap.eye_wide || defaultOpen;
+      }
+      if (eyeState === 'eye_wide') {
         return eyeMap.eye_wide || defaultOpen;
       }
 
-      // 3. 瞬时眨眼或显式半睁/闭眼（兼容 WAKE 与未传 isBlinking 的既有调用）
+      // 5. YAWN 自主微动作
+      if (state === 'yawn' && actionMap) {
+        if (progress >= 0.18 && progress <= 0.82 && actionMap.yawn) {
+          return actionMap.yawn;
+        }
+        if (progress > 0 && progress < 1) {
+          return eyeMap.eye_half || defaultOpen;
+        }
+      }
+
+      // 6. LOOK_AROUND 自主左右张望
+      if (state === 'look_around' && actionMap) {
+        if (progress < 0.25) {
+          return actionMap.look_left || defaultOpen;
+        }
+        if (progress < 0.5) {
+          return defaultOpen;
+        }
+        if (progress < 0.75) {
+          return actionMap.look_right || defaultOpen;
+        }
+        return defaultOpen;
+      }
+
+      // 7. 瞬时眨眼或显式半睁/闭眼（兼容无 actionMap 时的 WAKE 与未传 isBlinking 的既有调用）
       if (isBlinking || eyeState === 'eye_close' || eyeState === 'eye_half') {
         if (isBlinking && dialogueState === 'happy' && exprMap && exprMap.happy) {
           // 开心弯眼笑期间跳过普通眨眼帧，防止弯眼↔闭眼抽搐
@@ -176,11 +234,101 @@
         }
       }
 
-      // 4. 常态对话情绪
+      // 8. 常态对话情绪
       if (exprMap && dialogueState && exprMap[dialogueState]) {
         return exprMap[dialogueState];
       }
       return defaultOpen;
+    }
+
+    /**
+     * 解析当前帧应展示的 z=70 FX 叠加帧路径（无 FX 时返回 null）
+     */
+    _resolveFxFrameSrc(frameData) {
+      const fxMap = this.fxFrameMap;
+      if (!fxMap || !frameData) return null;
+      const state = frameData.state;
+      const time = Number.isFinite(frameData.time) ? frameData.time : 0;
+      const progress = Number.isFinite(frameData.progress) ? frameData.progress : 0;
+
+      if (state === 'sleep' && Array.isArray(fxMap.sleep) && fxMap.sleep.length > 0) {
+        const idx = Math.floor(Math.max(0, time) / 600) % fxMap.sleep.length;
+        return fxMap.sleep[idx] || null;
+      }
+      if (state === 'poke' && Array.isArray(fxMap.poke) && fxMap.poke.length > 0) {
+        if (progress >= 0.6) return null;
+        const idx = Math.min(fxMap.poke.length - 1, Math.floor((Math.max(0, progress) / 0.6) * fxMap.poke.length));
+        return fxMap.poke[idx] || null;
+      }
+      if (state === 'drag' && Array.isArray(fxMap.drag) && fxMap.drag.length > 0) {
+        const idx = Math.floor(Math.max(0, time) / 280) % fxMap.drag.length;
+        return fxMap.drag[idx] || null;
+      }
+      return null;
+    }
+
+    _ensureFxElement() {
+      if (this._fxEl) return this._fxEl;
+      const creator = this._createElement
+        || (this.layers && this.layers.ownerDocument && typeof this.layers.ownerDocument.createElement === 'function'
+          ? (tag) => this.layers.ownerDocument.createElement(tag)
+          : (typeof document !== 'undefined' && typeof document.createElement === 'function'
+            ? (tag) => document.createElement(tag)
+            : null));
+      if (!creator) return null;
+      const el = creator('img');
+      if (!el) return null;
+      el.className = 'layer fx';
+      if (el.classList && typeof el.classList.add === 'function') {
+        el.classList.add('layer', 'fx');
+      }
+      el.draggable = false;
+      el.alt = '';
+      if (!el.dataset) el.dataset = {};
+      el.dataset.slot = 'fx';
+      if (el.style) {
+        el.style.zIndex = '70';
+        el.style.pointerEvents = 'none';
+      }
+      this._fxEl = el;
+      return el;
+    }
+
+    _hideFxLayer() {
+      this._lastFxSrc = null;
+      const el = this._fxEl;
+      if (!el) return;
+      if (el.style) {
+        el.style.display = 'none';
+      }
+      if (el.parentNode && typeof el.parentNode.removeChild === 'function') {
+        el.parentNode.removeChild(el);
+      } else if (typeof el.remove === 'function') {
+        el.remove();
+      }
+    }
+
+    _renderFxLayer(frameData) {
+      if (!this.fxFrameMap || !this.layers) return;
+      const targetSrc = this._resolveFxFrameSrc(frameData);
+      if (!targetSrc) {
+        this._hideFxLayer();
+        return;
+      }
+      const el = this._ensureFxElement();
+      if (!el) return;
+      if (el.parentNode !== this.layers && typeof this.layers.appendChild === 'function') {
+        this.layers.appendChild(el);
+      }
+      if (el.style) {
+        el.style.zIndex = '70';
+        el.style.pointerEvents = 'none';
+        el.style.display = '';
+      }
+      if (targetSrc !== this._lastFxSrc) {
+        el.src = targetSrc;
+        this._lastFxSrc = targetSrc;
+      }
     }
 
     /**
@@ -231,7 +379,7 @@
               this.pet.style.setProperty('--eye-openness', eyes.openness.toFixed(3));
             }
           }
-          if (this.eyeFrameMap || this.expressionFrameMap) {
+          if (this.eyeFrameMap || this.expressionFrameMap || this.actionFrameMap) {
             const baseImgs = this.cachedSlots.get('base');
             const targetSrc = this._resolveBaseFrameSrc(frameData);
             if (targetSrc && targetSrc !== this._lastBaseSrc && baseImgs && baseImgs[0]) {
@@ -240,6 +388,11 @@
               this._lastEyeState = (eyes && eyes.state) || 'eye_open';
             }
           }
+        }
+
+        // 2b. z=70 独立像素特效层（SLEEP Zzz / POKE 星花 / DRAG 慌张汗珠）
+        if (this.fxFrameMap) {
+          this._renderFxLayer(frameData);
         }
 
         // 3. 分层服装与头发独立摆动（非 pixelSnap 模式下）
@@ -302,7 +455,9 @@
     reset() {
       this._lastEyeState = null;
       this._lastBaseSrc = null;
+      this._lastFxSrc = null;
       try {
+        this._hideFxLayer();
         if (this.figure && this.figure.style) {
           this.figure.style.transform = '';
           delete this.figure.dataset.animState;
@@ -333,6 +488,7 @@
     destroy() {
       this.destroyed = true;
       this.reset();
+      this._fxEl = null;
       this.cachedSlots.clear();
       this._preloadedEyeImages = [];
     }

@@ -61,18 +61,33 @@ function createMockElement(tag, id = '') {
   const el = {
     id,
     tagName: tag.toUpperCase(),
+    className: '',
     dataset,
     style,
+    parentNode: null,
     classList: {
-      add: (c) => classes.add(c),
-      remove: (c) => classes.delete(c),
+      add: (...cs) => cs.forEach(c => classes.add(c)),
+      remove: (...cs) => cs.forEach(c => classes.delete(c)),
       contains: (c) => classes.has(c)
     },
-    appendChild: (child) => { children.push(child); return child; },
+    appendChild: (child) => {
+      if (child) child.parentNode = el;
+      children.push(child);
+      return child;
+    },
+    removeChild: (child) => {
+      const idx = children.indexOf(child);
+      if (idx >= 0) children.splice(idx, 1);
+      if (child) child.parentNode = null;
+      return child;
+    },
+    remove: () => {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    },
     querySelectorAll: (sel) => {
       // 简单模拟选择器
       if (sel === 'img.layer') {
-        return children.filter(c => c.tagName === 'IMG' && c.classList.contains('layer'));
+        return children.filter(c => c.tagName === 'IMG' && (c.classList.contains('layer') || String(c.className).split(/\s+/).includes('layer')));
       }
       return [];
     }
@@ -438,6 +453,189 @@ function createMockElement(tag, id = '') {
   });
 
   exprRenderer.destroy();
+})();
+
+/* ---------- 5. P2-① 动作表情差分 8 级仲裁与 z=70 FX 叠层 ---------- */
+(() => {
+  const mockPet = createMockElement('div', 'pet');
+  const mockFigure = createMockElement('div', 'figure');
+  const mockLayers = createMockElement('div', 'layers');
+  const mockSprite = createMockElement('img', 'sprite');
+  const mockShadow = createMockElement('div', 'shadow');
+  mockFigure.classList.add('layered');
+
+  const baseImg = createMockElement('img');
+  baseImg.classList.add('layer', 'base');
+  baseImg.dataset.slot = 'base';
+  baseImg.src = 'assets/character/base/base_pixel_chibi.png';
+  mockLayers.appendChild(baseImg);
+
+  const eyeFrameMap = {
+    eye_open: 'assets/character/base/base_pixel_chibi.png',
+    eye_half: 'assets/character/base/base_pixel_chibi_blink_half.png',
+    eye_close: 'assets/character/base/base_pixel_chibi_blink_closed.png',
+    eye_wide: 'assets/character/base/base_pixel_chibi_expr_curious.png'
+  };
+  const expressionFrameMap = {
+    idle: 'assets/character/base/base_pixel_chibi.png',
+    happy: 'assets/character/base/base_pixel_chibi_expr_happy.png'
+  };
+  const actionFrameMap = {
+    poked_squint: 'assets/character/base/base_pixel_chibi_action_poked_squint.png',
+    dragged: 'assets/character/base/base_pixel_chibi_action_dragged.png',
+    yawn: 'assets/character/base/base_pixel_chibi_action_yawn.png',
+    look_left: 'assets/character/base/base_pixel_chibi_action_look_left.png',
+    look_right: 'assets/character/base/base_pixel_chibi_action_look_right.png',
+    sleep: 'assets/character/base/base_pixel_chibi_action_sleep.png'
+  };
+  const fxFrameMap = {
+    sleep: [
+      'assets/character/fx/sleep_zzz_0.png',
+      'assets/character/fx/sleep_zzz_1.png',
+      'assets/character/fx/sleep_zzz_2.png',
+      'assets/character/fx/sleep_zzz_3.png'
+    ],
+    poke: [
+      'assets/character/fx/poke_spark_0.png',
+      'assets/character/fx/poke_spark_1.png'
+    ],
+    drag: [
+      'assets/character/fx/drag_fluster_0.png',
+      'assets/character/fx/drag_fluster_1.png'
+    ]
+  };
+
+  // 向后兼容对照：不传 actionFrameMap / fxFrameMap 时 100% 保持既有行为，不创建 fx 节点
+  const compatRenderer = new DomAnimationRenderer({
+    petElement: mockPet,
+    figureElement: createMockElement('div', 'figure'),
+    layersElement: mockLayers,
+    spriteElement: mockSprite,
+    shadowElement: mockShadow,
+    pixelSnap: true,
+    eyeFrameMap,
+    expressionFrameMap
+  });
+  check('未传 actionFrameMap / fxFrameMap 时保持既有 SLEEP=blink_closed、POKE=eye_wide 且不插入 fx 层', () => {
+    compatRenderer.render({ state: 'sleep', progress: 0.2, time: 0, body: { scaleX: 1, scaleY: 1, translateX: 0, translateY: 0, rotate: 0 }, eyes: { state: 'eye_close', openness: 0 } });
+    assert.strictEqual(baseImg.src, eyeFrameMap.eye_close);
+    compatRenderer.render({ state: 'poke', progress: 0.1, time: 100, body: { scaleX: 1, scaleY: 1, translateX: 0, translateY: 0, rotate: 0 }, eyes: { state: 'eye_wide', openness: 1.15 } });
+    assert.strictEqual(baseImg.src, eyeFrameMap.eye_wide);
+    assert.strictEqual(mockLayers.querySelectorAll('img.layer').filter(n => n.dataset.slot === 'fx').length, 0);
+  });
+  compatRenderer.destroy();
+
+  const createdImgs = [];
+  const p2Renderer = new DomAnimationRenderer({
+    petElement: mockPet,
+    figureElement: mockFigure,
+    layersElement: mockLayers,
+    spriteElement: mockSprite,
+    shadowElement: mockShadow,
+    pixelSnap: true,
+    eyeFrameMap,
+    expressionFrameMap,
+    actionFrameMap,
+    fxFrameMap,
+    createElement: (tag) => {
+      const el = createMockElement(tag);
+      createdImgs.push(el);
+      return el;
+    }
+  });
+
+  const f = (overrides = {}) => ({
+    state: 'idle',
+    dialogueState: 'happy',
+    progress: 0,
+    time: 0,
+    body: { scaleX: 1, scaleY: 1, translateX: 0, translateY: 0, rotate: 0 },
+    eyes: { state: 'eye_open', openness: 1.0, isBlinking: false },
+    shadow: { scaleX: 1, opacity: 0.48 },
+    ...overrides
+  });
+
+  check('DRAG 最高优先级覆盖 dialogueState 与 blink，并显示 fx/drag_fluster(280ms 切帧, z=70)', () => {
+    p2Renderer.render(f({ state: 'drag', time: 0 }));
+    assert.strictEqual(baseImg.src, actionFrameMap.dragged);
+    const fxNodes = () => mockLayers.querySelectorAll('img.layer').filter(n => n.dataset.slot === 'fx');
+    assert.strictEqual(fxNodes().length, 1);
+    assert.strictEqual(fxNodes()[0].style.zIndex, '70');
+    assert.strictEqual(fxNodes()[0].src, fxFrameMap.drag[0]);
+
+    p2Renderer.render(f({ state: 'drag', time: 300 }));
+    assert.strictEqual(fxNodes().length, 1);
+    assert.strictEqual(fxNodes()[0].src, fxFrameMap.drag[1]);
+    assert.strictEqual(createdImgs.length, 1, '应复用同一枚 fx 元素而非重复创建');
+  });
+
+  check('SLEEP 使用 action_sleep 并按 600ms 步进 4 帧 fx/sleep_zzz', () => {
+    for (let i = 0; i < 4; i++) {
+      p2Renderer.render(f({ state: 'sleep', time: i * 600 + 10, eyes: { state: 'eye_close', openness: 0 } }));
+      assert.strictEqual(baseImg.src, actionFrameMap.sleep);
+      const fx = mockLayers.querySelectorAll('img.layer').filter(n => n.dataset.slot === 'fx');
+      assert.strictEqual(fx.length, 1);
+      assert.strictEqual(fx[0].src, fxFrameMap.sleep[i]);
+    }
+  });
+
+  check('POKE 两拍切脸（<0.35 poked_squint -> >=0.35 expr_curious）与 fx/poke_spark（<0.6 播 2 帧，>=0.6 卸除）', () => {
+    const fx = () => mockLayers.querySelectorAll('img.layer').filter(n => n.dataset.slot === 'fx');
+    p2Renderer.render(f({ state: 'poke', progress: 0.1, eyes: { state: 'eye_wide', openness: 1.15 } }));
+    assert.strictEqual(baseImg.src, actionFrameMap.poked_squint);
+    assert.strictEqual(fx()[0].src, fxFrameMap.poke[0]);
+
+    p2Renderer.render(f({ state: 'poke', progress: 0.45, eyes: { state: 'eye_wide', openness: 1.15 } }));
+    assert.strictEqual(baseImg.src, eyeFrameMap.eye_wide);
+    assert.strictEqual(fx()[0].src, fxFrameMap.poke[1]);
+
+    p2Renderer.render(f({ state: 'poke', progress: 0.75, eyes: { state: 'eye_wide', openness: 1.15 } }));
+    assert.strictEqual(baseImg.src, eyeFrameMap.eye_wide);
+    assert.strictEqual(fx().length, 0);
+  });
+
+  check('YAWN / WAKE / LOOK_AROUND 按进度切换对应动作脸且不挂载 FX', () => {
+    const fx = () => mockLayers.querySelectorAll('img.layer').filter(n => n.dataset.slot === 'fx');
+    p2Renderer.render(f({ state: 'yawn', progress: 0.1 }));
+    assert.strictEqual(baseImg.src, eyeFrameMap.eye_half);
+    p2Renderer.render(f({ state: 'yawn', progress: 0.5 }));
+    assert.strictEqual(baseImg.src, actionFrameMap.yawn);
+    assert.strictEqual(fx().length, 0);
+
+    p2Renderer.render(f({ state: 'wake', progress: 0.25 }));
+    assert.strictEqual(baseImg.src, eyeFrameMap.eye_half);
+    p2Renderer.render(f({ state: 'wake', progress: 0.75 }));
+    assert.strictEqual(baseImg.src, actionFrameMap.yawn);
+
+    p2Renderer.render(f({ state: 'look_around', progress: 0.1 }));
+    assert.strictEqual(baseImg.src, actionFrameMap.look_left);
+    p2Renderer.render(f({ state: 'look_around', progress: 0.4 }));
+    assert.strictEqual(baseImg.src, eyeFrameMap.eye_open);
+    p2Renderer.render(f({ state: 'look_around', progress: 0.6 }));
+    assert.strictEqual(baseImg.src, actionFrameMap.look_right);
+    p2Renderer.render(f({ state: 'look_around', progress: 0.9 }));
+    assert.strictEqual(baseImg.src, eyeFrameMap.eye_open);
+    assert.strictEqual(fx().length, 0);
+  });
+
+  check('refreshLayers() / reset() / destroy() 正确隐藏并清理 z=70 FX 层', () => {
+    p2Renderer.render(f({ state: 'drag', time: 0 }));
+    assert.strictEqual(mockLayers.querySelectorAll('img.layer').filter(n => n.dataset.slot === 'fx').length, 1);
+
+    p2Renderer.refreshLayers();
+    assert.strictEqual(p2Renderer._lastFxSrc, null);
+    assert.strictEqual(mockLayers.querySelectorAll('img.layer').filter(n => n.dataset.slot === 'fx').length, 0);
+
+    p2Renderer.render(f({ state: 'sleep', time: 620 }));
+    assert.strictEqual(mockLayers.querySelectorAll('img.layer').filter(n => n.dataset.slot === 'fx').length, 1);
+    p2Renderer.reset();
+    assert.strictEqual(mockLayers.querySelectorAll('img.layer').filter(n => n.dataset.slot === 'fx').length, 0);
+
+    p2Renderer.render(f({ state: 'drag', time: 10 }));
+    p2Renderer.destroy();
+    assert.strictEqual(p2Renderer._fxEl, null);
+    assert.strictEqual(mockLayers.querySelectorAll('img.layer').filter(n => n.dataset.slot === 'fx').length, 0);
+  });
 })();
 
 console.log('\n' + (failures ? failures + ' 项失败' : 'RenderAdapter 测试全部通过'));

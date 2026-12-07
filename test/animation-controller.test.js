@@ -441,6 +441,72 @@ const mockNow = () => currentTime;
   c.destroy();
 })();
 
+/* ---------- 14. P2-① DRAG 状态机、恢复策略与 poke 兼容性 ---------- */
+(() => {
+  const c = new AnimationController({ now: mockNow, pokeDurationMs: 600 });
+
+  check('DRAG 拥有 HIGH 优先级：可打断 WALK 与 STRETCH，期间禁用眨眼且拒绝低优先级 YAWN', () => {
+    c.setMotion({ isMoving: true, speed: 2, direction: 1 });
+    assert.strictEqual(c.state, ANIMATION_STATES.WALK);
+    const okDrag1 = c.setDragging(true, 'user_drag');
+    assert.strictEqual(okDrag1, true);
+    assert.strictEqual(c.state, ANIMATION_STATES.DRAG);
+    assert.strictEqual(c.getCurrentPriority(), 30);
+
+    // DRAG 期间推进眨眼时钟仍禁用眨眼，eyeState 保持 OPEN
+    currentTime = c.nextBlinkTime + 50;
+    const fDrag = c.tick(currentTime);
+    assert.strictEqual(fDrag.eyes.isBlinking, false);
+    assert.strictEqual(fDrag.eyes.state, EYE_STATES.OPEN);
+    assert.strictEqual(c.playAction(ANIMATION_STATES.YAWN, { duration: 1000 }), false);
+
+    // DRAG 结束且仍在行走中 -> 恢复至 WALK
+    assert.strictEqual(c.setDragging(false, 'user_drag_end'), true);
+    assert.strictEqual(c.state, ANIMATION_STATES.WALK);
+
+    // 停步后打断低优先级 STRETCH，结束后回到 IDLE
+    c.setMotion({ isMoving: false });
+    currentTime += 200;
+    c.tick(currentTime);
+    assert.strictEqual(c.state, ANIMATION_STATES.IDLE);
+    assert.strictEqual(c.playAction(ANIMATION_STATES.STRETCH, { duration: 1000 }), true);
+    assert.strictEqual(c.setDragging(true, 'user_drag'), true);
+    assert.strictEqual(c.state, ANIMATION_STATES.DRAG);
+    assert.strictEqual(c.setDragging(false, 'user_drag_end'), true);
+    assert.strictEqual(c.state, ANIMATION_STATES.IDLE);
+  });
+
+  check('DRAG 态 FrameData 保持纯数据结构且零偏移', () => {
+    c.setDragging(true, 'drag_purity');
+    const frame = c.tick(currentTime + 16);
+    assert.strictEqual(frame.state, ANIMATION_STATES.DRAG);
+    assert.strictEqual(frame.body.translateX, 0);
+    assert.strictEqual(frame.body.translateY, 0);
+    assert.strictEqual(frame.body.rotate, 0);
+    assert(JSON.parse(JSON.stringify(frame)).state === ANIMATION_STATES.DRAG);
+    c.setDragging(false, 'drag_purity_end');
+  });
+
+  check('未处于 DRAG 时调用 setDragging(false) 不打断 POKE / SLEEP', () => {
+    c.setSleeping(true, 'night');
+    assert.strictEqual(c.state, ANIMATION_STATES.SLEEP);
+    assert.strictEqual(c.setDragging(false), false);
+    assert.strictEqual(c.state, ANIMATION_STATES.SLEEP);
+    c.setSleeping(false, 'wake');
+    assert.strictEqual(c.state, ANIMATION_STATES.IDLE);
+
+    c.poke();
+    assert.strictEqual(c.state, ANIMATION_STATES.POKE);
+    assert.strictEqual(c.eyeState, EYE_STATES.WIDE);
+    const fPoke = c.tick(currentTime + 100);
+    assert(fPoke.body.rotate < -2.0 && fPoke.body.translateX < 0);
+    assert.strictEqual(c.setDragging(false), false);
+    assert.strictEqual(c.state, ANIMATION_STATES.POKE);
+  });
+
+  c.destroy();
+})();
+
 console.log('\n' + (failures ? failures + ' 项失败' : 'AnimationController 测试全部通过'));
 process.exit(failures ? 1 : 0);
 
