@@ -100,6 +100,10 @@ function checkAssets(rootDir, catalog) {
       missing.push(file);
       if (file === 'assets/character/base/base.png') {
         warnings.push('缺少基础图层 assets/character/base/base.png，将使用单图兜底模式');
+      } else if (file === 'assets/character/base/base_pixel_chibi.png') {
+        warnings.push('缺少核心像素素体 assets/character/base/base_pixel_chibi.png，分层像素渲染将不可用');
+      } else {
+        warnings.push(`缺少分层渲染资源：${file}`);
       }
     }
   }
@@ -124,7 +128,8 @@ function checkAssets(rootDir, catalog) {
 
   const ok = CRITICAL_ASSETS.every(f => !missing.includes(f));
   const hasFallback = !missing.includes('assets/pet.png');
-  const hasLayers = !missing.includes('assets/character/base/base.png');
+  const hasLayers = !missing.includes('assets/character/base/base_pixel_chibi.png')
+    && !missing.includes('assets/character/base/base.png');
 
   return {
     ok,

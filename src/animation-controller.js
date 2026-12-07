@@ -90,6 +90,7 @@
       this.stateStartTime = this.now();
       this.stateDurationMs = 0; // 0 表示无限循环（如 IDLE/WALK），非 0 表示单次动作
       this.stateFallback = ANIMATION_STATES.IDLE;
+      this._sleepingDesired = false;
       this.lastTransitionReason = 'initial';
 
       // 行走动力学 / 窗口位移状态（由 desktop-motion 解耦驱动）
@@ -180,6 +181,7 @@
 
       // 针对特定状态的特殊表达层初始化
       if (nextState === ANIMATION_STATES.SLEEP) {
+        this._sleepingDesired = true;
         this.eyeState = EYE_STATES.CLOSE;
         this.isBlinking = false;
       } else if (nextState === ANIMATION_STATES.POKE) {
@@ -189,6 +191,7 @@
         this.eyeState = EYE_STATES.OPEN;
         this.isBlinking = false;
       } else if (nextState === ANIMATION_STATES.WAKE) {
+        this._sleepingDesired = false;
         this.eyeState = EYE_STATES.HALF;
       } else if (nextState === ANIMATION_STATES.IDLE || nextState === ANIMATION_STATES.WALK) {
         this.eyeState = EYE_STATES.OPEN;
@@ -212,6 +215,7 @@
     poke() {
       if (this._destroyed) return;
       const inSleep = this.state === ANIMATION_STATES.SLEEP
+        || this._sleepingDesired
         || (this.state === ANIMATION_STATES.POKE && this.stateFallback === ANIMATION_STATES.SLEEP);
       const targetFallback = inSleep
         ? ANIMATION_STATES.SLEEP
@@ -251,9 +255,11 @@
       this.motion.speed = speed;
       this.motion.direction = direction;
 
-      // 如果当前正处于高优先级状态（POKE / DRAG / SLEEP），保留运动向量并在 fallback 中等待恢复
+      // 如果当前正处于高优先级状态（POKE / DRAG / SLEEP），保留运动向量并在 fallback 中等待恢复（睡眠回退目标不被冲掉）
       if (this.state === ANIMATION_STATES.POKE || this.state === ANIMATION_STATES.DRAG || this.state === ANIMATION_STATES.SLEEP) {
-        this.stateFallback = isMoving ? ANIMATION_STATES.WALK : ANIMATION_STATES.IDLE;
+        if (!this._sleepingDesired && this.stateFallback !== ANIMATION_STATES.SLEEP) {
+          this.stateFallback = isMoving ? ANIMATION_STATES.WALK : ANIMATION_STATES.IDLE;
+        }
         return;
       }
 
@@ -322,11 +328,22 @@
      */
     setSleeping(sleeping, reason) {
       if (this._destroyed) return false;
+      this._sleepingDesired = !!sleeping;
       if (sleeping) {
+        if (this.state === ANIMATION_STATES.DRAG || this.state === ANIMATION_STATES.POKE) {
+          this.stateFallback = ANIMATION_STATES.SLEEP;
+          return false;
+        }
         return this.transitionTo(ANIMATION_STATES.SLEEP, {
           force: true,
           reason: reason || 'sleep_enter'
         });
+      }
+      if (this.state === ANIMATION_STATES.DRAG || this.state === ANIMATION_STATES.POKE) {
+        if (this.stateFallback === ANIMATION_STATES.SLEEP) {
+          this.stateFallback = this.motion.isMoving ? ANIMATION_STATES.WALK : ANIMATION_STATES.IDLE;
+        }
+        return false;
       }
       if (this.state === ANIMATION_STATES.SLEEP) {
         return this.transitionTo(
@@ -339,20 +356,28 @@
 
     /**
      * 同步悬空拖拽状态（由 ui-pet-stage.js startWindowDrag / endDrag 驱动，P2-①）
-     * 拖拽期间高优先级进入 DRAG 并禁用眨眼；结束时恢复至 WALK 或 IDLE。
+     * 拖拽期间高优先级进入 DRAG 并禁用眨眼；结束时恢复至 SLEEP / WALK / IDLE。
      */
     setDragging(dragging, reason) {
       if (this._destroyed) return false;
       if (dragging) {
+        const shouldReturnSleep = this._sleepingDesired
+          || this.state === ANIMATION_STATES.SLEEP
+          || (this.state === ANIMATION_STATES.POKE && this.stateFallback === ANIMATION_STATES.SLEEP);
         return this.transitionTo(ANIMATION_STATES.DRAG, {
           force: true,
-          fallbackState: this.motion.isMoving ? ANIMATION_STATES.WALK : ANIMATION_STATES.IDLE,
+          fallbackState: shouldReturnSleep
+            ? ANIMATION_STATES.SLEEP
+            : (this.motion.isMoving ? ANIMATION_STATES.WALK : ANIMATION_STATES.IDLE),
           reason: reason || 'user_drag'
         });
       }
       if (this.state === ANIMATION_STATES.DRAG) {
+        const targetState = (this._sleepingDesired || this.stateFallback === ANIMATION_STATES.SLEEP)
+          ? ANIMATION_STATES.SLEEP
+          : (this.motion.isMoving ? ANIMATION_STATES.WALK : ANIMATION_STATES.IDLE);
         return this.transitionTo(
-          this.motion.isMoving ? ANIMATION_STATES.WALK : ANIMATION_STATES.IDLE,
+          targetState,
           { force: true, reason: reason || 'user_drag_end' }
         );
       }
@@ -631,8 +656,8 @@
         }
 
         case ANIMATION_STATES.SLEEP: {
-          // 睡眠姿态：微沉、极缓呼吸
-          bodyTranslateY += 1.5;
+          // 睡眠姿态：枕头与被窝稳贴底线 BASE_y=185（零垂移，由双帧被窝图表现呼吸），保留极缓微呼吸缩放
+          bodyTranslateY = 0;
           bodyScaleY = 1.0 + 0.006 * breatheNorm;
           bodyRotate = -0.5;
           break;

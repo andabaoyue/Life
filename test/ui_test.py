@@ -564,6 +564,20 @@ with sync_playwright() as p:
           and "base_pixel_chibi_expr_embarrassed.png" in emb_src,
           "happy=%s ds=%s emb=%s" % (happy_src, happy_ds, emb_src))
 
+    p1_1_css = pg2.evaluate("""(() => {
+      const out = {};
+      for (const s of ['curious', 'embarrassed', 'sad']) {
+        setState(s);
+        if (window.__animController) window.__animController.tick();
+        const cs = getComputedStyle(document.getElementById('figure'));
+        out[s] = { anim: cs.animationName, filter: cs.filter };
+      }
+      return out;
+    })()""")
+    check("P1-1 分层像素模式下切换 curious / embarrassed / sad 时禁用旧 CSS 旋转与染色滤镜",
+          all(p1_1_css[s]["anim"] == "none" and p1_1_css[s]["filter"] == "none" for s in ("curious", "embarrassed", "sad")),
+          repr(p1_1_css))
+
     pg2.evaluate("""(() => {
       streaming = false;
       hideBubble();
@@ -721,7 +735,7 @@ with sync_playwright() as p:
       // 恢复真实时钟并重启动画循环供后续真实鼠标交互用例使用
       c.now = () => performance.now();
       c.stateStartTime = performance.now();
-      c.lastBlinkTime = 0;
+      c.blinkStartTime = 0;
       c.nextBlinkTime = performance.now() + 5000;
       c.start();
       return { yawnBase, lookL, lookR, fxCount, endState: c.state };
@@ -857,12 +871,12 @@ with sync_playwright() as p:
       await waitPresetApplied('default', 'white_tech_jacket_01.png');
       c.now = () => performance.now();
       c.stateStartTime = performance.now();
-      c.lastBlinkTime = 0;
+      c.blinkStartTime = 0;
       c.nextBlinkTime = performance.now() + 5000;
       c.start();
       return { sleepSnap0, sleepFront1, sleepAfterClean, sitResults };
     }""")
-    check("P2-② SLEEP 星月被窝 z=0/46(160×200) 2帧呼吸 + 素体裁60%/下沉20%/Zzz同步 + 唤醒零残留",
+    check("P2-② SLEEP 星月被窝 z=0/46(160×200) 2帧呼吸 + 素体裁62%/下沉20%/Zzz同步 + 唤醒零残留",
           "props/sleep_pillow_back.png" in (cozy_check["sleepSnap0"]["backSrc"] or "")
           and cozy_check["sleepSnap0"]["backZ"] == "0"
           and cozy_check["sleepSnap0"]["backW"] == 160 and cozy_check["sleepSnap0"]["backH"] == 200
@@ -870,7 +884,7 @@ with sync_playwright() as p:
           and cozy_check["sleepSnap0"]["frontZ"] == "46"
           and cozy_check["sleepSnap0"]["frontW"] == 160 and cozy_check["sleepSnap0"]["frontH"] == 200
           and "props/sleep_quilt_front_1.png" in (cozy_check["sleepFront1"] or "")
-          and "60%" in (cozy_check["sleepSnap0"]["baseClip"] or "")
+          and "62%" in (cozy_check["sleepSnap0"]["baseClip"] or "")
           and cozy_check["sleepSnap0"]["baseTrans"] == "translateY(20%)"
           and cozy_check["sleepSnap0"]["fxTrans"] == "translateY(20%)"
           and cozy_check["sleepSnap0"]["hiddenSleep"]
@@ -898,11 +912,24 @@ with sync_playwright() as p:
           ),
           repr(cozy_check["sitResults"]))
 
-    # 真实鼠标按住拖拽触发 DRAG + fx/drag_fluster，松手后恢复 idle 并卸载 FX
+    # 真实鼠标按住拖拽：按下未跨过 6px 位移门槛不进入 DRAG，跨过 >6px 后才触发 DRAG + fx/drag_fluster，松手后恢复 idle 并卸载 FX
     bb_drag = pg2.evaluate("""(()=>{const r=document.getElementById('pet').getBoundingClientRect();
         return {x:Math.round(r.left+r.width/2), y:Math.round(r.top+40)};})()""")
     pg2.mouse.move(bb_drag["x"], bb_drag["y"])
     pg2.mouse.down()
+    pg2.mouse.move(bb_drag["x"] + 2, bb_drag["y"] + 2, steps=1)
+    pg2.wait_for_timeout(60)
+    pre_drag = pg2.evaluate("""(() => ({
+      state: window.__animController && window.__animController.state,
+      base: document.querySelector('#layers img[data-slot="base"]')?.getAttribute('src') || '',
+      fxCount: document.querySelectorAll('#layers img.fx').length
+    }))()""")
+    check("P0-2 按下且未跨过 6px 位移门槛时不误触发 DRAG 慌张脸与 FX",
+          pre_drag["state"] != "drag"
+          and "action_dragged.png" not in pre_drag["base"]
+          and pre_drag["fxCount"] == 0,
+          repr(pre_drag))
+    pg2.mouse.move(bb_drag["x"] + 20, bb_drag["y"] + 8, steps=3)
     wait_until(pg2, """() => {
       const b = document.querySelector('#layers img[data-slot="base"]');
       const fx = document.querySelector('#layers img.fx[data-slot="fx"]');
@@ -910,13 +937,12 @@ with sync_playwright() as p:
         && b && b.getAttribute('src').includes('action_dragged.png')
         && fx && fx.getAttribute('src').includes('drag_fluster_');
     }""")
-    pg2.mouse.move(bb_drag["x"] + 20, bb_drag["y"] + 8, steps=3)
     pg2.wait_for_timeout(40)
     pg2.mouse.up()
     wait_until(pg2, """() => window.__animController && window.__animController.state === 'idle'
       && document.querySelectorAll('#layers img.fx').length === 0""")
     pg2.wait_for_timeout(80)
-    check("真实 DOM mousedown 拖拽联动进入 DRAG 与 fx/drag_fluster，mouseup 自动回落",
+    check("真实 DOM mousedown 拖拽跨过 6px 联动进入 DRAG 与 fx/drag_fluster，mouseup 自动回落",
           pg2.evaluate("document.querySelectorAll('#layers img.fx').length") == 0
           and pg2.evaluate("window.__animController.state") == "idle")
 

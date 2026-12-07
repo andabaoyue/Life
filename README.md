@@ -1,7 +1,7 @@
 # Life v2.2.2
 
 <div align="center">
-  <img src="docs/images/hero.png" alt="初澜：桌面上的 64×80 像素小人，头顶气泡写着「嗨，我是初澜~」" width="260">
+  <img src="docs/images/hero.png" alt="初澜：桌面上的 160×200 像素小人，头顶气泡写着「嗨，我是初澜~」" width="260">
 
   <p><strong>住在你桌面边上的小小数字生命</strong></p>
   <p>细水长流，希望她最终会成为你所期望的她。</p>
@@ -34,8 +34,8 @@
 她会在你第一次打开软件的那一刻诞生。没有提前写好的身世，也没有固定的剧本或性格模板——出现在你屏幕上的，是一个只属于你的空白初澜。  
 <sub><em>She is born the moment you open the app. No pre-written past, no fixed script — just a blank Chulan that belongs only to you.</em></sub>
 
-她就住在屏幕边上：一只小小的 64×80 像素小人，平时站着呼吸，你不理她的时候会自己慢慢散步，走到屏幕边上再折回来。没有夸张的动画和配音，想说话时冒一个气泡，不想说话时就安安静静待着。  
-<sub><em>A tiny 64×80 pixel figure at the edge of your screen — breathing, wandering when you are busy, turning back on her own. She speaks through a bubble, and keeps quiet through silence.</em></sub>
+她就住在屏幕边上：一只小小的 160×200 像素小人，平时站着呼吸，你不理她的时候会自己慢慢散步，走到屏幕边上再折回来。没有夸张的演出，想说话时冒一个气泡，不想说话时就安安静静待着。  
+<sub><em>A tiny 160×200 pixel figure at the edge of your screen — breathing, wandering when you are busy, turning back on her own. She speaks through a bubble, and keeps quiet through silence.</em></sub>
 
 ---
 
@@ -54,9 +54,9 @@
 
 | 你会喜欢的 | 先打个预防针（不画大饼） |
 | :--- | :--- |
-| **轻巧省心**：软件干净，没有乱七八糟的捆绑插件和后台轮询，安静驻留不打扰 | **不会出声**：全程文字气泡，没有语音朗读，短期也不打算加 |
+| **轻巧省心**：软件干净，没有乱七八糟的捆绑插件和后台轮询，安静驻留不打扰 | **默认安静伴随**：默认纯文字气泡交互；支持可选语音朗读（TTS）与语音输入（STT），均默认关闭，按需在设置开启 |
 | **省 API 额度**：专门针对对话缓存做过优化，平时闲聊花销很小 | **需要自备 Key**：软件本身免费，但聊天要填你自己的 DeepSeek 或兼容 API Key |
-| **支持自由换装**：自带 64×80 像素立绘和 9 个换装槽位，也能换成你自己画的角色 | **画风很朴素**：就是小像素人，没有 Live2D，也没有丰富的表情差分，另外两套预设服装还在画 |
+| **支持自由换装**：自带 160×200 像素立绘、双层头发与 9 个换装槽位（含 3 套完整预设），也能换成你自己画的角色 | **画风很朴素**：就是小像素人，没有 Live2D；配备 8 态情绪/互动表情差分与被窝/抱枕歇息姿态 |
 | **慢慢长出性格**：适合长期挂在桌面上细水长流地陪着 | **不是效率助手**：不会提醒你开会，也没有闹钟和待办清单；刚认识的第一天，她看起来甚至有点像普通聊天框 |
 | **数据留在本地**：所有记录都在你自己电脑上，开源可查 | **目前只有 Windows 版**：没做商业代码签名，首次双击可能会被系统拦截提示；聊得太久后，最早的几段回忆会被压缩成模糊印象（本地原文仍完整保留） |
 
@@ -71,7 +71,7 @@
 
 ### 开发者（从源码运行）
 
-需要 **Node.js 22+**（仓库已内置全套 64×80 正典像素立绘与默认服装，拉下来就能直接跑）：
+需要 **Node.js 22+**（仓库已内置全套 160×200 正典像素立绘与 3 套完整预设服装，拉下来就能直接跑）：
 
 ```bash
 git clone https://github.com/andabaoyue/Life.git
@@ -92,7 +92,7 @@ npm start
 <details>
 <summary>想换角色或加新衣服？点这里看自定义方法</summary>
 
-- **直接换一身皮**：把 `assets/pet.png` 换成你自己画的 64×80 透明像素图就行。就算没有分层服装素材，程序也会自动用单图模式运行，聊天、记忆、散步都不受影响。
+- **直接换一身皮**：把 `assets/pet.png` 换成你自己画的 160×200 透明像素图就行。就算没有分层服装素材，程序也会自动用单图模式运行，聊天、记忆、散步都不受影响。
 - **自己画新衣服**：画一张同尺寸的图层放进 `assets/character/` 对应的部位目录，在衣柜配置里加上一行，重启就能穿，不用改任何代码。
 - **详细画法与规范**：[`docs/CHULAN-PORTRAIT-REQUIREMENTS.md`](docs/CHULAN-PORTRAIT-REQUIREMENTS.md) · [`docs/ASSET-GENERATION-GUIDE.md`](docs/ASSET-GENERATION-GUIDE.md)
 
@@ -102,12 +102,12 @@ npm start
 
 ## 文档与版本记录
 
-想深入了解内部设计、记忆原理、零依赖架构或全部 162 个自动化测试套件，可以从 [**docs/README.md**](docs/README.md) 开始翻阅：
+想深入了解内部设计、记忆原理、零依赖架构或全部 173 个自动化测试套件，可以从 [**docs/README.md**](docs/README.md) 开始翻阅：
 
 | 文档 | 适合谁看 |
 | :--- | :--- |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 开发者：模块地图、记忆与缓存原理、换装结构与配置项 |
-| [`docs/TEST-INVENTORY.md`](docs/TEST-INVENTORY.md) | 开发者：全部 162 个测试套件清单与验证说明 |
+| [`docs/TEST-INVENTORY.md`](docs/TEST-INVENTORY.md) | 开发者：全部 173 个测试套件清单与验证说明 |
 | [`docs/VERSION-HISTORY.md`](docs/VERSION-HISTORY.md) | 关注演进过程的人：每个版本的详细工程记录 |
 | [`docs/RELEASE-LEDGER.md`](docs/RELEASE-LEDGER.md) | 需要核对安装包安全性的用户：发布账本与 SHA-256 校验值 |
 | [`CHANGELOG.md`](CHANGELOG.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`BRANDING.md`](BRANDING.md) | 变更日志、社区参与方式与名称使用说明 |
@@ -149,14 +149,14 @@ npm start
 
 ## English
 
-> **Life** is a quiet desktop digital-being project featuring **Chulan (初澜)** — a tiny 64×80 pixel figure who lives at the edge of your Windows screen and grows slowly through the time she spends with you.
+> **Life** is a quiet desktop digital-being project featuring **Chulan (初澜)** — a tiny 160×200 pixel figure who lives at the edge of your Windows screen and grows slowly through the time she spends with you.
 
 She arrives with no pre-written backstory and no scripted personality. Instead of acting like a productivity bot, she simply keeps you company:
 
 - **Memories that fade, never erased**: Conversations settle into long-term stretches that gradually fade from her active view, while the original log stays untouched on your computer. The right word — or a quiet moment — can bring an old memory back.
 - **Rest, dreams, and bedside notes**: She has no forced 24-hour bedtime; she rests when worn out. Messages you send while she sleeps wait by her pillow until she wakes, and heavy days or long rests can stir fragments into dreams.
 - **Small habits of her own**: Phrases you share end up in her notebook, unanswered questions linger until a quiet moment, and after long silences she may leave a short note in a dedicated folder on your desktop.
-- **Honest expectations**: Text bubbles only (no voice/TTS, no Live2D), bring your own DeepSeek or OpenAI-compatible API key (optimised for prompt-cache savings), unsigned Windows x64 builds only, and no alarms or calendar reminders.
+- **Honest expectations**: Text bubbles by default (optional TTS/STT disabled by default, no Live2D), bring your own DeepSeek or OpenAI-compatible API key (optimised for prompt-cache savings), unsigned Windows x64 builds only, and no alarms or calendar reminders.
 - **Quick start**: Download `Life-2.2.2-win-x64-portable.exe` from [Releases](https://github.com/andabaoyue/Life/releases/latest), double-click to run, then right-click → Settings → paste your API key. For source builds, run `npm install && npm start` with Node.js 22+ (zero runtime npm dependencies).
 - **Docs & License**: Browse [`docs/README.md`](docs/README.md) for architecture, test inventory, and pixel-art specs. Released under the [PolyForm Noncommercial License 1.0.0](LICENSE) (free for personal study, research, and non-commercial modification; commercial use requires written authorization). See [`BRANDING.md`](BRANDING.md) for naming guidelines.
 
@@ -164,7 +164,7 @@ She arrives with no pre-written backstory and no scripted personality. Instead o
 
 ## 一起参与 & 许可证
 
-如果你对数字生命实验、桌面陪伴交互或 64×80 像素画感兴趣，欢迎一起来玩，参与方式见 [`CONTRIBUTING.md`](CONTRIBUTING.md)（提交代码前请在根目录跑通 `npm test`）。
+如果你对数字生命实验、桌面陪伴交互或 160×200 像素画感兴趣，欢迎一起来玩，参与方式见 [`CONTRIBUTING.md`](CONTRIBUTING.md)（提交代码前请在根目录跑通 `npm test`）。
 
 Life 采用 [**PolyForm Noncommercial License 1.0.0**](LICENSE)（非商业源码可用许可）：
 

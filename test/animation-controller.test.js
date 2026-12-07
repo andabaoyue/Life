@@ -562,6 +562,68 @@ const mockNow = () => currentTime;
   c.destroy();
 })();
 
+/* ---------- 16. P0-1 SLEEP 与 DRAG / POKE / setMotion 四连竞态回归 ---------- */
+(() => {
+  const c = new AnimationController({ now: mockNow, pokeDurationMs: 600 });
+
+  check('P0-1① SLEEP -> DRAG 期间收到 setSleeping(true) 不踢回 SLEEP，结束拖拽后回落 SLEEP', () => {
+    c.setSleeping(true, 'night');
+    const fSleep = c.tick(currentTime + 16);
+    assert.strictEqual(fSleep.state, ANIMATION_STATES.SLEEP);
+    assert.strictEqual(fSleep.body.translateY, 0, 'SLEEP bodyTranslateY 应稳贴底线为 0');
+
+    assert.strictEqual(c.setDragging(true, 'user_drag'), true);
+    assert.strictEqual(c.state, ANIMATION_STATES.DRAG);
+    // 拖拽途中主进程同步睡眠广播不得强行踢出 DRAG
+    assert.strictEqual(c.setSleeping(true, 'ipc_sleep_state'), false);
+    assert.strictEqual(c.state, ANIMATION_STATES.DRAG);
+
+    assert.strictEqual(c.setDragging(false, 'user_drag_end'), true);
+    assert.strictEqual(c.state, ANIMATION_STATES.SLEEP);
+  });
+
+  check('P0-1② SLEEP -> POKE 600ms 内 setSleeping(false) 唤醒后播完 POKE 落 IDLE 不弹回 SLEEP', () => {
+    c.setSleeping(true, 'night');
+    assert.strictEqual(c.state, ANIMATION_STATES.SLEEP);
+    c.poke();
+    assert.strictEqual(c.state, ANIMATION_STATES.POKE);
+    assert.strictEqual(c.stateFallback, ANIMATION_STATES.SLEEP);
+
+    // 5 连戳摇醒在 POKE 600ms 结束前广播 sleeping=false
+    c.setSleeping(false, 'activity_wake');
+    assert.strictEqual(c.state, ANIMATION_STATES.POKE);
+    currentTime += 650;
+    c.tick(currentTime);
+    assert.strictEqual(c.state, ANIMATION_STATES.IDLE);
+  });
+
+  check('P0-1③ SLEEP -> POKE 期间收到 setMotion(false) 保留 stateFallback = SLEEP', () => {
+    c.setSleeping(true, 'night');
+    c.poke();
+    assert.strictEqual(c.state, ANIMATION_STATES.POKE);
+    assert.strictEqual(c.stateFallback, ANIMATION_STATES.SLEEP);
+
+    c.setMotion({ isMoving: false });
+    assert.strictEqual(c.stateFallback, ANIMATION_STATES.SLEEP);
+    currentTime += 650;
+    c.tick(currentTime);
+    assert.strictEqual(c.state, ANIMATION_STATES.SLEEP);
+  });
+
+  check('P0-1④ SLEEP -> DRAG 期间唤醒（setSleeping(false)）后结束拖拽落 IDLE', () => {
+    c.setSleeping(true, 'night');
+    assert.strictEqual(c.setDragging(true, 'user_drag'), true);
+    assert.strictEqual(c.state, ANIMATION_STATES.DRAG);
+
+    c.setSleeping(false, 'activity_wake');
+    assert.strictEqual(c.state, ANIMATION_STATES.DRAG);
+    assert.strictEqual(c.setDragging(false, 'user_drag_end'), true);
+    assert.strictEqual(c.state, ANIMATION_STATES.IDLE);
+  });
+
+  c.destroy();
+})();
+
 console.log('\n' + (failures ? failures + ' 项失败' : 'AnimationController 测试全部通过'));
 process.exit(failures ? 1 : 0);
 

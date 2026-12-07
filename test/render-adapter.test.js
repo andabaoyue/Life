@@ -676,7 +676,7 @@ function createMockElement(tag, id = '') {
   const posePropMap = {
     sleep: {
       dropPct: 20,
-      clipBaseBottomPct: 60,
+      clipBaseBottomPct: 62,
       hideSlots: ['socks', 'dress', 'top', 'bottom', 'outerwear', 'shoes', 'accessory'],
       back: 'assets/character/props/sleep_pillow_back.png',
       front: ['assets/character/props/sleep_quilt_front_0.png', 'assets/character/props/sleep_quilt_front_1.png'],
@@ -723,7 +723,7 @@ function createMockElement(tag, id = '') {
 
   const findSlot = (slot) => mockLayers.querySelectorAll('img.layer').filter(n => n.dataset.slot === slot);
 
-  check('SLEEP 挂载 z=0/z=46 道具并双帧呼吸，base 裁 60%、衣物隐藏、发与 Zzz 同步下沉 20%', () => {
+  check('SLEEP 挂载 z=0/z=46 道具并双帧呼吸，base 裁 62%、衣物隐藏、发与 Zzz 同步下沉 20%', () => {
     renderer.render(frame('sleep', 100));
     const back = findSlot('posePropBack');
     const front = findSlot('posePropFront');
@@ -735,7 +735,7 @@ function createMockElement(tag, id = '') {
     assert.strictEqual(back[0].src, posePropMap.sleep.back);
     assert.strictEqual(front[0].src, posePropMap.sleep.front[0]);
 
-    assert.strictEqual(baseEl.style.clipPath, 'inset(0 0 60% 0)');
+    assert.strictEqual(baseEl.style.clipPath, 'inset(0 0 62% 0)');
     assert.strictEqual(baseEl.style.transform, 'translateY(20%)');
     assert.strictEqual(hairBackEl.style.transform, 'translateY(20%)');
     assert.strictEqual(hairFrontEl.style.transform, 'translateY(20%)');
@@ -808,6 +808,68 @@ function createMockElement(tag, id = '') {
     assert.strictEqual(renderer._posePropFrontEl, null);
     assert.strictEqual(findSlot('posePropBack').length, 0);
     assert.strictEqual(findSlot('posePropFront').length, 0);
+  });
+
+  check('pixelSnap: false 下进出 SLEEP / SIT（posePropMap）时暂停发衣旋转让位并退出后恢复摆动', () => {
+    const smoothLayers = createMockElement('div', 'layers');
+    const smoothFig = createMockElement('div', 'figure');
+    smoothFig.classList.add('layered');
+    const sMake = (slot, cls = 'layer') => {
+      const el = createMockElement('img');
+      cls.split(' ').forEach(c => el.classList.add(c));
+      el.dataset.slot = slot;
+      el.src = `mock/${slot}.png`;
+      smoothLayers.appendChild(el);
+      return el;
+    };
+    const sBase = sMake('base', 'layer base');
+    const sHair = sMake('hair');
+    const sTop = sMake('top');
+    const sBottom = sMake('bottom');
+    const smoothRenderer = new DomAnimationRenderer({
+      petElement: createMockElement('div', 'pet'),
+      figureElement: smoothFig,
+      layersElement: smoothLayers,
+      spriteElement: createMockElement('img', 'sprite'),
+      shadowElement: createMockElement('div', 'shadow'),
+      pixelSnap: false,
+      posePropMap,
+      createElement: (tag) => createMockElement(tag)
+    });
+    const smoothFrame = (state, rotH = 0.85, rotC = 0.45) => ({
+      state,
+      dialogueState: 'idle',
+      progress: 0.5,
+      time: 100,
+      body: { scaleX: 1, scaleY: 1, translateX: 0, translateY: 0, rotate: 0 },
+      hair: { rotate: rotH, origin: '50% 18%' },
+      clothes: { rotate: rotC, scaleY: 1.004, origin: '50% 45%' },
+      eyes: { state: state === 'sleep' ? 'eye_close' : 'eye_open', openness: state === 'sleep' ? 0 : 1, isBlinking: false },
+      shadow: { scaleX: 1, opacity: 0.48 }
+    });
+
+    smoothRenderer.render(smoothFrame('idle', 0.85, 0.45));
+    assert(sHair.style.transform.includes('rotate(0.85deg)'));
+    assert(sTop.style.transform.includes('rotate(0.45deg)'));
+
+    smoothRenderer.render(smoothFrame('sit', 0.85, 0.45));
+    assert.strictEqual(sHair.style.transform, 'translateY(15%)');
+    assert.strictEqual(sTop.style.transform, 'translateY(15%)');
+    assert.strictEqual(sTop.style.clipPath, 'inset(0 0 33% 0)');
+    assert.strictEqual(sBottom.style.display, 'none');
+
+    smoothRenderer.render(smoothFrame('sleep', 0.85, 0.45));
+    assert.strictEqual(sBase.style.clipPath, 'inset(0 0 62% 0)');
+    assert.strictEqual(sHair.style.transform, 'translateY(20%)');
+    assert.strictEqual(sTop.style.display, 'none');
+
+    smoothRenderer.render(smoothFrame('idle', -0.7, -0.35));
+    assert.strictEqual(sHair.style.transform, 'rotate(-0.70deg)');
+    assert(sTop.style.transform.includes('rotate(-0.35deg)'));
+    assert.strictEqual(sTop.style.display, '');
+    assert.strictEqual(sTop.style.clipPath, '');
+    assert.strictEqual(sBottom.style.display, '');
+    smoothRenderer.destroy();
   });
 })();
 

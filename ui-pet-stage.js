@@ -84,7 +84,7 @@
     let layerSrcs = [];
     let wardrobeApplyGen = 0;
 
-    let dragging = false, lastX = 0, lastY = 0, moved = 0;
+    let dragging = false, dragAnimActive = false, lastX = 0, lastY = 0, moved = 0;
     let dragWatch = null, lastMoveAt = 0;
     let middleTimer = null;
     let lastIgnoreMouse = false;
@@ -308,31 +308,33 @@
       dragWatch = null;
       pet.classList.remove('dragging');
       document.body.classList.remove('pet-dragging');
-      const animController = getAnimController();
-      if (animController && typeof animController.setDragging === 'function') {
-        animController.setDragging(false, 'user_drag_end');
+      if (dragAnimActive) {
+        dragAnimActive = false;
+        const animController = getAnimController();
+        if (animController && typeof animController.setDragging === 'function') {
+          animController.setDragging(false, 'user_drag_end');
+        }
       }
       pet.style.left = pet.style.right = pet.style.top = pet.style.bottom = '';
       pet.style.transform = '';
+      applyPetSize();
+      relayout();
       syncMotionPriority();
-      if (api) api.dragEnd();
       if (api && api.activity && moved > 6) api.activity('drag', { distance: moved });
+      if (api) api.dragEnd();
     }
 
     function startWindowDrag(e) {
       if (e.button !== 0) return;
       noteUserAct();
       dragging = true;
+      dragAnimActive = false;
       moved = 0;
       lastX = e.screenX;
       lastY = e.screenY;
       lastMoveAt = Date.now();
       pet.classList.add('dragging');
       document.body.classList.add('pet-dragging');
-      const animController = getAnimController();
-      if (animController && typeof animController.setDragging === 'function') {
-        animController.setDragging(true, 'user_drag');
-      }
       syncMotionPriority();
       if (api) api.dragStart();
       clearInterval(dragWatch);
@@ -423,6 +425,13 @@
       lastX = e.screenX;
       lastY = e.screenY;
       moved += Math.abs(dx) + Math.abs(dy);
+      if (!dragAnimActive && moved > 6) {
+        dragAnimActive = true;
+        const animController = getAnimController();
+        if (animController && typeof animController.setDragging === 'function') {
+          animController.setDragging(true, 'user_drag');
+        }
+      }
       if (dx || dy) lastMoveAt = Date.now();
       if (api) api.dragMove(dx, dy);
       else {

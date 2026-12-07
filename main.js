@@ -368,8 +368,13 @@ const showChatWindow = () => windowMgr.showChatWindow();
 const toggleChatWindow = () => windowMgr.toggleChatWindow();
 const broadcastToWindows = (channel, payload, opts) => windowMgr.broadcastToWindows(channel, payload, opts);
 
+const isPetSleeping = () => !!(tracker && tracker.sleepMode)
+  || !!(brain && brain.internalRegulation && brain.internalRegulation.isSleeping);
+
 ipcGuard.on('activity', (e, type, details) => {
+  const wasSleeping = isPetSleeping();
   if (tracker) tracker.record(type, undefined, details);
+  if (wasSleeping && !isPetSleeping()) syncMotionBlock('activity-wake');
   // 🔴 v1.8-a：物理互动也算「见到你」（真实触碰）。
   //   发消息那条在 chat-send 里另有一处 —— 两处都算在场，探窗与启动都不算。
   if (brain) brain.touchLastSeen();

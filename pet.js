@@ -82,7 +82,7 @@ if (typeof DomAnimationRenderer !== 'undefined' && typeof AnimationController !=
     posePropMap: {
       sleep: {
         dropPct: 20,
-        clipBaseBottomPct: 60,
+        clipBaseBottomPct: 62,
         hideSlots: ['socks', 'dress', 'top', 'bottom', 'outerwear', 'shoes', 'accessory'],
         back: 'assets/character/props/sleep_pillow_back.png',
         front: [

@@ -75,10 +75,10 @@ function checkJsSyntax() {
 
 /* 3. 换装图层资产完整性检查 */
 function checkWardrobeAssets() {
-  const { CATALOG, SLOTS } = require('../src/wardrobe');
+  const { CATALOG } = require('../src/wardrobe');
+  const { LAYER_ASSETS } = require('../src/asset-check');
   const expectedFiles = [
-    'assets/character/base/base.png',
-    'assets/character/base/base_pixel_chibi.png'
+    ...LAYER_ASSETS
   ];
 
   for (const item of Object.values(CATALOG)) {
@@ -206,8 +206,9 @@ function getPngAlphaBbox(filePath) {
 /* 4. 换装图层透明度与 Alpha 边界非破坏性审计 (P1-6) */
 function checkLayerTransparency() {
   const { CATALOG } = require('../src/wardrobe');
+  const { LAYER_ASSETS } = require('../src/asset-check');
   const expectedFiles = [
-    'assets/character/base/base.png',
+    ...LAYER_ASSETS,
     'assets/character/accessories/choker_key_01.png'
   ];
 

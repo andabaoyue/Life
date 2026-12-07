@@ -47,6 +47,13 @@ body.pet-dragging #chatStream { backdrop-filter: none; }
 body #figure[data-anim-state]:not([data-anim-state="idle"]) {
   animation: none !important; /* 非空闲态（行走/戳击/睡眠/微动作）禁止状态 CSS @keyframes 压过内联 transform */
 }
+/* 像素分层模式已由 L2 8 态情绪差分与 DomAnimationRenderer(pixelSnap) 全权接管，
+   屏蔽旧 CSS 旋转(tilt/sway)与染色滤镜(sepia/brightness)防止 160×200 点阵锯齿撕裂与色偏；
+   无分层单图兜底/预览模式(#figure:not(.layered)) 保留既有轻量 CSS 反馈。 */
+body.pixel-sprite #figure.layered[data-anim-state] {
+  animation: none !important;
+  filter: none !important;
+}
 body #figure[data-anim-state] + #shadow {
   animation: none !important; /* 程序化自然动力学全权接管投影缩放 */
 }
