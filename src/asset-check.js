@@ -54,7 +54,14 @@ const LAYER_ASSETS = [
   'assets/character/fx/poke_spark_0.png',
   'assets/character/fx/poke_spark_1.png',
   'assets/character/fx/drag_fluster_0.png',
-  'assets/character/fx/drag_fluster_1.png'
+  'assets/character/fx/drag_fluster_1.png',
+  // P2-② 通用姿态道具层（SLEEP 星月被窝 / SIT 云朵抱枕与膝毯）
+  'assets/character/props/sleep_pillow_back.png',
+  'assets/character/props/sleep_quilt_front_0.png',
+  'assets/character/props/sleep_quilt_front_1.png',
+  'assets/character/props/sit_cushion_back.png',
+  'assets/character/props/sit_cushion_front_0.png',
+  'assets/character/props/sit_cushion_front_1.png'
 ];
 
 /**

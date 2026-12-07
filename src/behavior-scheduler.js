@@ -83,6 +83,16 @@
       priority: 'low',
       allowedStates: [ANIMATION_STATES.IDLE],
       completionTarget: ANIMATION_STATES.IDLE
+    },
+    [ANIMATION_STATES.SIT]: {
+      id: ANIMATION_STATES.SIT,
+      name: ANIMATION_STATES.SIT,
+      label: '抱枕坐歇',
+      duration: 12000,
+      weight: 0.7,
+      priority: 'low',
+      allowedStates: [ANIMATION_STATES.IDLE],
+      completionTarget: ANIMATION_STATES.IDLE
     }
   });
 
@@ -188,6 +198,18 @@
             if (arousal < 50) {
               w = w * (1.0 + ((50 - arousal) / 50) * 0.5);
             }
+          } else if (item.id === ANIMATION_STATES.SIT) {
+            // energy < 60 与 restPressure > 40 时放大抱枕坐歇倾向（最高 2.5 倍）
+            const energy = typeof reg.energy === 'number' ? reg.energy : 100;
+            const pressure = typeof reg.restPressure === 'number' ? reg.restPressure : 0;
+            let mult = 1.0;
+            if (energy < 60) {
+              mult += ((60 - energy) / 60) * 0.5;
+            }
+            if (pressure > 40) {
+              mult += ((pressure - 40) / 60) * 1.0;
+            }
+            w = w * Math.min(2.5, mult);
           }
         }
         result[item.id] = Number(w.toFixed(4));

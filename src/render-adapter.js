@@ -93,11 +93,18 @@
       this.expressionFrameMap = (opts.expressionFrameMap && typeof opts.expressionFrameMap === 'object') ? { ...opts.expressionFrameMap } : null;
       this.actionFrameMap = (opts.actionFrameMap && typeof opts.actionFrameMap === 'object') ? { ...opts.actionFrameMap } : null;
       this.fxFrameMap = (opts.fxFrameMap && typeof opts.fxFrameMap === 'object') ? { ...opts.fxFrameMap } : null;
+      this.posePropMap = (opts.posePropMap && typeof opts.posePropMap === 'object') ? { ...opts.posePropMap } : null;
       this._createElement = typeof opts.createElement === 'function' ? opts.createElement : null;
       this._lastEyeState = null;
       this._lastBaseSrc = null;
       this._lastFxSrc = null;
       this._fxEl = null;
+      this._posePropBackEl = null;
+      this._posePropFrontEl = null;
+      this._lastPoseBackSrc = null;
+      this._lastPoseFrontSrc = null;
+      this._activePoseState = null;
+      this._modifiedLayerEls = new Set();
       this._preloadedEyeImages = [];
       this.destroyed = false;
 
@@ -106,18 +113,28 @@
     }
 
     /**
-     * 预加载 L2 眨眼、情绪表情、动作差分与 z=70 FX 帧并保留强引用，避免首次切换加载闪烁
+     * 预加载 L2 眨眼、情绪表情、动作差分、z=70 FX 帧与姿态道具层并保留强引用，避免首次切换加载闪烁
      */
     _preloadEyeFrames() {
-      if ((!this.eyeFrameMap && !this.expressionFrameMap && !this.actionFrameMap && !this.fxFrameMap) || typeof Image === 'undefined') return;
+      if ((!this.eyeFrameMap && !this.expressionFrameMap && !this.actionFrameMap && !this.fxFrameMap && !this.posePropMap) || typeof Image === 'undefined') return;
       const fxUrls = this.fxFrameMap
         ? Object.values(this.fxFrameMap).reduce((acc, v) => acc.concat(Array.isArray(v) ? v : [v]), [])
+        : [];
+      const poseUrls = this.posePropMap
+        ? Object.values(this.posePropMap).reduce((acc, cfg) => {
+          if (!cfg || typeof cfg !== 'object') return acc;
+          if (typeof cfg.back === 'string') acc.push(cfg.back);
+          if (Array.isArray(cfg.front)) acc.push(...cfg.front);
+          else if (typeof cfg.front === 'string') acc.push(cfg.front);
+          return acc;
+        }, [])
         : [];
       const rawUrls = [
         ...(this.eyeFrameMap ? Object.values(this.eyeFrameMap) : []),
         ...(this.expressionFrameMap ? Object.values(this.expressionFrameMap) : []),
         ...(this.actionFrameMap ? Object.values(this.actionFrameMap) : []),
-        ...fxUrls
+        ...fxUrls,
+        ...poseUrls
       ];
       const urls = [...new Set(rawUrls.filter(u => typeof u === 'string' && u.length > 0))];
       for (const url of urls) {
@@ -135,12 +152,13 @@
       this._lastBaseSrc = null;
       this._lastFxSrc = null;
       this._hideFxLayer();
+      this._clearPoseProps();
       if (!this.layers || typeof this.layers.querySelectorAll !== 'function') return;
       this.cachedSlots.clear();
       const imgs = this.layers.querySelectorAll('img.layer');
       imgs.forEach((img) => {
         const slot = img.dataset.slot || 'unknown';
-        if (slot === 'fx') return;
+        if (slot === 'fx' || slot === 'posePropBack' || slot === 'posePropFront') return;
         if (!this.cachedSlots.has(slot)) {
           this.cachedSlots.set(slot, []);
         }
@@ -267,8 +285,7 @@
       return null;
     }
 
-    _ensureFxElement() {
-      if (this._fxEl) return this._fxEl;
+    _createOverlayLayerElement(classes, slot, zIndex) {
       const creator = this._createElement
         || (this.layers && this.layers.ownerDocument && typeof this.layers.ownerDocument.createElement === 'function'
           ? (tag) => this.layers.ownerDocument.createElement(tag)
@@ -278,34 +295,45 @@
       if (!creator) return null;
       const el = creator('img');
       if (!el) return null;
-      el.className = 'layer fx';
+      el.className = classes.join(' ');
       if (el.classList && typeof el.classList.add === 'function') {
-        el.classList.add('layer', 'fx');
+        el.classList.add(...classes);
       }
       el.draggable = false;
       el.alt = '';
       if (!el.dataset) el.dataset = {};
-      el.dataset.slot = 'fx';
+      el.dataset.slot = slot;
       if (el.style) {
-        el.style.zIndex = '70';
+        el.style.zIndex = String(zIndex);
         el.style.pointerEvents = 'none';
       }
-      this._fxEl = el;
       return el;
     }
 
-    _hideFxLayer() {
-      this._lastFxSrc = null;
-      const el = this._fxEl;
+    _detachOverlayLayerElement(el) {
       if (!el) return;
       if (el.style) {
         el.style.display = 'none';
+        el.style.transform = '';
       }
       if (el.parentNode && typeof el.parentNode.removeChild === 'function') {
         el.parentNode.removeChild(el);
       } else if (typeof el.remove === 'function') {
         el.remove();
       }
+    }
+
+    _ensureFxElement() {
+      if (this._fxEl) return this._fxEl;
+      const el = this._createOverlayLayerElement(['layer', 'fx'], 'fx', '70');
+      if (!el) return null;
+      this._fxEl = el;
+      return el;
+    }
+
+    _hideFxLayer() {
+      this._lastFxSrc = null;
+      this._detachOverlayLayerElement(this._fxEl);
     }
 
     _renderFxLayer(frameData) {
@@ -329,6 +357,135 @@
         el.src = targetSrc;
         this._lastFxSrc = targetSrc;
       }
+    }
+
+    _restoreModifiedLayerStyles() {
+      for (const el of this._modifiedLayerEls) {
+        if (el && el.style) {
+          el.style.display = '';
+          el.style.clipPath = '';
+          el.style.transform = '';
+        }
+      }
+      this._modifiedLayerEls.clear();
+    }
+
+    _clearPoseProps() {
+      this._restoreModifiedLayerStyles();
+      if (this._fxEl && this._fxEl.style) {
+        this._fxEl.style.transform = '';
+      }
+      this._detachOverlayLayerElement(this._posePropBackEl);
+      this._detachOverlayLayerElement(this._posePropFrontEl);
+      this._lastPoseBackSrc = null;
+      this._lastPoseFrontSrc = null;
+      this._activePoseState = null;
+    }
+
+    _mountPosePropElement(kind, targetSrc) {
+      const isBack = kind === 'back';
+      const elKey = isBack ? '_posePropBackEl' : '_posePropFrontEl';
+      const lastKey = isBack ? '_lastPoseBackSrc' : '_lastPoseFrontSrc';
+      if (!targetSrc) {
+        this._detachOverlayLayerElement(this[elKey]);
+        this[lastKey] = null;
+        return;
+      }
+      let el = this[elKey];
+      if (!el) {
+        el = this._createOverlayLayerElement(
+          isBack ? ['layer', 'pose-prop-back'] : ['layer', 'pose-prop-front'],
+          isBack ? 'posePropBack' : 'posePropFront',
+          isBack ? '0' : '46'
+        );
+        if (!el) return;
+        this[elKey] = el;
+      }
+      if (el.parentNode !== this.layers && typeof this.layers.appendChild === 'function') {
+        this.layers.appendChild(el);
+      }
+      if (el.style) {
+        el.style.zIndex = isBack ? '0' : '46';
+        el.style.pointerEvents = 'none';
+        el.style.display = '';
+      }
+      if (targetSrc !== this[lastKey]) {
+        el.src = targetSrc;
+        this[lastKey] = targetSrc;
+      }
+    }
+
+    _renderPoseProps(frameData) {
+      if (!this.posePropMap || !this.layers) return;
+      const state = frameData && frameData.state;
+      const cfg = state && Object.prototype.hasOwnProperty.call(this.posePropMap, state)
+        ? this.posePropMap[state]
+        : null;
+      if (!cfg || typeof cfg !== 'object') {
+        if (this._activePoseState !== null || this._modifiedLayerEls.size > 0 || this._lastPoseBackSrc !== null || this._lastPoseFrontSrc !== null) {
+          this._clearPoseProps();
+        }
+        return;
+      }
+
+      if (this._activePoseState && this._activePoseState !== state) {
+        this._restoreModifiedLayerStyles();
+      }
+      this._activePoseState = state;
+
+      const dropPct = Number.isFinite(cfg.dropPct) ? cfg.dropPct : 0;
+      const dropTransform = dropPct !== 0 ? `translateY(${dropPct}%)` : '';
+      const hideSet = new Set(Array.isArray(cfg.hideSlots) ? cfg.hideSlots : []);
+      const clipBase = Number.isFinite(cfg.clipBaseBottomPct) && cfg.clipBaseBottomPct > 0
+        ? `inset(0 0 ${cfg.clipBaseBottomPct}% 0)`
+        : '';
+      const clipUpper = Number.isFinite(cfg.clipUpperClothesBottomPct) && cfg.clipUpperClothesBottomPct > 0
+        ? `inset(0 0 ${cfg.clipUpperClothesBottomPct}% 0)`
+        : '';
+
+      for (const [slot, els] of this.cachedSlots.entries()) {
+        if (slot === 'fx' || slot === 'posePropBack' || slot === 'posePropFront') continue;
+        const hidden = hideSet.has(slot);
+        for (let i = 0; i < els.length; i++) {
+          const el = els[i];
+          if (!el || !el.style) continue;
+          this._modifiedLayerEls.add(el);
+          if (hidden) {
+            el.style.display = 'none';
+            el.style.clipPath = '';
+            el.style.transform = '';
+          } else {
+            el.style.display = '';
+            if (slot === 'base') {
+              el.style.clipPath = clipBase;
+            } else if (slot === 'top' || slot === 'dress' || slot === 'outerwear') {
+              el.style.clipPath = clipUpper;
+            } else {
+              el.style.clipPath = '';
+            }
+            el.style.transform = dropTransform;
+          }
+        }
+      }
+
+      if (this._fxEl && this._fxEl.parentNode === this.layers && this._fxEl.style) {
+        this._fxEl.style.transform = dropTransform;
+      }
+
+      const backSrc = typeof cfg.back === 'string' && cfg.back.length > 0 ? cfg.back : null;
+      let frontSrc = null;
+      if (Array.isArray(cfg.front) && cfg.front.length > 0) {
+        const cycleMs = Number.isFinite(cfg.cycleMs) && cfg.cycleMs > 0 ? cfg.cycleMs : 1600;
+        const stepMs = cycleMs / cfg.front.length;
+        const time = Number.isFinite(frameData.time) ? frameData.time : 0;
+        const idx = Math.floor(Math.max(0, time) / stepMs) % cfg.front.length;
+        frontSrc = cfg.front[idx] || null;
+      } else if (typeof cfg.front === 'string' && cfg.front.length > 0) {
+        frontSrc = cfg.front;
+      }
+
+      this._mountPosePropElement('back', backSrc);
+      this._mountPosePropElement('front', frontSrc);
     }
 
     /**
@@ -395,9 +552,14 @@
           this._renderFxLayer(frameData);
         }
 
-        // 3. 分层服装与头发独立摆动（非 pixelSnap 模式下）
+        // 2c. P2-② 通用姿态道具层（SLEEP 星月被窝 / SIT 云朵抱枕与膝毯：z=0 背衬 + z=46 前景 + 下沉与裁剪）
+        if (this.posePropMap) {
+          this._renderPoseProps(frameData);
+        }
+
+        // 3. 分层服装与头发独立摆动（非 pixelSnap 模式下，且未处于 poseProp 覆盖态）
         const isLayered = this.figure && this.figure.classList && this.figure.classList.contains('layered');
-        if (!this.pixelSnap && isLayered && this.layers) {
+        if (!this.pixelSnap && !this._activePoseState && isLayered && this.layers) {
           // 3.1 头发与发饰层（以头顶为锚点微摆）
           if (hair && Number.isFinite(hair.rotate)) {
             const hairElements = [
@@ -458,6 +620,7 @@
       this._lastFxSrc = null;
       try {
         this._hideFxLayer();
+        this._clearPoseProps();
         if (this.figure && this.figure.style) {
           this.figure.style.transform = '';
           delete this.figure.dataset.animState;
@@ -475,6 +638,8 @@
           const imgs = this.layers.querySelectorAll('img.layer');
           imgs.forEach((img) => {
             img.style.transform = '';
+            img.style.clipPath = '';
+            img.style.display = '';
           });
         }
       } catch (err) {
@@ -489,6 +654,9 @@
       this.destroyed = true;
       this.reset();
       this._fxEl = null;
+      this._posePropBackEl = null;
+      this._posePropFrontEl = null;
+      this._modifiedLayerEls.clear();
       this.cachedSlots.clear();
       this._preloadedEyeImages = [];
     }

@@ -497,6 +497,7 @@
       // 3. 基础呼吸起伏动力学（低频平滑正弦，周期 ~3.2s）
       let cycleMs = this.breatheCycleMs;
       if (this.state === ANIMATION_STATES.SLEEP) cycleMs = 4600;
+      else if (this.state === ANIMATION_STATES.SIT) cycleMs = 3800;
       else if (this.dialogueState === 'thinking') cycleMs = 1800;
 
       const breathePhase = ((now % cycleMs) / cycleMs) * Math.PI * 2;
@@ -634,6 +635,17 @@
           bodyTranslateY += 1.5;
           bodyScaleY = 1.0 + 0.006 * breatheNorm;
           bodyRotate = -0.5;
+          break;
+        }
+
+        case ANIMATION_STATES.SIT: {
+          // 抱枕坐地歇息：底垫紧贴 BASE_y=185 零垂移，柔和慢呼吸与微幅发丝摆动
+          bodyTranslateX = 0;
+          bodyTranslateY = 0;
+          bodyRotate = 0;
+          bodyScaleY = 1.0 + 0.007 * breatheNorm;
+          bodyScaleX = 1.0 - 0.002 * breatheNorm;
+          hairRotate *= 0.6;
           break;
         }
 

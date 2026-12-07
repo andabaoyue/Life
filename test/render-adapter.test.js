@@ -516,12 +516,14 @@ function createMockElement(tag, id = '') {
     eyeFrameMap,
     expressionFrameMap
   });
-  check('未传 actionFrameMap / fxFrameMap 时保持既有 SLEEP=blink_closed、POKE=eye_wide 且不插入 fx 层', () => {
+  check('未传 actionFrameMap / fxFrameMap / posePropMap 时保持既有 SLEEP=blink_closed、POKE=eye_wide 且不插入 fx / poseProp 层', () => {
     compatRenderer.render({ state: 'sleep', progress: 0.2, time: 0, body: { scaleX: 1, scaleY: 1, translateX: 0, translateY: 0, rotate: 0 }, eyes: { state: 'eye_close', openness: 0 } });
     assert.strictEqual(baseImg.src, eyeFrameMap.eye_close);
     compatRenderer.render({ state: 'poke', progress: 0.1, time: 100, body: { scaleX: 1, scaleY: 1, translateX: 0, translateY: 0, rotate: 0 }, eyes: { state: 'eye_wide', openness: 1.15 } });
     assert.strictEqual(baseImg.src, eyeFrameMap.eye_wide);
-    assert.strictEqual(mockLayers.querySelectorAll('img.layer').filter(n => n.dataset.slot === 'fx').length, 0);
+    assert.strictEqual(mockLayers.querySelectorAll('img.layer').filter(n => n.dataset.slot === 'fx' || n.dataset.slot === 'posePropBack' || n.dataset.slot === 'posePropFront').length, 0);
+    assert.strictEqual(baseImg.style.clipPath, undefined);
+    assert.strictEqual(baseImg.style.transform, undefined);
   });
   compatRenderer.destroy();
 
@@ -635,6 +637,177 @@ function createMockElement(tag, id = '') {
     p2Renderer.destroy();
     assert.strictEqual(p2Renderer._fxEl, null);
     assert.strictEqual(mockLayers.querySelectorAll('img.layer').filter(n => n.dataset.slot === 'fx').length, 0);
+  });
+})();
+
+/* ---------- 6. P2-② posePropMap 通用姿态道具层（SLEEP / SIT 遮罩下沉与零残留复原） ---------- */
+(() => {
+  const mockPet = createMockElement('div', 'pet');
+  const mockFigure = createMockElement('div', 'figure');
+  const mockLayers = createMockElement('div', 'layers');
+  const mockSprite = createMockElement('img', 'sprite');
+  const mockShadow = createMockElement('div', 'shadow');
+  mockFigure.classList.add('layered');
+
+  const slotNodes = {};
+  const makeSlotImg = (slot, cls = 'layer') => {
+    const el = createMockElement('img');
+    cls.split(' ').forEach(c => el.classList.add(c));
+    el.dataset.slot = slot;
+    el.src = `mock/${slot}.png`;
+    mockLayers.appendChild(el);
+    slotNodes[slot] = slotNodes[slot] || [];
+    slotNodes[slot].push(el);
+    return el;
+  };
+
+  const baseEl = makeSlotImg('base', 'layer base');
+  const hairBackEl = makeSlotImg('hair');
+  const hairFrontEl = makeSlotImg('hair');
+  const bowEl = makeSlotImg('hairAccessory');
+  const topEl = makeSlotImg('top');
+  const bottomEl = makeSlotImg('bottom');
+  const dressEl = makeSlotImg('dress');
+  const outerwearEl = makeSlotImg('outerwear');
+  const socksEl = makeSlotImg('socks');
+  const shoesEl = makeSlotImg('shoes');
+  const accessoryEl = makeSlotImg('accessory');
+
+  const posePropMap = {
+    sleep: {
+      dropPct: 20,
+      clipBaseBottomPct: 60,
+      hideSlots: ['socks', 'dress', 'top', 'bottom', 'outerwear', 'shoes', 'accessory'],
+      back: 'assets/character/props/sleep_pillow_back.png',
+      front: ['assets/character/props/sleep_quilt_front_0.png', 'assets/character/props/sleep_quilt_front_1.png'],
+      cycleMs: 1600
+    },
+    sit: {
+      dropPct: 15,
+      clipBaseBottomPct: 33,
+      clipUpperClothesBottomPct: 33,
+      hideSlots: ['bottom', 'socks', 'shoes'],
+      back: 'assets/character/props/sit_cushion_back.png',
+      front: ['assets/character/props/sit_cushion_front_0.png', 'assets/character/props/sit_cushion_front_1.png'],
+      cycleMs: 1400
+    }
+  };
+
+  const created = [];
+  const renderer = new DomAnimationRenderer({
+    petElement: mockPet,
+    figureElement: mockFigure,
+    layersElement: mockLayers,
+    spriteElement: mockSprite,
+    shadowElement: mockShadow,
+    pixelSnap: true,
+    actionFrameMap: { sleep: 'mock/action_sleep.png' },
+    fxFrameMap: { sleep: ['mock/zzz_0.png', 'mock/zzz_1.png'] },
+    posePropMap,
+    createElement: (tag) => {
+      const el = createMockElement(tag);
+      created.push(el);
+      return el;
+    }
+  });
+
+  const frame = (state, time = 0) => ({
+    state,
+    dialogueState: 'idle',
+    progress: 0.5,
+    time,
+    body: { scaleX: 1, scaleY: 1, translateX: 0, translateY: 0, rotate: 0 },
+    eyes: { state: state === 'sleep' ? 'eye_close' : 'eye_open', openness: state === 'sleep' ? 0 : 1, isBlinking: false },
+    shadow: { scaleX: 1, opacity: 0.48 }
+  });
+
+  const findSlot = (slot) => mockLayers.querySelectorAll('img.layer').filter(n => n.dataset.slot === slot);
+
+  check('SLEEP 挂载 z=0/z=46 道具并双帧呼吸，base 裁 60%、衣物隐藏、发与 Zzz 同步下沉 20%', () => {
+    renderer.render(frame('sleep', 100));
+    const back = findSlot('posePropBack');
+    const front = findSlot('posePropFront');
+    const fx = findSlot('fx');
+    assert.strictEqual(back.length, 1);
+    assert.strictEqual(front.length, 1);
+    assert.strictEqual(back[0].style.zIndex, '0');
+    assert.strictEqual(front[0].style.zIndex, '46');
+    assert.strictEqual(back[0].src, posePropMap.sleep.back);
+    assert.strictEqual(front[0].src, posePropMap.sleep.front[0]);
+
+    assert.strictEqual(baseEl.style.clipPath, 'inset(0 0 60% 0)');
+    assert.strictEqual(baseEl.style.transform, 'translateY(20%)');
+    assert.strictEqual(hairBackEl.style.transform, 'translateY(20%)');
+    assert.strictEqual(hairFrontEl.style.transform, 'translateY(20%)');
+    assert.strictEqual(bowEl.style.transform, 'translateY(20%)');
+    assert.strictEqual(fx[0].style.transform, 'translateY(20%)');
+    for (const el of [topEl, bottomEl, dressEl, outerwearEl, socksEl, shoesEl, accessoryEl]) {
+      assert.strictEqual(el.style.display, 'none');
+    }
+
+    renderer.render(frame('sleep', 900));
+    assert.strictEqual(front[0].src, posePropMap.sleep.front[1]);
+  });
+
+  check('SIT 挂载坐垫与抱枕双帧，隐藏下装/袜/鞋，裁剪素体与上装/裙/外套 33% 且下沉 15%', () => {
+    renderer.render(frame('sit', 100));
+    const back = findSlot('posePropBack');
+    const front = findSlot('posePropFront');
+    assert.strictEqual(back.length, 1);
+    assert.strictEqual(front.length, 1);
+    assert.strictEqual(back[0].src, posePropMap.sit.back);
+    assert.strictEqual(front[0].src, posePropMap.sit.front[0]);
+    assert.strictEqual(findSlot('fx').length, 0);
+
+    for (const el of [bottomEl, socksEl, shoesEl]) {
+      assert.strictEqual(el.style.display, 'none');
+    }
+    for (const el of [baseEl, topEl, dressEl, outerwearEl]) {
+      assert.strictEqual(el.style.display, '');
+      assert.strictEqual(el.style.clipPath, 'inset(0 0 33% 0)');
+      assert.strictEqual(el.style.transform, 'translateY(15%)');
+    }
+    for (const el of [hairBackEl, hairFrontEl, bowEl, accessoryEl]) {
+      assert.strictEqual(el.style.display, '');
+      assert.strictEqual(el.style.clipPath, '');
+      assert.strictEqual(el.style.transform, 'translateY(15%)');
+    }
+
+    renderer.render(frame('sit', 800));
+    assert.strictEqual(front[0].src, posePropMap.sit.front[1]);
+    assert.strictEqual(created.length, 3, '应仅创建并复用 1 个 fx + 2 个 poseProp 元素');
+  });
+
+  check('退出回 IDLE / POKE、refreshLayers()、reset()、destroy() 100% 清理所有样式并卸载道具层', () => {
+    renderer.render(frame('idle', 1000));
+    assert.strictEqual(findSlot('posePropBack').length, 0);
+    assert.strictEqual(findSlot('posePropFront').length, 0);
+    for (const el of Object.values(slotNodes).flat()) {
+      assert.strictEqual(el.style.display, '');
+      assert.strictEqual(el.style.clipPath, '');
+      assert.strictEqual(el.style.transform, '');
+    }
+
+    renderer.render(frame('sleep', 200));
+    renderer.refreshLayers();
+    assert.strictEqual(findSlot('posePropBack').length, 0);
+    assert.strictEqual(findSlot('posePropFront').length, 0);
+    assert.strictEqual(baseEl.style.clipPath, '');
+    assert.strictEqual(topEl.style.display, '');
+
+    renderer.render(frame('sit', 200));
+    renderer.reset();
+    assert.strictEqual(findSlot('posePropBack').length, 0);
+    assert.strictEqual(findSlot('posePropFront').length, 0);
+    assert.strictEqual(dressEl.style.clipPath, '');
+    assert.strictEqual(bottomEl.style.display, '');
+
+    renderer.render(frame('sleep', 300));
+    renderer.destroy();
+    assert.strictEqual(renderer._posePropBackEl, null);
+    assert.strictEqual(renderer._posePropFrontEl, null);
+    assert.strictEqual(findSlot('posePropBack').length, 0);
+    assert.strictEqual(findSlot('posePropFront').length, 0);
   });
 })();
 

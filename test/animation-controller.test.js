@@ -507,6 +507,61 @@ const mockNow = () => currentTime;
   c.destroy();
 })();
 
+/* ---------- 15. P2-② SIT 低体能抱枕坐地歇息状态与中断回归 ---------- */
+(() => {
+  const { PRIORITY_LEVELS, canTransition, canInterrupt } = require('../src/animation-state');
+  const c = new AnimationController({ now: mockNow, pokeDurationMs: 600 });
+
+  check('SIT 具备 LOW 优先级，支持 IDLE <-> SIT 且可被 WALK / POKE / DRAG / SLEEP / TURN 打断', () => {
+    assert.strictEqual(ANIMATION_STATES.SIT, 'sit');
+    assert.strictEqual(canTransition(ANIMATION_STATES.IDLE, ANIMATION_STATES.SIT), true);
+    assert.strictEqual(canTransition(ANIMATION_STATES.SIT, ANIMATION_STATES.IDLE), true);
+    for (const interrupter of [
+      ANIMATION_STATES.WALK,
+      ANIMATION_STATES.POKE,
+      ANIMATION_STATES.DRAG,
+      ANIMATION_STATES.SLEEP,
+      ANIMATION_STATES.TURN
+    ]) {
+      assert.strictEqual(canTransition(ANIMATION_STATES.SIT, interrupter), true);
+      assert.strictEqual(canInterrupt(interrupter, ANIMATION_STATES.SIT), true);
+    }
+
+    const okSit = c.playAction(ANIMATION_STATES.SIT, { duration: 12000, reason: 'test_sit' });
+    assert.strictEqual(okSit, true);
+    assert.strictEqual(c.state, ANIMATION_STATES.SIT);
+    assert.strictEqual(c.getCurrentPriority(), PRIORITY_LEVELS.LOW);
+  });
+
+  check('SIT 态 bodyTranslateY 恒为 0（坐垫紧贴 BASE_y=185），保持柔和慢呼吸且可被 POKE / WALK 打断', () => {
+    const f1 = c.tick(currentTime + 100);
+    const f2 = c.tick(currentTime + 1900);
+    assert.strictEqual(f1.state, ANIMATION_STATES.SIT);
+    assert.strictEqual(f1.body.translateX, 0);
+    assert.strictEqual(f1.body.translateY, 0);
+    assert.strictEqual(f1.body.rotate, 0);
+    assert(f1.body.scaleY >= 1.0 && f1.body.scaleY <= 1.008);
+    assert.strictEqual(f2.body.translateY, 0);
+
+    // POKE 打断 SIT 并在结束后回到 IDLE
+    c.poke();
+    assert.strictEqual(c.state, ANIMATION_STATES.POKE);
+    currentTime += 2600;
+    c.tick(currentTime);
+    assert.strictEqual(c.state, ANIMATION_STATES.IDLE);
+
+    // WALK 打断 SIT
+    assert.strictEqual(c.playAction(ANIMATION_STATES.SIT, { duration: 12000 }), true);
+    c.setMotion({ isMoving: true, speed: 2, direction: 1 });
+    assert.strictEqual(c.state, ANIMATION_STATES.WALK);
+    c.setMotion({ isMoving: false });
+    currentTime += 200;
+    c.tick(currentTime);
+  });
+
+  c.destroy();
+})();
+
 console.log('\n' + (failures ? failures + ' 项失败' : 'AnimationController 测试全部通过'));
 process.exit(failures ? 1 : 0);
 

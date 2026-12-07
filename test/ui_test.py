@@ -722,6 +722,171 @@ with sync_playwright() as p:
           and micro_check["fxCount"] == 0 and micro_check["endState"] == "idle",
           repr(micro_check))
 
+    # ---- P2-② SLEEP 星月被窝团子 + SIT 抱枕坐歇跨套装（default/casual/gothic）E2E 与零残留复原 ----
+    cozy_check = pg2.evaluate("""async () => {
+      const c = window.__animController;
+      c.stop();
+      let t = c.now();
+      c.now = () => t;
+      const waitImg = async (sel) => {
+        for (let i = 0; i < 60; i++) {
+          const el = document.querySelector(sel);
+          if (el && el.complete && el.naturalWidth > 0) return el;
+          await new Promise(r => setTimeout(r, 20));
+        }
+        return document.querySelector(sel);
+      };
+      const waitPresetApplied = async (preset, expectedNeedle) => {
+        await window.deskpet.wardrobePreset(preset);
+        for (let i = 0; i < 80; i++) {
+          const imgs = [...document.querySelectorAll('#layers img.layer')];
+          if (window.__wd.preset === preset
+              && (!expectedNeedle || imgs.some(el => (el.getAttribute('src') || '').includes(expectedNeedle)))
+              && imgs.every(el => el.complete && el.naturalWidth > 0)) {
+            return;
+          }
+          await new Promise(r => setTimeout(r, 20));
+        }
+      };
+      const allLayersClean = () => {
+        const imgs = [...document.querySelectorAll('#layers img.layer')];
+        const props = document.querySelectorAll('#layers img[data-slot="posePropBack"], #layers img[data-slot="posePropFront"]').length;
+        const fx = document.querySelectorAll('#layers img.fx').length;
+        const clean = imgs.every(el => el.style.display === '' && el.style.clipPath === '' && el.style.transform === '');
+        return { props, fx, clean, count: imgs.length };
+      };
+
+      // 1. SLEEP on default preset
+      await waitPresetApplied('default', 'white_tech_jacket_01.png');
+      c.setSleeping(true, 'e2e_p2_sleep');
+      t = Math.floor((t + 3200) / 3200) * 3200 + 50;
+      c.tick(t);
+      const sb0 = await waitImg('#layers img[data-slot="posePropBack"]');
+      const sf0 = await waitImg('#layers img[data-slot="posePropFront"]');
+      const sfx = await waitImg('#layers img.fx[data-slot="fx"]');
+      const baseEl = document.querySelector('#layers img[data-slot="base"]');
+      const hiddenSleep = ['socks', 'top', 'bottom', 'outerwear', 'shoes'].every(slot => {
+        const el = document.querySelector(`#layers img[data-slot="${slot}"]`);
+        return el && el.style.display === 'none';
+      });
+      const sleepSnap0 = {
+        backSrc: sb0?.getAttribute('src'),
+        backZ: sb0?.style.zIndex,
+        backW: sb0?.naturalWidth,
+        backH: sb0?.naturalHeight,
+        frontSrc: sf0?.getAttribute('src'),
+        frontZ: sf0?.style.zIndex,
+        frontW: sf0?.naturalWidth,
+        frontH: sf0?.naturalHeight,
+        baseClip: baseEl?.style.clipPath,
+        baseTrans: baseEl?.style.transform,
+        fxTrans: sfx?.style.transform,
+        hiddenSleep
+      };
+      t += 800; // half of cycleMs=1600 -> frame 1
+      c.tick(t);
+      await waitImg('#layers img[data-slot="posePropFront"]');
+      const sleepFront1 = document.querySelector('#layers img[data-slot="posePropFront"]')?.getAttribute('src');
+      c.setSleeping(false, 'e2e_p2_wake');
+      c.tick(t + 16);
+      const sleepAfterClean = allLayersClean();
+
+      // 2. SIT across default / casual / gothic
+      const sitResults = {};
+      for (const [preset, needle, checkSlot] of [
+        ['default', 'white_tech_jacket_01.png', 'outerwear'],
+        ['casual', 'gray_tee_01.png', 'top'],
+        ['gothic', 'gothic_black_01.png', 'dress'],
+      ]) {
+        await waitPresetApplied(preset, needle);
+        c.playAction('sit', { duration: 12000, reason: 'e2e_sit_' + preset });
+        t = Math.floor((t + 2800) / 2800) * 2800 + 50;
+        c.tick(t);
+        const cb0 = await waitImg('#layers img[data-slot="posePropBack"]');
+        const cf0 = await waitImg('#layers img[data-slot="posePropFront"]');
+        const bEl = document.querySelector('#layers img[data-slot="base"]');
+        const uEl = document.querySelector(`#layers img[data-slot="${checkSlot}"]`);
+        const hiddenLegs = ['socks', 'shoes'].concat(preset === 'gothic' ? [] : ['bottom']).every(slot => {
+          const el = document.querySelector(`#layers img[data-slot="${slot}"]`);
+          return el && el.style.display === 'none';
+        });
+        const baseClip = bEl?.style.clipPath;
+        const baseTrans = bEl?.style.transform;
+        const upperClip = uEl?.style.clipPath;
+        const upperTrans = uEl?.style.transform;
+        const f0Src = cf0?.getAttribute('src');
+        t += 700; // half of cycleMs=1400 -> frame 1
+        c.tick(t);
+        await waitImg('#layers img[data-slot="posePropFront"]');
+        const f1Src = document.querySelector('#layers img[data-slot="posePropFront"]')?.getAttribute('src');
+        c.poke();
+        t += 700; // finish poke back to idle
+        c.tick(t);
+        const afterClean = allLayersClean();
+        sitResults[preset] = {
+          backSrc: cb0?.getAttribute('src'),
+          backZ: cb0?.style.zIndex,
+          backW: cb0?.naturalWidth,
+          backH: cb0?.naturalHeight,
+          front0Src: f0Src,
+          front1Src: f1Src,
+          frontZ: cf0?.style.zIndex,
+          frontW: cf0?.naturalWidth,
+          frontH: cf0?.naturalHeight,
+          baseClip,
+          baseTrans,
+          upperClip,
+          upperTrans,
+          hiddenLegs,
+          afterClean
+        };
+      }
+
+      // 恢复默认套装与真实时钟，确保后续用例基线整洁
+      await waitPresetApplied('default', 'white_tech_jacket_01.png');
+      c.now = () => performance.now();
+      c.stateStartTime = performance.now();
+      c.lastBlinkTime = 0;
+      c.nextBlinkTime = performance.now() + 5000;
+      c.start();
+      return { sleepSnap0, sleepFront1, sleepAfterClean, sitResults };
+    }""")
+    check("P2-② SLEEP 星月被窝 z=0/46(160×200) 2帧呼吸 + 素体裁60%/下沉20%/Zzz同步 + 唤醒零残留",
+          "props/sleep_pillow_back.png" in (cozy_check["sleepSnap0"]["backSrc"] or "")
+          and cozy_check["sleepSnap0"]["backZ"] == "0"
+          and cozy_check["sleepSnap0"]["backW"] == 160 and cozy_check["sleepSnap0"]["backH"] == 200
+          and "props/sleep_quilt_front_0.png" in (cozy_check["sleepSnap0"]["frontSrc"] or "")
+          and cozy_check["sleepSnap0"]["frontZ"] == "46"
+          and cozy_check["sleepSnap0"]["frontW"] == 160 and cozy_check["sleepSnap0"]["frontH"] == 200
+          and "props/sleep_quilt_front_1.png" in (cozy_check["sleepFront1"] or "")
+          and "60%" in (cozy_check["sleepSnap0"]["baseClip"] or "")
+          and cozy_check["sleepSnap0"]["baseTrans"] == "translateY(20%)"
+          and cozy_check["sleepSnap0"]["fxTrans"] == "translateY(20%)"
+          and cozy_check["sleepSnap0"]["hiddenSleep"]
+          and cozy_check["sleepAfterClean"]["props"] == 0
+          and cozy_check["sleepAfterClean"]["fx"] == 0
+          and cozy_check["sleepAfterClean"]["clean"],
+          repr(cozy_check["sleepSnap0"]))
+    check("P2-② SIT 抱枕坐歇跨 default/casual/gothic(160×200) 裁33%下沉15% + 受戳零残留复原",
+          all(
+              "props/sit_cushion_back.png" in (cozy_check["sitResults"][p]["backSrc"] or "")
+              and cozy_check["sitResults"][p]["backZ"] == "0"
+              and cozy_check["sitResults"][p]["backW"] == 160 and cozy_check["sitResults"][p]["backH"] == 200
+              and "props/sit_cushion_front_0.png" in (cozy_check["sitResults"][p]["front0Src"] or "")
+              and "props/sit_cushion_front_1.png" in (cozy_check["sitResults"][p]["front1Src"] or "")
+              and cozy_check["sitResults"][p]["frontZ"] == "46"
+              and cozy_check["sitResults"][p]["frontW"] == 160 and cozy_check["sitResults"][p]["frontH"] == 200
+              and "33%" in (cozy_check["sitResults"][p]["baseClip"] or "")
+              and cozy_check["sitResults"][p]["baseTrans"] == "translateY(15%)"
+              and "33%" in (cozy_check["sitResults"][p]["upperClip"] or "")
+              and cozy_check["sitResults"][p]["upperTrans"] == "translateY(15%)"
+              and cozy_check["sitResults"][p]["hiddenLegs"]
+              and cozy_check["sitResults"][p]["afterClean"]["props"] == 0
+              and cozy_check["sitResults"][p]["afterClean"]["clean"]
+              for p in ("default", "casual", "gothic")
+          ),
+          repr(cozy_check["sitResults"]))
+
     # 真实鼠标按住拖拽触发 DRAG + fx/drag_fluster，松手后恢复 idle 并卸载 FX
     bb_drag = pg2.evaluate("""(()=>{const r=document.getElementById('pet').getBoundingClientRect();
         return {x:Math.round(r.left+r.width/2), y:Math.round(r.top+40)};})()""")

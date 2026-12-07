@@ -3,9 +3,9 @@
  *
  * 检查项：
  * 1. JS 语法静态检查通过（node --check）
- * 3. 换装系统所需的 PNG 图层资源全部存在且符合 64x80 像素规范（非标尺寸 WARN）
+ * 3. 换装系统所需的 PNG 图层资源全部存在且符合 160x200 / 64x80 像素规范（非标尺寸 FAIL）
  * 4. 换装图层透明度与 Alpha 边界非破坏性审计 (P1-6: 识别全透明空图层并预警，绝不破坏/覆盖资产)
- * 5. 兜底皮套 assets/pet.png 存在且为有效 PNG（像素换代后按 64x80 口径校验）
+ * 5. 兜底皮套 assets/pet.png 存在且为有效 PNG（像素换代后支持 160x200 / 64x80 口径校验）
  * 6. package-lock.json 存在且与 package.json 依赖元数据一致
  * 7. 配置版本与默认配置完整性 (schemaVersion=1, configVersion="1.0.0")
  * 8. README.md 文档声明与测试集文件清单严格一致
@@ -77,11 +77,14 @@ function checkJsSyntax() {
 function checkWardrobeAssets() {
   const { CATALOG, SLOTS } = require('../src/wardrobe');
   const expectedFiles = [
-    'assets/character/base/base.png'
+    'assets/character/base/base.png',
+    'assets/character/base/base_pixel_chibi.png'
   ];
 
   for (const item of Object.values(CATALOG)) {
     if (item.file) expectedFiles.push('assets/character/' + item.file);
+    if (item.frontFile) expectedFiles.push('assets/character/' + item.frontFile);
+    if (item.backFile) expectedFiles.push('assets/character/' + item.backFile);
   }
 
   const uniqueFiles = [...new Set(expectedFiles)];
@@ -101,9 +104,9 @@ function checkWardrobeAssets() {
     }
     const w = buf.readUInt32BE(16);
     const h = buf.readUInt32BE(20);
-    const valid = (w === 64 && h === 80) || (w === 760 && h === 1000);
+    const valid = (w === 160 && h === 200) || (w === 64 && h === 80) || (w === 760 && h === 1000);
     if (!valid) {
-      badDimensions.push(`${rel} (${w}x${h} 不是 64x80 或 760x1000)`);
+      badDimensions.push(`${rel} (${w}x${h} 不是 160x200、64x80 或 760x1000)`);
     }
   }
 
@@ -210,6 +213,8 @@ function checkLayerTransparency() {
 
   for (const item of Object.values(CATALOG)) {
     if (item.file) expectedFiles.push('assets/character/' + item.file);
+    if (item.frontFile) expectedFiles.push('assets/character/' + item.frontFile);
+    if (item.backFile) expectedFiles.push('assets/character/' + item.backFile);
   }
 
   const uniqueFiles = [...new Set(expectedFiles)];
@@ -258,10 +263,10 @@ function checkFallbackSprite() {
   }
   const w = buf.readUInt32BE(16);
   const h = buf.readUInt32BE(20);
-  if ((w === 64 && h === 80) || (w === 1015 && h === 1171)) {
+  if ((w === 160 && h === 200) || (w === 64 && h === 80) || (w === 1015 && h === 1171)) {
     report('PASS', '单图兜底皮套', `assets/pet.png 存在且符合标准尺寸 ${w}×${h} (${buf.length} 字节)`);
   } else {
-    report('WARN', '单图兜底皮套', `assets/pet.png 尺寸为 ${w}×${h} (标准原生推荐为 64×80 像素)`);
+    report('WARN', '单图兜底皮套', `assets/pet.png 尺寸为 ${w}×${h} (标准原生推荐为 160×200 或 64×80 像素)`);
   }
 }
 

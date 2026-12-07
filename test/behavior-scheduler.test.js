@@ -59,7 +59,7 @@ const mockNow = () => mockTime;
     mockTime = 515000;
     const res = scheduler.evaluate(mockTime);
     assert(res !== null);
-    assert(['stretch', 'look_around', 'tidy_hair', 'yawn'].includes(res.name));
+    assert(['stretch', 'look_around', 'tidy_hair', 'yawn', 'sit'].includes(res.name));
     assert.strictEqual(controller.state, res.name);
   });
 
@@ -345,6 +345,39 @@ const mockNow = () => mockTime;
       controller.destroy();
     });
   }
+})();
+
+/* ---------- 11. P2-② SIT 行为定义与低体能/高疲劳权重调制回归 ---------- */
+(() => {
+  const { BEHAVIOR_DEFINITIONS } = require('../src/behavior-scheduler');
+
+  check('BEHAVIOR_DEFINITIONS 包含 SIT（duration=12000, weight=0.7, priority=low）', () => {
+    const sitDef = BEHAVIOR_DEFINITIONS[ANIMATION_STATES.SIT];
+    assert(sitDef);
+    assert.strictEqual(sitDef.id, ANIMATION_STATES.SIT);
+    assert.strictEqual(sitDef.duration, 12000);
+    assert.strictEqual(sitDef.weight, 0.7);
+    assert.strictEqual(sitDef.priority, 'low');
+  });
+
+  check('InternalRegulation 在 energy<60 与 restPressure>40 时放大 SIT 权重（最高 2.5 倍）', () => {
+    const regState = { energy: 100, restPressure: 0, arousal: 50 };
+    const scheduler = new BehaviorScheduler({
+      internalRegulation: { getState: () => regState }
+    });
+    const baseSit = BEHAVIOR_DEFINITIONS[ANIMATION_STATES.SIT].weight;
+    assert.strictEqual(scheduler.getModulatedWeights()[ANIMATION_STATES.SIT], baseSit);
+
+    regState.energy = 30;
+    const lowEnergyWeight = scheduler.getModulatedWeights()[ANIMATION_STATES.SIT];
+    assert(lowEnergyWeight > baseSit && lowEnergyWeight < Number((baseSit * 2.5).toFixed(4)));
+
+    regState.energy = 0;
+    regState.restPressure = 100;
+    const maxWeight = scheduler.getModulatedWeights()[ANIMATION_STATES.SIT];
+    assert.strictEqual(maxWeight, Number((baseSit * 2.5).toFixed(4)));
+    scheduler.destroy();
+  });
 })();
 
 console.log('\n' + (failures ? failures + ' 项失败' : 'BehaviorScheduler 测试全部通过'));

@@ -78,6 +78,31 @@ if (typeof DomAnimationRenderer !== 'undefined' && typeof AnimationController !=
         'assets/character/fx/drag_fluster_0.png',
         'assets/character/fx/drag_fluster_1.png'
       ]
+    },
+    posePropMap: {
+      sleep: {
+        dropPct: 20,
+        clipBaseBottomPct: 60,
+        hideSlots: ['socks', 'dress', 'top', 'bottom', 'outerwear', 'shoes', 'accessory'],
+        back: 'assets/character/props/sleep_pillow_back.png',
+        front: [
+          'assets/character/props/sleep_quilt_front_0.png',
+          'assets/character/props/sleep_quilt_front_1.png'
+        ],
+        cycleMs: 1600
+      },
+      sit: {
+        dropPct: 15,
+        clipBaseBottomPct: 33,
+        clipUpperClothesBottomPct: 33,
+        hideSlots: ['bottom', 'socks', 'shoes'],
+        back: 'assets/character/props/sit_cushion_back.png',
+        front: [
+          'assets/character/props/sit_cushion_front_0.png',
+          'assets/character/props/sit_cushion_front_1.png'
+        ],
+        cycleMs: 1400
+      }
     }
   });
 
