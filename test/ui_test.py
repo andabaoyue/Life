@@ -4,6 +4,7 @@
 test/docs.test.js 会自己起一个并通过 DESKPET_URL 传进来。
 """
 import os
+import time
 import tempfile
 import atexit
 from playwright.sync_api import sync_playwright
@@ -46,6 +47,16 @@ fails = []
 def check(name, cond, extra=""):
     print(("PASS  " if cond else "FAIL  ") + name + (("  " + extra) if extra else ""))
     if not cond: fails.append(name)
+
+def wait_until(page, expr, timeout_ms=5000, interval_ms=50):
+    """CSP-safe polling helper: avoids Page.wait_for_function (which triggers EvalError under script-src 'self' in Playwright 1.49)."""
+    deadline = time.monotonic() + (timeout_ms / 1000.0)
+    while True:
+        if page.evaluate(expr):
+            return
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"wait_until timed out after {timeout_ms}ms: {expr[:120]}")
+        page.wait_for_timeout(interval_ms)
 
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
@@ -362,7 +373,7 @@ with sync_playwright() as p:
           })()"""))
 
     pg2.evaluate("[...document.querySelectorAll('#wdPresets button')].find(b => b.textContent.trim() === '日常休闲').click()")
-    pg2.wait_for_function("""() => {
+    wait_until(pg2, """() => {
       const imgs = [...document.querySelectorAll('#layers img')];
       return window.__wd.preset === 'casual'
         && imgs.some(i => i.src.includes('gray_tee_01.png'))
@@ -385,7 +396,7 @@ with sync_playwright() as p:
           repr(casual_info))
 
     pg2.evaluate("[...document.querySelectorAll('#wdPresets button')].find(b => b.textContent.trim() === '哥特风').click()")
-    pg2.wait_for_function("""() => {
+    wait_until(pg2, """() => {
       const imgs = [...document.querySelectorAll('#layers img')];
       return window.__wd.preset === 'gothic'
         && imgs.some(i => i.src.includes('gothic_black_01.png'))
@@ -409,7 +420,7 @@ with sync_playwright() as p:
 
     # 复位回 default 套装，保持后续用例基线隔离
     pg2.evaluate("[...document.querySelectorAll('#wdPresets button')].find(b => b.textContent.trim() === '默认白毛套装').click()")
-    pg2.wait_for_function("""() => window.__wd.preset === 'default' &&
+    wait_until(pg2, """() => window.__wd.preset === 'default' &&
       [...document.querySelectorAll('#layers img')].some(i => i.src.includes('lace_corset_01.png'))""")
     pg2.wait_for_timeout(150)
 
@@ -892,7 +903,7 @@ with sync_playwright() as p:
         return {x:Math.round(r.left+r.width/2), y:Math.round(r.top+40)};})()""")
     pg2.mouse.move(bb_drag["x"], bb_drag["y"])
     pg2.mouse.down()
-    pg2.wait_for_function("""() => {
+    wait_until(pg2, """() => {
       const b = document.querySelector('#layers img[data-slot="base"]');
       const fx = document.querySelector('#layers img.fx[data-slot="fx"]');
       return window.__animController && window.__animController.state === 'drag'
@@ -902,7 +913,7 @@ with sync_playwright() as p:
     pg2.mouse.move(bb_drag["x"] + 20, bb_drag["y"] + 8, steps=3)
     pg2.wait_for_timeout(40)
     pg2.mouse.up()
-    pg2.wait_for_function("""() => window.__animController && window.__animController.state === 'idle'
+    wait_until(pg2, """() => window.__animController && window.__animController.state === 'idle'
       && document.querySelectorAll('#layers img.fx').length === 0""")
     pg2.wait_for_timeout(80)
     check("真实 DOM mousedown 拖拽联动进入 DRAG 与 fx/drag_fluster，mouseup 自动回落",
