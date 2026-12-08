@@ -135,5 +135,59 @@ check('nextPreset 顺次循环 6 档并正确回卷到 auto', () => {
   assert.deepStrictEqual(visited, ['auto', 'mini', 'compact', 'medium', 'native', 'large', 'auto']);
 });
 
+check('stepPreset 在 1080p@125% 下严格单调放大/缩小且到顶/到底停住不回卷', () => {
+  const env = { availWidth: 1536, availHeight: 824, dpr: 1.25 };
+  assert.deepStrictEqual(P.WHEEL_PRESETS, ['mini', 'compact', 'medium', 'native', 'large']);
+  let cur = 'auto'; // 96px
+  const up = [];
+  for (let i = 0; i < 6; i++) {
+    cur = P.stepPreset(cur, 1, env);
+    up.push(cur);
+  }
+  assert.deepStrictEqual(up, ['medium', 'native', 'large', 'large', 'large', 'large']);
+  const down = [];
+  for (let i = 0; i < 6; i++) {
+    cur = P.stepPreset(cur, -1, env);
+    down.push(cur);
+  }
+  assert.deepStrictEqual(down, ['native', 'medium', 'compact', 'mini', 'mini', 'mini']);
+});
+
+check('stepPreset 跨 DPI（1x / 1.5x / 2x）自动跳过同宽重复档并保持宽度严格单调', () => {
+  for (const dpr of [1, 1.5, 2]) {
+    const env = { availWidth: 1920, availHeight: 1040, dpr };
+    let cur = 'mini';
+    for (let i = 0; i < 6; i++) {
+      const next = P.stepPreset(cur, 1, env);
+      if (next === cur) break;
+      const wCur = P.computePetDisplaySize({ ...env, preset: cur }).width;
+      const wNext = P.computePetDisplaySize({ ...env, preset: next }).width;
+      assert(wNext > wCur + 0.5, `dpr=${dpr} up ${cur}(${wCur}) -> ${next}(${wNext})`);
+      cur = next;
+    }
+    for (let i = 0; i < 6; i++) {
+      const prev = P.stepPreset(cur, -1, env);
+      if (prev === cur) break;
+      const wCur = P.computePetDisplaySize({ ...env, preset: cur }).width;
+      const wPrev = P.computePetDisplaySize({ ...env, preset: prev }).width;
+      assert(wPrev < wCur - 0.5, `dpr=${dpr} down ${cur}(${wCur}) -> ${prev}(${wPrev})`);
+      cur = prev;
+    }
+  }
+});
+
+check('stepPreset 零/非法方向保持原档，且小屏受 maxSafeWidth 保护不越界', () => {
+  const env = { availWidth: 1536, availHeight: 824, dpr: 1.25 };
+  assert.strictEqual(P.stepPreset('compact', 0, env), 'compact');
+  assert.strictEqual(P.stepPreset('unknown_tier', NaN, env), 'auto');
+  const phoneEnv = { availWidth: 375, availHeight: 812, dpr: 3 };
+  const up = P.stepPreset('auto', 1, phoneEnv);
+  const down = P.stepPreset('auto', -1, phoneEnv);
+  const mUp = P.computePetDisplaySize({ ...phoneEnv, preset: up });
+  const mDown = P.computePetDisplaySize({ ...phoneEnv, preset: down });
+  assert(mUp.width > 64 && mUp.width <= mUp.maxSafeWidth);
+  assert(mDown.width < 64 && mDown.width >= 56);
+});
+
 console.log('\n' + (failures ? failures + ' 项失败' : 'PetDisplaySize 测试全部通过'));
 process.exit(failures ? 1 : 0);

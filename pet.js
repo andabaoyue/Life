@@ -934,13 +934,6 @@ if (act === 'wardrobe') return toggleWardrobe();   // v1.0：衣橱自设置独�
     });
     return;
   }
-  if (act === 'petSize') {
-    if (stageUi && typeof stageUi.cyclePetSizePreset === 'function') {
-      stageUi.cyclePetSizePreset();
-    }
-    updatePetSizeLabel();
-    return;
-  }
   if (act === 'outline') {
     document.body.classList.toggle('outline');
     localStorage.setItem('outline', document.body.classList.contains('outline') ? '1' : '0');
@@ -970,17 +963,6 @@ function updateMenuI18n() {
     if (el) el.textContent = t(key);
   }
   updatePinLabel();
-  updatePetSizeLabel();
-}
-
-function updatePetSizeLabel() {
-  const el = document.getElementById('menuPetSize');
-  if (!el) return;
-  const preset = (stageUi && typeof stageUi.getPetSizePreset === 'function')
-    ? stageUi.getPetSizePreset()
-    : 'auto';
-  const presetLabel = t('menu.petSize.' + preset, preset);
-  el.textContent = t('menu.petSize', { preset: presetLabel });
 }
 
 function updatePinLabel() {

@@ -249,5 +249,31 @@ check('chat.html 使用 100% 视口填充（非 100vh）并为 #chatClose 显式
   assert(/#chatClose[\s\S]*?-webkit-app-region:\s*no-drag/.test(html));
 });
 
+check('presentChatWindow 在 Windows SW_HIDE 吞掉首次 show() 时自动补调第二次 show()', () => {
+  const h = makeHarness();
+  try {
+    const w = h.mgr.createChatWindow();
+    const origShow = w.show.bind(w);
+    let rawShowCalls = 0;
+    w.show = () => {
+      rawShowCalls++;
+      if (rawShowCalls === 1) return; // 模拟 SW_HIDE 消耗首次 show()，isVisible() 仍为 false
+      origShow();
+    };
+    h.mgr.presentChatWindow();
+    assert.strictEqual(rawShowCalls, 2);
+    assert.strictEqual(w.isVisible(), true);
+    assert.strictEqual(w.stats().showCount, 1);
+  } finally {
+    h.cleanup();
+  }
+});
+
+check('启动Life.vbs 直接拉起 electron.exe 时不使用 SW_HIDE（避免首次打开对话窗被吞）', () => {
+  const vbs = fs.readFileSync(path.join(ROOT, '启动Life.vbs'), 'utf8');
+  assert(/electronExe[\s\S]*?,\s*1,\s*False/.test(vbs), 'direct electron.exe launch should use SW_SHOWNORMAL (1, False)');
+  assert(/cmdExe[\s\S]*?,\s*0,\s*True/.test(vbs), 'cmd.exe npm start fallback should keep hidden console (0, True)');
+});
+
 console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));
 process.exit(failures ? 1 : 0);

@@ -23,6 +23,7 @@
   // 仅本机外壳显示偏好，永不跨端同步
   const STORAGE_KEY = 'life.device.petSizePreset';
   const PRESET_ORDER = ['auto', 'mini', 'compact', 'medium', 'native', 'large'];
+  const WHEEL_PRESETS = ['mini', 'compact', 'medium', 'native', 'large'];
 
   function clamp(min, val, max) {
     if (min > max) return min;
@@ -41,6 +42,42 @@
     const cur = normalizePreset(preset);
     const idx = PRESET_ORDER.indexOf(cur);
     return PRESET_ORDER[(idx + 1) % PRESET_ORDER.length];
+  }
+
+  /**
+   * 按当前终端环境下的实际渲染宽度单调切档（供鼠标滚轮放大/缩小使用）：
+   * 仅在既有预设档位之间步进，到达最小/最大档后停住不回卷，并自动跳过同宽重复档避免空转。
+   */
+  function stepPreset(preset, direction, opts = {}) {
+    const cur = normalizePreset(preset);
+    if (!Number.isFinite(direction) || direction === 0) return cur;
+    const curW = computePetDisplaySize({ ...opts, preset: cur }).width;
+    const candidates = WHEEL_PRESETS.map((p, idx) => ({
+      preset: p,
+      idx,
+      width: computePetDisplaySize({ ...opts, preset: p }).width
+    }));
+    candidates.sort((a, b) => {
+      const diff = a.width - b.width;
+      if (Math.abs(diff) >= 0.5) return diff;
+      if (a.preset === 'native' && b.preset !== 'native') return -1;
+      if (b.preset === 'native' && a.preset !== 'native') return 1;
+      return a.idx - b.idx;
+    });
+    const deduped = [];
+    for (const c of candidates) {
+      if (!deduped.length || Math.abs(c.width - deduped[deduped.length - 1].width) >= 0.5) {
+        deduped.push(c);
+      }
+    }
+    if (direction > 0) {
+      const next = deduped.find((c) => c.width > curW + 0.5);
+      return next ? next.preset : cur;
+    }
+    for (let i = deduped.length - 1; i >= 0; i--) {
+      if (deduped[i].width < curW - 0.5) return deduped[i].preset;
+    }
+    return cur;
   }
 
   /**
@@ -146,10 +183,12 @@
     ASSET_ASPECT,
     STORAGE_KEY,
     PRESET_ORDER,
+    WHEEL_PRESETS,
     clamp,
     roundTo8,
     normalizePreset,
     nextPreset,
+    stepPreset,
     classifyViewport,
     shouldUsePixelated,
     snapPhysicalPx,

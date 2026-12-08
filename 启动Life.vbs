@@ -7,7 +7,8 @@ ws.CurrentDirectory = scriptDir
 electronExe = fso.BuildPath(scriptDir, "node_modules\electron\dist\electron.exe")
 If fso.FileExists(electronExe) Then
   ' Prefer direct electron.exe launch with absolute path (no PATH hijack risk)
-  ws.Run """" & electronExe & """ """ & scriptDir & """", 0, False
+  ' Use window style 1 (SW_SHOWNORMAL): electron.exe has no console window, while 0 (SW_HIDE) causes Windows to swallow the first show() on show:false chatWin
+  ws.Run """" & electronExe & """ """ & scriptDir & """", 1, False
 ElseIf fso.FolderExists(fso.BuildPath(scriptDir, "node_modules")) Then
   sysRoot = ws.ExpandEnvironmentStrings("%SystemRoot%")
   cmdExe = fso.BuildPath(sysRoot, "System32\cmd.exe")

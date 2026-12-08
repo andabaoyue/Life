@@ -241,7 +241,14 @@ function createWindowManager(ctx) {
       }
     }
     if (typeof w.isVisible !== 'function' || !w.isVisible()) {
-      if (typeof w.show === 'function') w.show();
+      if (typeof w.show === 'function') {
+        w.show();
+        // Windows 下若进程以 SW_HIDE 启动，首个 show:false 窗口的第一次 show() 会消耗 STARTUPINFO.wShowWindow 而保持隐藏；
+        // 此时 isVisible() 仍为 false，立即补调一次即可恢复首次显现。
+        if (typeof w.isVisible === 'function' && !w.isVisible()) {
+          w.show();
+        }
+      }
     }
     if (typeof w.focus === 'function') w.focus();
     // 125% DPI 无边框窗 hide/show 后主动重绘，防止右侧 DWM 白边与点击热区脱节

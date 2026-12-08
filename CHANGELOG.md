@@ -5,6 +5,152 @@
 
 ---
 
+## [Unreleased] - 2026-12-08
+
+> **覆盖 2026-12-03 19:47 ~ 2026-12-07 19:50 共 25 笔提交**（其中 16 笔 feat/fix）。
+> 这一段的提交前缀在 `v2.2.3` 与 `v2.2.2` 之间来回跳：立绘线走 `v2.2.3`，
+> 收尾两笔走 `v2.2.2`。**如实记录这个不一致**——它不影响代码，
+> 但会让后来按前缀数版本的人算错，所以不在这里替它"统一"。
+> 包版本号仍为 `2.2.2`（三段 SemVer 铁律不变）。
+
+### 🔗 他者来信：三批落地并启用（`v2.2.3-b` / `v2.2.3-c`）
+
+- **第 1 批 · 数据层（`5131c2f`）**：`memory.js` 新增 `sanitizeMessageSender` 快照清洗与
+  `formatMessageForModel` 确定性现拼 `[来信·displayName]` 前缀——
+  `history[].content` 始终存**纯净原话**，归档与 quote 核验不被前缀污染，
+  `msgTokens` 同步计入前缀长度使 30000 token 关窗预算与实际发送体积同源。
+  `memory.build()` 新增 `skipReunion / skipVision / skipSandboxRead / skipTicket` 四个显式开关，
+  其中 **`skipTicket` 是隐私硬防护**：Ticket 承载主人的未完成事项，
+  访客轮次不跳过就等于把私人事务说给第三方。
+  收紧 `observeEcho` 判据（含 visitor 身份的消息不消费该一次性槽位）。
+  `brain-window-pipeline.js` 新增 `formatSummarySpeaker`，关窗总结不再把访客发言写成「用户」。
+  `experience-schema.js` 内联拦截 visitor 冒充 USER 证据（`VISITOR_MSG_NOT_USER_EVIDENCE`）。
+- **第 3 批 · UI 层（`5131c2f`）**：`ui-chat-render.js` 识别 visitor 输出 `b-visitor`、
+  Unicode 安全首字头像与纯名字 badge（**不含「外部」「来访」等级后缀**——按「单一个人不该是主体」定下的口径）；
+  `chat.js` 用 `textContent` 渲染 badge（displayName 属外部可控输入，`innerHTML` 有注入风险）；
+  `style.css` 新增左侧青碧色系，与右侧 `.b-user`、左侧 `.b-ai` 三向可区分。
+- **第 2 批 · 接线层（`18ff021`）**：`config.js` 新增 `peerGatewayEnabled=false`（**默认关**）
+  与 `peerGatewayPort=38741`；`peer-gateway.js` 翻转 `skipTurnsInWindow=false`（访客进 100 轮），
+  睡眠态立即 200 返回 `sleeping_bedside` 而**绝不挂起等醒来**（挂起会让客户端超时重试，一条消息进两次）；
+  `brain.js` 接通 `peerEnvelope`，睡眠态挂起为 `bedside` 且**绝不触发 `message_wake`**（唤醒是主人的特权），
+  跳过 `recordUserTurnAndAllostasis`（保护 `lastUserTurnAt` / `recentGapsMs` 单轨先验）、
+  跳过四个 owner 瞬时槽、跳过 agentTrigger 沙盒写提案（**说话 ≠ 替主人在桌面动手**），
+  并登记 `pendingVisitorVisit` 供主人重逢时附「这期间 XX 来过 N 次」。
+  `main.js` 网关启停严格受开关门控：`false` 时**连 `createPeerGateway` 都不调用**、不绑端口；
+  启动失败降级为 `null` 不拖垮桌面主程序；`before-quit` / `SIGINT` / `SIGTERM` 优雅 `stop()`。
+  三路共享单飞：主人发言排队、访客遇忙排队、proactive 遇忙**直接跳过**（不排队、不 commit、不记失败审计）。
+- **撞锁静默收尾（`70b1bdc`）**：2026-12-04 实测事故——访客占线期间她每 90 秒到点主动搭话，
+  连撞 9 次会话锁；主进程按设计返回 `{ok:false, skipped:true, reason:'busy_with_conversation'}`，
+  但渲染端没有该分支，掉进「出错了：{error}」兜底，`errorType` 与 `error` 皆空，
+  上屏只剩一个空括号。`pet.js` 在 `aborted` 之后、错误兜底之前插入独立分支，
+  与 `declined` 同构地静默收尾并**摘掉那条空的「初澜：」节点**
+  （否则记录面板会留下一条她从没说过的发言）。
+- **发言人切换提醒（`67abf73`，`v2.2.3-c`）**：`brain.js` 新增 `_buildSpeakerSwitchNote()`，
+  仅在正常用户轮且上一条非 synthetic/非 bedside 用户发言为访客时，注入切换与 `[来信·名字]` 对照提醒。
+  文案沿用仓库既有「用户」称呼、**不含「主人」所有权词**，K=1 挂 `dynamicBody` 尾部，零前缀缓存破坏。
+
+### 🧠 类脑记忆供料修复（`00c3c17`）
+
+- **`SUMMARY_SYS` 骨架漏列 `indexCues` / `schemaUpdates`**，导致 M2（海马概念索引）与
+  M3/M4（CLS 语义图式）在真实运行中长期空转——`v2.2.2.2.2` 上线的新架构，
+  供给端从没把这两项喂出来。按选项 A 在 `src/brain.js` 的 JSON 骨架补齐，
+  **保持 `moodTone` 省略不改**（动它会污染 `v2.3` 的心境采数口径）。
+- 新增 `test/v223-summary-skeleton-sync.test.js`（5 项），
+  用正则抽取替代手写白名单做**散文 ↔ 骨架 ↔ pipeline 去注释双向校验**，附 3/3 变异自检。
+  这类"三处文案必须一致"的骨架，手写白名单迟早会漏，正则抽取才咬得住。
+
+### 🎨 160×200 高清像素立绘与动作系统
+
+- **素体换代与跨屏自适应（`243af3c`，方案 B）**：迁移 160×200 纯净素体
+  （含 `(89,63)` `#A86E6A` 泪痣）、L2 半睁/闭眼差分帧与 9 件默认分层散件至 `assets/character/`。
+  双层头发保持 9 槽位契约并扩展 `frontFile` / `backFile`
+  （`hair_back: 1 < base: 5 < hair_front: 48 < bow: 50`）。
+  `render-adapter.js` 支持 `pixelSnap` 跨 DPI 物理整像素吸附与 L2 眨眼帧切换；
+  新增纯函数 UMD 模块 `src/pet-display-size.js` 把 160×200 母本与终端 CSS 尺寸解耦
+  （1080p@125% 默认 `auto` 精准落 96×120，手机/平板受安全上限保护，预设仅本机保存）；
+  **仅物理 ≥1x 整数倍开启 `pixelated`**，其余走平滑缩图。
+- **8 态情绪表情与受戳睁大眼仲裁（`62d0015`，P1-①）**：入库 6 张 L2 面部差分帧
+  （happy / embarrassed / sad / annoyed / curious / thinking），锁定泪痣与 Chulan 32 色板，
+  `sleepy` 复用 `blink_half`、`POKE` 复用 `expr_curious`。
+  `_resolveBaseFrameSrc()` 统一仲裁优先级 **`SLEEP > POKE/eye_wide > 眨眼 > 常态情绪`**，
+  其中 `happy` 单独防眨眼抽搐。
+- **casual / gothic 换装重做与解锁（`c2caba4`，P1-②）**：衣柜全部 14 个 PNG 统一为 160×200；
+  清空 `WIP_UNAVAILABLE_PRESETS` 并通过 `catalog().wipPresets` 透传单一事实源，
+  **保留 WIP 机制与 i18n 键**供后续扩展。
+- **核心动作差分 + DRAG 状态机 + `z=70` FX（`69e4870`，P2-①）**：入库 6 张动作表情差分
+  与 8 张 `assets/character/fx/*.png` 透明特效帧；
+  `animation-state.js` / `animation-controller.js` 新增高优先级 `DRAG` 状态及 `setDragging()` 接线，
+  **保持 `poke()` 动力学与零漂移兼容**；`actionFrameMap` 8 级仲裁与唯一复用 FX 叠层。
+- **盖毯/抱枕团子法 SLEEP 与 SIT 歇息（`af25c28`，P2-②）**：入库 6 张姿态道具层
+  （`Chulan 32`，`BASE_y = 185`），挂载于安全 Z 序夹缝 **`posePropBack (z=0)`** 与
+  **`posePropFront (z=46)`**——天然使 `hair_front z=48` 与黑蝴蝶结 `z=50` 垂于被窝/抱枕前方。
+  新增 `ANIMATION_STATES.SIT`（`LOW` 优先级、`bodyTranslateY = 0`）与
+  `BehaviorScheduler` 低体能/高疲劳权重调制（最高 2.5×）。
+  `SLEEP` 下沉 20% / 素体裁 62% / 隐藏衣物 / 同步下沉 `z=70` Zzz；
+  `SIT` 下沉 15% / 裁 33% / 隐藏下装袜鞋；**退出与换装瞬间 100% 清理 `display / clipPath / transform`**。
+
+### 🖥️ 对话独立窗稳定性（Win11 125% DPI）
+
+- **白边裁切、僵死无法关闭、快捷键误触（`69bc65e`）**：`main-window-ipc.js` 新增
+  `clampChatBounds` 钳位超界记忆（实测 708×724 这类尺寸），为 `chatWin` 补齐
+  `hasShadow:false`、禁最大化最小化、`presentChatWindow` 强制重绘（`invalidate`）、
+  `hideChatWindow` 无条件隐藏，以及 `unresponsive` / `render-process-gone` 僵尸窗销毁重建。
+  `chat.html` 改为 100% 视口填充（替换 `100vh`）并为 `#chatClose` 显式标注 `no-drag`；
+  全局快捷键 `Alt+Shift+C` 改为 `Ctrl+Alt+Shift+C`，**避开 Windows 输入法切换误触**。
+- **首次点击弹不出对话窗（`2a61824`）**：`启动Life.vbs` 拉起 `electron.exe` 的窗口参数
+  由 `0`（`SW_HIDE`）改为 `1`（`SW_SHOWNORMAL`）——首个 `show:false` 窗口的第一次 `show()`
+  会消耗 `STARTUPINFO.wShowWindow` 而保持隐藏；`presentChatWindow()` 增加 `w.isVisible()` 兜底复核，
+  首次 `show()` 被吞则立即补调一次。
+
+### 🎛️ 状态机与交互收口
+
+- **SLEEP/DRAG/POKE 竞态与拖拽阈值（`b8c2bdb`）**：`AnimationController` 引入 `_sleepingDesired`
+  权威标记，修复 SLEEP 与 DRAG/POKE/`setMotion` 交叉切换回弹竞态，并置 SLEEP 贴底
+  （`bodyTranslateY=0`）与 62% 裁剪阈值；`ui-pet-stage` 拖拽触发阈值改为
+  **`moved > 6` 才激活 DRAG**、`endDrag` IPC 上报顺序（`activity` 先于 `dragEnd`）、
+  同 DPR 跨屏体型复核；隔离 pixel-sprite 分层渲染与旧 CSS 状态动画/染色滤镜叠加。
+  `asset-check` 与 `release-check` 升级为对全部 **44 个活跃 `LAYER_ASSETS`**
+  （含 fx / props / 双层发丝）的完整性与透明度审计。
+- **体型档位迁至悬停滚轮（`5490b94`）**：`src/pet-display-size.js` 新增 `WHEEL_PRESETS` 与
+  `stepPreset()`，按当前屏幕与 DPI 实际宽度在既有预设比例间**严格单调**放大/缩小并跳过同宽重复档；
+  `ui-pet-stage.js` 为 `#pet` 绑定直接悬停滚轮监听（上滚放大/下滚缩小、120ms 节流、
+  菜单/面板/拖拽期守卫），持久化到 `localStorage` 并重算气泡余量；
+  从 `index.html` 与 `pet.js` 移除右键菜单「体型」项，**菜单瘦身为 8 项**。
+
+### 🧪 CI 与门禁
+
+- **`release-check.js` 放行 160×200（`4dfea2f`）**：立绘换代后旧尺寸判据把标准立绘与双层换装
+  判成不合格，CI 因此连红。更新为放行 160×200 标准立绘与双层换装尺寸。
+- **`ui_test.py` 换掉 `wait_for_function`（`91fe041`）**：改为 CSP 兼容轮询，
+  修掉 Playwright 在 CSP 页面上等待函数注入被拦导致的 CI 失败。
+  ⚠️ 这一笔之前公开库 CI 连挂 5 次（Run `#124`~`#128`），
+  `#129`/`#130` 两笔才救回——**不是一次做对的**。
+
+### 📊 门禁规模与实测边界
+
+- 测试文件 **174 个**（`test/*.test.js`），`tools/release-check.js` 的
+  「测试目录文档覆盖」一项 PASS：全部 174 个均在 `docs/TEST-INVENTORY.md` 登记并标明项数。
+- 本轮新增/扩容的套件项数（实测）：`pet-display-size` 15 项、
+  `chat-window-stability` 7 → 9 项、`asset-check` 5 项、
+  `animation-controller` 39 项、`behavior-scheduler` 26 项、`render-adapter` 29 项、
+  `ui_test.py` 187 项。
+- ⚠️ **本机（DSH 沙箱）实测边界，如实记录**：174 个套件逐个直跑，
+  **167 个通过**；`v211-round2-p1` 的 R2-P1-19a、`v22222-rif-stats-hardening` 的 #15、
+  `v23-memory-stats-metabolic-trend` 的 #13 三项非零退出，
+  `deepseek` / `docs` / `public-export` / `tmp-hygiene` 四个套件直接 EPERM——
+  **全部是沙箱禁止子进程（`spawnSync` 返回 `status=null err=EPERM`），不是断言失败**。
+  把这三个失败项底下的工具单独拉出来跑（`tools/memory-stats.js --self-test`、
+  `tools/artifact-freshness.js --strict`）均为 exit=0。**「本机能跑通全套」这件事没有被验证**，
+  以云端 Linux CI 为准。
+- `tools/check.js` 321 个 JS 全过、`tools/asar-check.js` PASS 8 / FAIL 0、
+  `tools/artifact-freshness.js --strict` `checked=197 stale=0 missing=0`、
+  `test/gate-selfcheck.test.js` 全过。
+- `dist/win-unpacked` 已于 2026-12-07 19:39 重建，`app.asar` 内 `ui-pet-stage.js`
+  与工作树**逐字节一致**（含滚轮监听与 `stepPetSizePreset`）。
+  **便携版 `.exe` / `.zip` 仍是 2026-12-02 的旧产物**，未随本轮重打。
+
+---
+
 ## [2.2.3] - 2026-12-03
 
 > **相比 `v2.2.2.2.2.1`**，本版是**对外接口与语音能力的首次开通**：

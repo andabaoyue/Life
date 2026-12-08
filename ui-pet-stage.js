@@ -92,6 +92,8 @@
     let currentSizePreset = readSavedSizePreset();
     let lastDisplayMetrics = null;
     let dprMediaCleanup = null;
+    let lastWheelStepAt = 0;
+    const WHEEL_STEP_COOLDOWN_MS = 120;
 
     function readSavedSizePreset() {
       let raw = null;
@@ -117,12 +119,17 @@
       }
     }
 
-    function applyPetSize() {
+    function getDisplayEnv() {
       const availWidth = (typeof window !== 'undefined' && window.screen && window.screen.availWidth) || 1536;
       const availHeight = (typeof window !== 'undefined' && window.screen && window.screen.availHeight) || 824;
       const dpr = (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0)
         ? window.devicePixelRatio
         : 1;
+      return { availWidth, availHeight, dpr };
+    }
+
+    function applyPetSize() {
+      const { availWidth, availHeight, dpr } = getDisplayEnv();
       const metrics = PetDisplaySize
         ? PetDisplaySize.computePetDisplaySize({ availWidth, availHeight, dpr, preset: currentSizePreset })
         : { width: 96, height: 120, preset: 'auto', deviceClass: 'desktop', maxSafeWidth: 160, dpr, usePixelated: false };
@@ -172,6 +179,18 @@
     function cyclePetSizePreset() {
       const next = PetDisplaySize ? PetDisplaySize.nextPreset(currentSizePreset) : 'auto';
       return setPetSizePreset(next);
+    }
+
+    function stepPetSizePreset(direction) {
+      if (!PetDisplaySize || typeof PetDisplaySize.stepPreset !== 'function') {
+        return { changed: false, preset: currentSizePreset, metrics: lastDisplayMetrics };
+      }
+      const next = PetDisplaySize.stepPreset(currentSizePreset, direction, getDisplayEnv());
+      if (next === currentSizePreset) {
+        return { changed: false, preset: currentSizePreset, metrics: lastDisplayMetrics };
+      }
+      const metrics = setPetSizePreset(next);
+      return { changed: true, preset: currentSizePreset, metrics };
     }
 
     applyPetSize();
@@ -457,6 +476,19 @@
       if (!document.body.classList.contains('talking') && !api) setTalking(true);
     });
 
+    // 悬停在初澜身上直接用滚轮在预设档位间单调放大/缩小（不改 256x320 窗口、只切换预设档）
+    pet.addEventListener('wheel', (e) => {
+      if (!e || !Number.isFinite(e.deltaY) || e.deltaY === 0) return;
+      const menuEl = typeof document !== 'undefined' ? document.getElementById('menu') : null;
+      if (dragging || anyOverlayOpen() || (menuEl && !menuEl.classList.contains('hidden'))) return;
+      e.preventDefault();
+      const now = Date.now();
+      if (now - lastWheelStepAt < WHEEL_STEP_COOLDOWN_MS) return;
+      lastWheelStepAt = now;
+      noteUserAct();
+      stepPetSizePreset(e.deltaY < 0 ? 1 : -1);
+    }, { passive: false });
+
     if (!getAnimController()) {
       fallbackBlinkTimer = setInterval(() => { if (!document.hidden && Math.random() < 0.4) blink(); }, 4000);
     }
@@ -495,6 +527,7 @@
       getPetSizePreset: () => currentSizePreset,
       setPetSizePreset,
       cyclePetSizePreset,
+      stepPetSizePreset,
       getPetDisplayMetrics: () => lastDisplayMetrics,
       playFrames,
       updateSpriteAnim,

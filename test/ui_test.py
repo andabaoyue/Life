@@ -500,24 +500,37 @@ with sync_playwright() as p:
           abs(pet_w - expected_auto_w) <= 1, "width=%s expected=%s" % (pet_w, expected_auto_w))
     pg2.set_viewport_size({"width": 1280, "height": 800})
     pg2.wait_for_timeout(120)
-    pg2.click("#pet", button="right")
+    check("右键菜单已移除「体型」项（瘦身为 8 项，体型交给滚轮）",
+          pg2.query_selector('#menu [data-act="petSize"]') is None)
+    pg2.evaluate("""document.getElementById('pet').dispatchEvent(
+        new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120 }))""")
     pg2.wait_for_timeout(150)
-    pg2.click('#menu [data-act="petSize"]')   # auto -> mini
-    pg2.wait_for_timeout(100)
-    pg2.click("#pet", button="right")
+    up_w = pg2.evaluate("document.getElementById('pet').offsetWidth")
+    up_preset = pg2.evaluate("localStorage.getItem('life.device.petSizePreset')")
+    expected_up_w = pg2.evaluate(
+        "window.PetDisplaySize.computePetDisplaySize({ availWidth: screen.availWidth, availHeight: screen.availHeight, dpr: devicePixelRatio, preset: localStorage.getItem('life.device.petSizePreset') }).width"
+    )
+    pg2.evaluate("""document.getElementById('pet').dispatchEvent(
+        new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120 }))""")
     pg2.wait_for_timeout(150)
-    pg2.click('#menu [data-act="petSize"]')   # mini -> compact (96px on desktop)
-    pg2.wait_for_timeout(120)
-    compact_w = pg2.evaluate("document.getElementById('pet').offsetWidth")
-    saved_preset = pg2.evaluate("localStorage.getItem('life.device.petSizePreset')")
-    check("右键菜单切换体型档位持久化并精确应用 compact=96px",
-          saved_preset == "compact" and abs(compact_w - 96) <= 1,
-          "preset=%s width=%s" % (saved_preset, compact_w))
+    pg2.evaluate("""document.getElementById('pet').dispatchEvent(
+        new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120 }))""")
+    pg2.wait_for_timeout(150)
+    down_w = pg2.evaluate("document.getElementById('pet').offsetWidth")
+    down_preset = pg2.evaluate("localStorage.getItem('life.device.petSizePreset')")
+    expected_down_w = pg2.evaluate(
+        "window.PetDisplaySize.computePetDisplaySize({ availWidth: screen.availWidth, availHeight: screen.availHeight, dpr: devicePixelRatio, preset: localStorage.getItem('life.device.petSizePreset') }).width"
+    )
+    check("悬停滚轮可在预设档位间单调放大/缩小并持久化",
+          up_preset in ['mini', 'compact', 'medium', 'native', 'large']
+          and down_preset in ['mini', 'compact', 'medium', 'native', 'large']
+          and up_w > pet_w and abs(up_w - expected_up_w) <= 1
+          and down_w < up_w and abs(down_w - expected_down_w) <= 1,
+          "up=(%s,%s) down=(%s,%s) base=%s" % (up_preset, up_w, down_preset, down_w, pet_w))
     pg2.set_viewport_size({"width": 340, "height": 480})
     pg2.wait_for_timeout(80)
     pg2.evaluate("""(() => {
-      const m = document.getElementById('menuPetSize');
-      for (let i = 0; i < 4; i++) m.click();
+      if (typeof stageUi !== 'undefined' && stageUi) stageUi.setPetSizePreset('auto');
       localStorage.removeItem('life.device.petSizePreset');
     })()""")
     pg2.wait_for_timeout(80)
@@ -1367,18 +1380,18 @@ with sync_playwright() as p:
                 top:r.top,bottom:r.bottom,left:r.left,right:r.right,
                 h:r.height,vh:innerHeight,vw:innerWidth};})()""")
     check("极端贴边也能弹出菜单（不是靠运气）", not mrect["hidden"])
-    # 9 项菜单跨平台布局契约 (C-08 审计收口)：
-    # #menu padding: 4px*2 = 8px; 9 个菜单项各 padding: 7px*2 = 14px，font-size: 12.5px。
+    # 8 项菜单跨平台布局契约 (C-08 审计收口)：
+    # #menu padding: 4px*2 = 8px; 8 个菜单项各 padding: 7px*2 = 14px，font-size: 12.5px。
     # 字体行高 (line-height: normal) 因系统字体引擎而异：
-    # - Windows (Segoe UI / 微软雅黑): line-height ≈ 16.5px -> 单项高 ≈ 30.5px -> 总高 ≈ 282px (实测 272~285px)
-    # - Linux Headless CI (DejaVu/FreeSans): line-height ≈ 19.6px -> 单项高 ≈ 33.6px -> 总高 ≈ 310px (实测 295~315px)
+    # - Windows (Segoe UI / 微软雅黑): line-height ≈ 16.5px -> 单项高 ≈ 30.5px -> 8 项总高 ≈ 252px
+    # - Linux Headless CI (DejaVu/FreeSans): line-height ≈ 19.6px -> 单项高 ≈ 33.6px -> 8 项总高 ≈ 277px
     # v0.9.5 新增「实验观测/复盘」使菜单项由 8 项扩充至 9 项，合法渲染区间严格界定为 [260px, 315px]，拒绝无界放宽
     # v1.0 菜单瘦身（放大/缩小退役→滚轮接管）：9 项 → 7 项，区间同步演进（实测 7 项 ≈ 218px）
     # v1.0 菜单退役「记录」= 7 项（梦境归入个体观测大分区，不占菜单）
     # v1.8-b 新增「看看这个…」（屏幕视觉探针）= 7 项 → 8 项，实测 8 项 ≈ 250px
-    #   区间随之演进 +36px（与历史每次加/减项的做法一致：按实测同步，不做无界放宽）
-    check("9 项菜单高度符合跨平台字体渲染布局契约 [260px, 315px]",
-          260 <= mrect["h"] <= 315, "h=%s" % round(mrect["h"]))
+    # v2.2.3 将「体型」改由悬停滚轮切换（不再占菜单项）：9 项 → 8 项，回到 [231px, 281px]
+    check("8 项菜单高度符合跨平台字体渲染布局契约 [231px, 281px]",
+          231 <= mrect["h"] <= 281, "h=%s" % round(mrect["h"]))
     check("菜单下沿不出窗口", mrect["bottom"] <= mrect["vh"] + 1,
           "bottom=%s vh=%s" % (round(mrect["bottom"]), mrect["vh"]))
     check("菜单右沿不出窗口", mrect["right"] <= mrect["vw"] + 1,
