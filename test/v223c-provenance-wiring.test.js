@@ -343,12 +343,18 @@ function fakeCardEl() {
     const base = { id: 'p-ui-1', capability: 'workspace.write', scope: 'D:/s/a.md', reason: 'r' };
 
     const vmOwner = buildViewModel({ ...base, turnProvenance: makeOwnerProvenance('owner:chat') }, { dangerLevel: 'low' });
+    const vmIncompleteOwner = buildViewModel({ ...base, turnProvenance: { ownerDirect: true } }, { dangerLevel: 'low' });
     const vmSubject = buildViewModel({ ...base, turnProvenance: makeSubjectProvenance('subject:self_note') }, { dangerLevel: 'low' });
     const vmMissing = buildViewModel(base, { dangerLevel: 'low' });
     const xssName = '<img src=x onerror=alert(1)>';
     const vmVisitor = buildViewModel({
       ...base,
       turnProvenance: makeVisitorProvenance('acha', xssName),
+    }, { dangerLevel: 'low' });
+    const dollarName = 'evil$&name';
+    const vmDollarVisitor = buildViewModel({
+      ...base,
+      turnProvenance: makeVisitorProvenance('acha', dollarName),
     }, { dangerLevel: 'low' });
 
     const f = fakeCardEl();
@@ -367,11 +373,20 @@ function fakeCardEl() {
 
     check('7 buildViewModel() 与 show() 恒显示触发者、防 XSS 纯 textContent、warn-untrusted 独立渲染且 hide 清空',
       vmOwner.triggerLabel === '由你本人发起' && vmOwner.warnUntrusted === false
+      && vmIncompleteOwner.triggerLabel === '触发来源未核验'
       && vmSubject.triggerLabel === '由初澜自主发起' && vmSubject.warnUntrusted === false
       && vmMissing.triggerLabel === '触发来源未核验'
       && vmVisitor.triggerLabel.includes(xssName) && vmVisitor.warnUntrusted === true
+      && vmDollarVisitor.triggerLabel === `由访客「${dollarName}」触发`
       && shownVisitorOk && hiddenResetOk,
-      JSON.stringify({ vmOwner: vmOwner.triggerLabel, vmMissing: vmMissing.triggerLabel, shownVisitorOk, hiddenResetOk }));
+      JSON.stringify({
+        vmOwner: vmOwner.triggerLabel,
+        vmIncompleteOwner: vmIncompleteOwner.triggerLabel,
+        vmDollarVisitor: vmDollarVisitor.triggerLabel,
+        vmMissing: vmMissing.triggerLabel,
+        shownVisitorOk,
+        hiddenResetOk,
+      }));
   } finally {
     global.document = origDoc;
   }

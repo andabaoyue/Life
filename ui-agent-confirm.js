@@ -110,11 +110,21 @@ function buildViewModel(proposal, opts = {}) {
   } else if (tp.visitorTriggered === true) {
     const cleanName = typeof tp.visitorName === 'string' ? tp.visitorName.trim() : '';
     triggerLabel = cleanName
-      ? t('agent.trigger.visitor', '由访客「{name}」触发').replace('{name}', cleanName)
+      ? t('agent.trigger.visitor', '由访客「{name}」触发').replace('{name}', () => cleanName)
       : t('agent.trigger.visitorUnknown', '由外部访客触发');
-  } else if (tp.ownerDirect === true) {
+  } else if (
+    tp.ownerDirect === true
+    && tp.visitorTriggered === false
+    && tp.failClosed === false
+    && typeof tp.untrustedObservation === 'boolean'
+  ) {
     triggerLabel = t('agent.trigger.owner', '由你本人发起');
-  } else if (tp.ownerDirect === false && tp.visitorTriggered === false && tp.failClosed === false) {
+  } else if (
+    tp.ownerDirect === false
+    && tp.visitorTriggered === false
+    && tp.failClosed === false
+    && typeof tp.untrustedObservation === 'boolean'
+  ) {
     triggerLabel = t('agent.trigger.subject', '由初澜自主发起');
   } else {
     triggerLabel = t('agent.trigger.untrusted', '触发来源未核验');
