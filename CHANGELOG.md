@@ -5,13 +5,29 @@
 
 ---
 
-## [Unreleased] - 2026-12-08
+## [Unreleased] - 2026-12-13
 
-> **覆盖 2026-12-03 19:47 ~ 2026-12-07 19:50 共 25 笔提交**（其中 16 笔 feat/fix）。
-> 这一段的提交前缀在 `v2.2.3` 与 `v2.2.2` 之间来回跳：立绘线走 `v2.2.3`，
-> 收尾两笔走 `v2.2.2`。**如实记录这个不一致**——它不影响代码，
+> **覆盖 2026-12-03 19:47 ~ 2026-12-13 08:19 共 26 笔实质提交**（含 12-13 补修主动搭话自锁）。
+> 这一段的提交前缀在 `v2.2.3`、`v2.2.2` 与 `proactive` 之间来回跳：立绘线走 `v2.2.3`，
+> 收尾两笔走 `v2.2.2`，主动搭话热修走 `proactive`。**如实记录这个不一致**——它不影响代码，
 > 但会让后来按前缀数版本的人算错，所以不在这里替它"统一"。
 > 包版本号仍为 `2.2.2`（三段 SemVer 铁律不变）。
+
+### 🩹 主动搭话会话锁自锁修复（2026-12-13，`fix(proactive)`）
+
+- **根因**：`v2.2.3-b` 第 2 批（`18ff021`）在 `main.js:416` 用 `activeConvKind !== null || motionUi.chatBusy === true`
+  拦截占线期间的主动搭话；但 `pet.js` 的 `runChat()` 在 `invoke('chat-send')` **之前**会先置位 `busy = true`
+  并经 `motion-ui-state` 把主进程 `motionUi.chatBusy` 设为 `true`，导致所有走 LLM 的主动搭话（`idle` 与连戳 `poke`）
+  100% 撞上自己刚置位的标记被误判 `skipped: true`，配合 `70b1bdc` 的静默收尾与 90 秒自愈重排，
+  形成持续每 90 秒派发 `proactive-offer` 却永不开口的死循环（仅零 LLM 的 `silent_presence` 幸免）。
+- **最小修复**：`main.js:416` 删除 `|| motionUi.chatBusy === true`，仅以主进程单一权威会话锁 `activeConvKind !== null`
+  做互斥判定并补防自锁注释；`main.js:850` 派发前的 `convBusy` 检查保持不动。
+- **回归与变异闭环**：`test/main.test.js` 新增 2 项正反双向回归（99 → **101 项**）：
+  ① 前置 `emit('motion-ui-state', { chatBusy: true })` 还原 `pet.js` 真实时序，无人占线时必须正常执行；
+  ② 主人对话进行中（`activeConvKind === 'owner'`）并发主动搭话必须 `skipped: true` 且不 `abort` 主人请求
+  （用 `callIdx` 区分第 1/2 次流式调用，杜绝变异体 M2 导致悬空 Promise 静默 `exit=0` 漏网）。
+  M1/M2 双变异 **2/2 捕获**；主仓本地 `dist/win-unpacked` 同步重建并通过 `artifact-freshness --strict`（`stale=0`）。
+  ⚠️ 重启后的真机闭环验收（观察 `agent-audit.jsonl` 停止 90 秒无闭环派发并真实开口）待人工开机确认。
 
 ### 🔗 他者来信：三批落地并启用（`v2.2.3-b` / `v2.2.3-c`）
 
