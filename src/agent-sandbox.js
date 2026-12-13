@@ -32,6 +32,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { normalizeTurnProvenance, makeOwnerProvenance } = require('./turn-provenance');
 
 /** 沙盒子目录名。放在桌面下，用户看得见、也便于自行清理。 */
 const SANDBOX_DIR_NAME = 'LifeSandbox';
@@ -304,11 +305,17 @@ function runPreChatSandboxRead(opts = {}) {
     }
   } catch { /* 记账失败不阻断合法读取 */ }
 
+  const hasTurnProvenance = Boolean(
+    opts && typeof opts === 'object' && Object.prototype.hasOwnProperty.call(opts, 'turnProvenance')
+  );
+  const resolvedReadProvenance = hasTurnProvenance
+    ? normalizeTurnProvenance(opts.turnProvenance)
+    : makeOwnerProvenance('owner:sandbox_read');
   const readProp = agentIpc.proposeInternal({
     capability: 'workspace.read',
     scope: builtRead.scope,
     reason: '按用户请求读取沙盒文件',
-  }, 'main', 'readOnly');
+  }, 'main', 'readOnly', undefined, resolvedReadProvenance);
   if (!readProp || !readProp.ok || !readProp.proposal) {
     return { executed: false, mode: 'auto', reason: (readProp && readProp.error) || 'PROPOSE_FAILED' };
   }

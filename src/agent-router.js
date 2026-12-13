@@ -129,7 +129,7 @@ function createAgentRouter(options = {}) {
       //   D-15 修断点 2：原来 `if (!proactive)` 把自发愿望整个排除在外；
       //   现在 proactive 走 proactive_idle 分支传 trigger.selfIntent。
       if (typeof handlers.tryBuildProposalFromIntent === 'function') {
-        void handlers.tryBuildProposalFromIntent();
+        void handlers.tryBuildProposalFromIntent(evt.turnProvenance);
       }
       if (typeof handlers.maybeAskForSelfNote === 'function') {
         handlers.maybeAskForSelfNote(null);

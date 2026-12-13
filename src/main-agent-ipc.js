@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { makeSubjectProvenance } = require('./turn-provenance');
 
 /**
  * 把 intent 给的 hint 净化成一个沙盒内的安全文件名。
@@ -89,7 +90,7 @@ function createMainAgentController(ctx) {
     } catch { /* 审计写不进去也不能挡住建案路径 */ }
   }
 
-  async function tryBuildProposalFromIntent() {
+  async function tryBuildProposalFromIntent(turnProvenance) {
     try {
       const deps = agentBuildDeps;
       const brain = ctx.getBrain();
@@ -128,7 +129,7 @@ function createMainAgentController(ctx) {
         scope: built.scope,
         reason: intent.reason || '按你的要求整理成文',
         content: draft.content,
-      }, 'main');
+      }, 'main', 'user', undefined, turnProvenance);
 
       if (!res || !res.ok || !res.proposal) {
         console.log('[Agent] 通路 B：建案被拒:', (res && (res.error || res.code)) || 'unknown');
@@ -207,7 +208,8 @@ function createMainAgentController(ctx) {
               { capability: 'workspace.write', scope, reason: intent.reason },
               'main',
               'selfNote',
-              note.content
+              note.content,
+              makeSubjectProvenance('subject:self_note')
             )
             : null;
           if (res && res.ok && res.proposal) {
@@ -304,7 +306,8 @@ function createMainAgentController(ctx) {
               { capability: 'workspace.write', scope, reason: '生活观察日记' },
               'main',
               'observerJournal',
-              journal.content
+              journal.content,
+              makeSubjectProvenance('subject:observer_journal')
             )
             : null;
 

@@ -176,8 +176,10 @@ function fakeEl() {
     return n;
   };
   ['[data-agent-field="capability"]', '[data-agent-field="danger"]',
+    '[data-agent-field="trigger"]',
     '[data-agent-field="scope"]', '[data-agent-field="reason"]',
     '[data-agent-field="budget"]', '[data-agent-field="warn"]',
+    '[data-agent-field="warn-untrusted"]',
     '[data-agent-field="content-preview"]', '[data-agent-field="content-hash"]',
     '[data-agent-field="content-bytes"]', '[data-agent-field="content-truncated"]',
     '[data-agent-action="expand-content"]', '[data-agent-box="content-full"]',

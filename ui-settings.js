@@ -772,6 +772,7 @@
       setText('wdCloseHint', 'panel.closeHint');
       setText('presetLabel', 'preset.section');
 
+      setText('acLabelTrigger', 'agent.label.trigger');
       setText('acLabelScope', 'agent.label.scope');
       setText('acLabelReason', 'agent.label.reason');
       setText('acLabelBudget', 'agent.label.budget');

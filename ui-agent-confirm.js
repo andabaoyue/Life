@@ -100,6 +100,30 @@ function buildViewModel(proposal, opts = {}) {
   const capLabel = labelForCapability(capability);
   const danger = DANGER_LABEL[String(opts.dangerLevel || 'unknown')] || DANGER_LABEL.unknown;
 
+  // 🔴 v2.2.3-c（批 2）：恒显示触发来源标签，杜绝「不显示标签 = 安全」的视觉后门
+  const tp = (proposal.turnProvenance && typeof proposal.turnProvenance === 'object' && !Array.isArray(proposal.turnProvenance))
+    ? proposal.turnProvenance
+    : null;
+  let triggerLabel;
+  if (!tp || tp.failClosed === true) {
+    triggerLabel = t('agent.trigger.untrusted', '触发来源未核验');
+  } else if (tp.visitorTriggered === true) {
+    const cleanName = typeof tp.visitorName === 'string' ? tp.visitorName.trim() : '';
+    triggerLabel = cleanName
+      ? t('agent.trigger.visitor', '由访客「{name}」触发').replace('{name}', cleanName)
+      : t('agent.trigger.visitorUnknown', '由外部访客触发');
+  } else if (tp.ownerDirect === true) {
+    triggerLabel = t('agent.trigger.owner', '由你本人发起');
+  } else if (tp.ownerDirect === false && tp.visitorTriggered === false && tp.failClosed === false) {
+    triggerLabel = t('agent.trigger.subject', '由初澜自主发起');
+  } else {
+    triggerLabel = t('agent.trigger.untrusted', '触发来源未核验');
+  }
+  const warnUntrusted = Boolean(tp && tp.untrustedObservation === true);
+  const untrustedLabel = warnUntrusted
+    ? t('agent.warn.untrusted', '⚠️ 本动作依据来自未核验的外部观测')
+    : '';
+
   return {
     visible: true,
     proposalId,
@@ -111,6 +135,9 @@ function buildViewModel(proposal, opts = {}) {
     dangerLabelKey: danger.key,
     // 高风险必须显式警示，不能只靠一个小标签。
     warnHighRisk: String(opts.dangerLevel) === 'high',
+    triggerLabel,
+    warnUntrusted,
+    untrustedLabel,
     scope: truncate(proposal.scope, SCOPE_MAX),
     scopeTruncated: String(proposal.scope || '').length > SCOPE_MAX,
     reason: truncate(proposal.reason || t('agent.reason.empty', '（未说明理由）'), 200),
@@ -166,6 +193,7 @@ function bind(el, onDecision, t, bindOpts = {}) {
   const fullTextEl = el.querySelector('[data-agent-field="content-full"]');
   const metaRow = el.querySelector('.ac-meta-row');
   const previewBox = el.querySelector('.ac-content-preview-box');
+  const warnUntrustedEl = el.querySelector('[data-agent-field="warn-untrusted"]');
 
   function resetContentDrawer() {
     fetchingContent = false;
@@ -175,6 +203,10 @@ function bind(el, onDecision, t, bindOpts = {}) {
       expandBtn.classList.add('hidden');
       expandBtn.disabled = false;
       expandBtn.textContent = tr('agent.content.expand', '查看完整正文');
+    }
+    if (warnUntrustedEl) {
+      warnUntrustedEl.textContent = '';
+      warnUntrustedEl.classList.add('hidden');
     }
   }
 
@@ -268,6 +300,7 @@ function bind(el, onDecision, t, bindOpts = {}) {
     };
     set('[data-agent-field="capability"]', vm.capabilityLabel);
     set('[data-agent-field="danger"]', vm.dangerLabel);
+    set('[data-agent-field="trigger"]', vm.triggerLabel);
     set('[data-agent-field="scope"]', vm.scope);
     set('[data-agent-field="reason"]', vm.reason);
     set('[data-agent-field="budget"]',
@@ -285,6 +318,11 @@ function bind(el, onDecision, t, bindOpts = {}) {
       warnText = warnText ? `${warnText} ${hrText}` : hrText;
     }
     set('[data-agent-field="warn"]', warnText);
+    if (warnUntrustedEl) {
+      warnUntrustedEl.textContent = vm.untrustedLabel || '';
+      if (vm.warnUntrusted && vm.untrustedLabel) warnUntrustedEl.classList.remove('hidden');
+      else warnUntrustedEl.classList.add('hidden');
+    }
     // 🔴 SEC-01：安全渲染内容元数据（纯 textContent，严禁 innerHTML 解释）
     set('[data-agent-field="content-preview"]', vm.contentPreview || '');
     set('[data-agent-field="content-hash"]', vm.contentHash ? `SHA-256: ${vm.contentHash.slice(0, 16)}…` : '');
@@ -308,9 +346,22 @@ function bind(el, onDecision, t, bindOpts = {}) {
         expandBtn.classList.add('hidden');
       }
     }
-    if (typeof el.querySelectorAll === 'function') {
+    const setById = (id, key, fallback) => {
+      const n = el.querySelector('#' + id);
+      if (n) n.textContent = tr(key, fallback);
+    };
+    setById('acLabelTrigger', 'agent.label.trigger', '触发');
+    setById('acLabelScope', 'agent.label.scope', '目标');
+    setById('acLabelReason', 'agent.label.reason', '理由');
+    setById('acLabelBudget', 'agent.label.budget', '预算');
+    if (typeof el.querySelectorAll === 'function' && !el.querySelector('#acLabelScope')) {
       const keys = el.querySelectorAll('.ac-key');
-      if (keys && keys.length >= 3) {
+      if (keys && keys.length >= 4) {
+        keys[0].textContent = tr('agent.label.trigger', '触发');
+        keys[1].textContent = tr('agent.label.scope', '目标');
+        keys[2].textContent = tr('agent.label.reason', '理由');
+        keys[3].textContent = tr('agent.label.budget', '预算');
+      } else if (keys && keys.length >= 3) {
         keys[0].textContent = tr('agent.label.scope', '目标');
         keys[1].textContent = tr('agent.label.reason', '理由');
         keys[2].textContent = tr('agent.label.budget', '预算');

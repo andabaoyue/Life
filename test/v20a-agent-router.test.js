@@ -278,7 +278,7 @@ async function main() {
       && !/\n\s*let\s+agentSandboxUnavailable\s*=/.test(mainCode.slice(whenReadyIdx)));
 
     // 剥除注释后，全 main.js 代码中 _pendingAgentIntent 仅允许出现在 tryBuildProposalFromIntent 函数体内部
-    const proposalFnStart = mainCode.indexOf('async function tryBuildProposalFromIntent()');
+    const proposalFnStart = mainCode.indexOf('async function tryBuildProposalFromIntent(');
     const proposalFnEnd = mainCode.indexOf('function maybeAskForSelfNote(', proposalFnStart);
     const outsideProposal = mainCode.slice(0, proposalFnStart) + mainCode.slice(proposalFnEnd);
     check('单一消费：剥除注释后 main.js 代码中 _pendingAgentIntent 在 tryBuildProposalFromIntent 之外零出现',
@@ -289,7 +289,7 @@ async function main() {
     check('chat-send 接入了 window_closed / proactive_idle / turn_chat 三条路由',
       mainCode.includes("routeAgentEvent({ kind: 'window_closed', windowCloseRes: res })")
       && mainCode.includes("routeAgentEvent({ kind: 'proactive_idle', trigger })")
-      && mainCode.includes("routeAgentEvent({ kind: 'turn_chat' })"));
+      && /routeAgentEvent\(\{ kind: 'turn_chat'(?:,|\s*\})/.test(mainCode));
   }
 
   /* ============ 4. S-3 运行时告知：前缀缓存与历史纯净度实测 ============ */

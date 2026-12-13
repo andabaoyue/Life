@@ -40,6 +40,13 @@ const {
   CapabilityRegistry, PermissionPolicy, ExecutionBudget,
   createActionProposal, AuditLog, CAPABILITIES, CAPABILITY_META,
 } = require('./agent-interfaces');
+const {
+  DEFAULT_UNTRUSTED_PROVENANCE,
+  normalizeTurnProvenance,
+  makeOwnerProvenance,
+  makeSubjectProvenance,
+  evaluateProvenanceConfirmation,
+} = require('./turn-provenance');
 
 /**
  * v2.0-a：只读冻结的 CAPABILITY_META，不走可变的 registry.metaOf()。
@@ -523,6 +530,18 @@ function registerAgentIpc(ipcGuard, agentContext, options = {}) {
     }
 
     const meta = registry.metaOf(tracked.capability) || {};
+    const provVerdict = tracked.turnProvenance
+      ? evaluateProvenanceConfirmation(tracked.turnProvenance, meta.dangerLevel || 'unknown')
+      : null;
+    const tpProjection = tracked.turnProvenance
+      ? Object.freeze({
+        ownerDirect: Boolean(tracked.turnProvenance.ownerDirect),
+        visitorTriggered: Boolean(tracked.turnProvenance.visitorTriggered),
+        untrustedObservation: Boolean(tracked.turnProvenance.untrustedObservation),
+        visitorName: typeof tracked.turnProvenance.visitorName === 'string' ? tracked.turnProvenance.visitorName : null,
+        failClosed: Boolean(tracked.turnProvenance.failClosed),
+      })
+      : null;
     const snapshot = Object.freeze({
       id: tracked.id,
       capability: tracked.capability,
@@ -530,7 +549,7 @@ function registerAgentIpc(ipcGuard, agentContext, options = {}) {
       reason: String(tracked.reason || ''),
       status: String(tracked.status || ''),
       dangerLevel: meta.dangerLevel || 'unknown',
-      requiresConfirm: meta.requiresConfirm !== false,
+      requiresConfirm: (meta.requiresConfirm !== false) || Boolean(provVerdict && provVerdict.forceConfirm),
       // 🔴 UX-SEC-01：沙盒覆写风险标记（主进程权威检测，供确认卡片渲染展示）
       isOverwrite: Boolean(isOverwrite),
       // 🔴 SEC-01：展示层安全元数据白名单透出（杜绝未授权暴露完整正文）
@@ -538,6 +557,8 @@ function registerAgentIpc(ipcGuard, agentContext, options = {}) {
       contentBytes: Number.isFinite(tracked.contentBytes) ? tracked.contentBytes : null,
       contentPreview: typeof tracked.contentPreview === 'string' ? tracked.contentPreview : null,
       isTruncated: Boolean(tracked.isTruncated),
+      // 🔴 v2.2.3-c（批 2）：触发溯源最小冻结投影（供确认卡片恒显示触发者）
+      turnProvenance: tpProjection,
     });
     return { ok: true, proposal: snapshot, budget: budget.state() };
   }));
@@ -593,7 +614,8 @@ function registerAgentIpc(ipcGuard, agentContext, options = {}) {
   //
   //   ⚠️ 抽出来之后通道只剩「身份校验 + 信封化」，`via: 'ipc'` 由调用方区分：
   //     通道传 'ipc'，主进程传 'main'。审计里能看出提案是谁发起的。
-  function proposeInternal(raw, via, source, trustedContent) {
+  function proposeInternal(raw, via, source, trustedContent, trustedTurnProvenance) {
+    const hasExplicitProvenance = arguments.length >= 5;
     const src = via === 'main' ? 'main' : 'ipc';
     // 🔴 D-17 & v1.4-b & v2.0-s1 & v2.0-s2：来源由**主进程侧**决定，经独立参数传入（不读 raw）。
     //   通道来的（渲染端）永远只能是 'user'；主进程自主建案时放行 'selfNote'、'observerJournal'
@@ -702,7 +724,28 @@ function registerAgentIpc(ipcGuard, agentContext, options = {}) {
       // 🔴 D-17：来源作为**独立第三参数**传入，理由同上 ——
       //   渲染端能自报来源，就等于能给自己的提案免确认。
       // 🔴 SEC-01：内容元数据作为**独立第四参数**传入，由主进程权威生成。
-      proposal = createActionProposal(raw, resolveIntentMotive(), proposalSource, contentMeta);
+      // 🔴 v2.2.3-c（批 2）：触发溯源由第五参数 trustedTurnProvenance 权威注入，彻底忽略 raw.turnProvenance。
+      //   显式传参（含 undefined/null/畸形对象）一律走 normalizeTurnProvenance（fail-closed）；
+      //   历史单测直调 2/3/4 参时，仅对既有免确认内部来源按语义补齐默认工厂，user 提案仍 fail-closed。
+      let resolvedProvenance;
+      if (hasExplicitProvenance) {
+        resolvedProvenance = normalizeTurnProvenance(trustedTurnProvenance);
+      } else if (src === 'main' && proposalSource === 'selfNote') {
+        resolvedProvenance = makeSubjectProvenance('subject:self_note');
+      } else if (src === 'main' && proposalSource === 'observerJournal') {
+        resolvedProvenance = makeSubjectProvenance('subject:observer_journal');
+      } else if (src === 'main' && proposalSource === 'readOnly') {
+        resolvedProvenance = makeOwnerProvenance('owner:sandbox_read');
+      } else {
+        resolvedProvenance = DEFAULT_UNTRUSTED_PROVENANCE;
+      }
+      proposal = createActionProposal(
+        raw,
+        resolveIntentMotive(),
+        proposalSource,
+        contentMeta,
+        { turnProvenance: resolvedProvenance }
+      );
     } catch (err) {
       auditLog.append({
         channel: 'agent:propose-action',
@@ -733,6 +776,10 @@ function registerAgentIpc(ipcGuard, agentContext, options = {}) {
       //   ⚠️ 同时修掉一个 D-10 留下的笔误：这里原写死 `via: 'ipc'`，
       //      导致**主进程建案也被记成通道来的** —— src 才是真实来源。
       proposalSource: proposal.proposalSource,
+      provenanceOwnerDirect: Boolean(proposal.turnProvenance && proposal.turnProvenance.ownerDirect),
+      provenanceVisitorTriggered: Boolean(proposal.turnProvenance && proposal.turnProvenance.visitorTriggered),
+      provenanceUntrustedObservation: Boolean(proposal.turnProvenance && proposal.turnProvenance.untrustedObservation),
+      provenanceFailClosed: Boolean(proposal.turnProvenance && proposal.turnProvenance.failClosed),
       via: src,
     });
 
@@ -775,7 +822,7 @@ function registerAgentIpc(ipcGuard, agentContext, options = {}) {
   // 通道外壳：只做身份校验 + 信封化，业务体与主进程共用 proposeInternal。
   ipcGuard.handle('agent:propose-action', guard((event, raw) => {
     assertByHandler(event);
-    return proposeInternal(raw, 'ipc');
+    return proposeInternal(raw, 'ipc', undefined, undefined, makeOwnerProvenance('owner:ipc'));
   }));
 
   // 5. 用户显式确认（D-3 第四道闸门）

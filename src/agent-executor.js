@@ -44,6 +44,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const { evaluateProvenanceConfirmation } = require('./turn-provenance');
+const { CAPABILITY_META } = require('./agent-interfaces');
 const crypto = require('crypto');
 const { redactSecrets } = require('./redact');
 const { WriteTransactionManager } = require('./agent-transaction');
@@ -732,26 +734,50 @@ class ControlledAgentExecutor {
       && (READ_ONLY_EXEMPT_CAPABILITIES.has(proposal.capability)
         || REVERSIBLE_EXEMPT_CAPABILITIES.has(proposal.capability))
     );
-    let gate = isSelfNote
-      ? { allowed: true, reason: 'SELF_NOTE_EXEMPT' }
-      : (isObserverJournal
-        ? { allowed: true, reason: 'OBSERVER_JOURNAL_EXEMPT' }
-        : (isReadOnlyExempt
-          ? { allowed: true, reason: 'READ_ONLY_EXEMPT' }
-          : this.confirmation.isExecutionAllowed(proposalId)));
+    const capMeta = (this.registry && typeof this.registry.metaOf === 'function'
+      ? this.registry.metaOf(proposal.capability)
+      : null) || (CAPABILITY_META && CAPABILITY_META[proposal.capability]) || {};
+    const dangerLevel = capMeta.dangerLevel || 'unknown';
+    // 🔴 v2.2.3-c（批 2）：turnProvenance 污点门禁。
+    //   凡提案携带 turnProvenance（非 null/undefined），先按危险等级求值；
+    //   一旦命中 forceConfirm（访客触发 / fail-closed / 高危未核验外部观测），
+    //   覆盖全部免确认旁路（selfNote / observerJournal / readOnly），强制走 UserConfirmationGate。
+    const provVerdict = (proposal && proposal.turnProvenance !== null && proposal.turnProvenance !== undefined)
+      ? evaluateProvenanceConfirmation(proposal.turnProvenance, dangerLevel)
+      : null;
+    const forceConfirmByProvenance = Boolean(provVerdict && provVerdict.forceConfirm === true);
+
+    let gate = forceConfirmByProvenance
+      ? this.confirmation.isExecutionAllowed(proposalId)
+      : (isSelfNote
+        ? { allowed: true, reason: 'SELF_NOTE_EXEMPT' }
+        : (isObserverJournal
+          ? { allowed: true, reason: 'OBSERVER_JOURNAL_EXEMPT' }
+          : (isReadOnlyExempt
+            ? { allowed: true, reason: 'READ_ONLY_EXEMPT' }
+            : this.confirmation.isExecutionAllowed(proposalId))));
     if (gate && gate.allowed === true && this.revoked.has(proposalId)) {
       gate = { allowed: false, reason: this.revoked.get(proposalId) || 'AUTHORIZATION_REVOKED' };
     }
     if (!gate || gate.allowed !== true) {
       const reason = (gate && gate.reason) || 'NOT_CONFIRMED';
-      this._audit({
+      const auditRec = {
         outcome: 'rejected',
         code: 'EXECUTION_NOT_ALLOWED',
         reason,
         capability: proposal.capability,
         proposalId: proposalId.slice(0, 120),
-      }, proposal);
-      return fail('EXECUTION_NOT_ALLOWED', { reason });
+      };
+      if (forceConfirmByProvenance && provVerdict && provVerdict.reason) {
+        auditRec.provenanceReason = provVerdict.reason;
+      }
+      this._audit(auditRec, proposal);
+      return fail(
+        'EXECUTION_NOT_ALLOWED',
+        forceConfirmByProvenance && provVerdict && provVerdict.reason
+          ? { reason, provenanceReason: provVerdict.reason }
+          : { reason }
+      );
     }
 
     // ── 第五道闸门：事务。先完成写前静态校验，再扣减预算，真正的写盘/结构变更从这里开始。

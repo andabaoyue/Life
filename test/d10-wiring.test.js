@@ -200,7 +200,7 @@ console.log('--- D-10 建案路径门禁 ---');
   //   **约束本身没变**：它必须仍在模块顶层，放进 whenReady 里会 ReferenceError
   //   （chat-send 的 handler 在模块顶层注册，顶层闭包引用块级 const 会抛 TDZ）。
   check('❌ main.js 建案函数在模块顶层（放进 whenReady 会 ReferenceError）',
-    /^\s*(?:async )?function tryBuildProposalFromIntent\(\)/m.test(mainSrc));
+    /^\s*(?:async )?function tryBuildProposalFromIntent\(/m.test(mainSrc));
 }
 
 console.log('');

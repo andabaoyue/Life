@@ -43,6 +43,7 @@ const { evaluateTrigger } = require('./src/agent-trigger');
 const { UserConfirmationGate } = require('./src/agent-confirmation');
 // v2.0-a：Agent 统一决策入口（Router：单一消费约束、统一事件分派、L1 沙盒门禁）
 const agentRouter = require('./src/agent-router');
+const { makeOwnerProvenance } = require('./src/turn-provenance');
 // v2.2.3-b 第 2 批：他者来信本地网关与访客存储（默认关闭，仅在 peerGatewayEnabled===true 时按需实例化）
 const { createVisitorStore } = require('./src/peer-visitors');
 const { createPeerGateway } = require('./src/peer-gateway');
@@ -477,6 +478,7 @@ ipcGuard.handle('chat-send', async (e, text, opts) => {
             evaluateTrigger,
             buildReadScope: buildReadSandboxScope,
             getCapabilityMode,
+            turnProvenance: makeOwnerProvenance('owner:chat'),
           });
         } catch (readErr) {
           console.warn('[AgentRead] 只读感官前置读取跳过:', readErr && readErr.message);
@@ -579,7 +581,7 @@ ipcGuard.handle('chat-send', async (e, text, opts) => {
     //     （proactive=true 才是她主动开口）；现在 proactive 时传 trigger.selfIntent，
     //     用户发消息时**不再**回落到 _pendingAgentIntent（v2.0-a 收敛为单点消费）。
     if (proactive) routeAgentEvent({ kind: 'proactive_idle', trigger });
-    else routeAgentEvent({ kind: 'turn_chat' });
+    else routeAgentEvent({ kind: 'turn_chat', turnProvenance: makeOwnerProvenance('owner:chat') });
 
     return { ok: true, text: res.text, state: res.state,
              wears: res.wears, wearNote: res.wearNote,

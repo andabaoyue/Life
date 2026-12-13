@@ -17,6 +17,7 @@
 const path = require('path');
 const crypto = require('crypto');
 const { redactSecrets } = require('./redact');
+const { normalizeTurnProvenance } = require('./turn-provenance');
 
 /**
  * 提案 id 生成器。
@@ -576,6 +577,17 @@ function createActionProposal(input = {}, intentMotive = null, proposalSourceArg
   const createdAt = (trustedOpts && typeof trustedOpts === 'object' && Number.isFinite(trustedOpts.createdAt))
     ? trustedOpts.createdAt
     : Date.now();
+  // 🔴 v2.2.3-c（批 2 · 方案 A）：turnProvenance 仅从主进程独立第五参数 trustedOpts 读取，
+  //    彻底忽略 input.turnProvenance；未提供该键时落 null 以兼容旧纯单测夹具，
+  //    一旦显式提供（含 undefined/null/畸形对象）即经 normalizeTurnProvenance 严格 fail-closed。
+  const hasTrustedProvenance = Boolean(
+    trustedOpts
+    && typeof trustedOpts === 'object'
+    && Object.prototype.hasOwnProperty.call(trustedOpts, 'turnProvenance')
+  );
+  const turnProvenance = hasTrustedProvenance
+    ? normalizeTurnProvenance(trustedOpts.turnProvenance)
+    : null;
   return Object.freeze({
     //🔴 id 必须**由本函数生成，绝不接受调用方指定**（2026-10-06 实测漏洞）。
     //   原实现是 `String(input.id || 'proposal-' + Date.now())`，两个后果：
@@ -660,6 +672,8 @@ function createActionProposal(input = {}, intentMotive = null, proposalSourceArg
     contentBytes: contentMeta && Number.isFinite(contentMeta.contentBytes) ? contentMeta.contentBytes : null,
     contentPreview: contentMeta && typeof contentMeta.contentPreview === 'string' ? contentMeta.contentPreview : null,
     isTruncated: Boolean(contentMeta && contentMeta.isTruncated),
+    // 🔴 v2.2.3-c：触发溯源冻结四元组（仅来自 trustedOpts，与 D-9 intentOrigin 严格正交）
+    turnProvenance,
   });
 }
 

@@ -694,7 +694,7 @@ console.log('--- D-27 通路 B 内容生成与主体拒案门禁 ---');
     //   剥除历史注释后再判代码调用，保留 main.js 原决策背景注释。
     const mainCodeOnly = MAIN_SRC.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
     check('🔴 v2.0-a：chat-send 通过 routeAgentEvent 路由，且不再向 maybeAskForSelfNote 传 _pendingAgentIntent',
-      /routeAgentEvent\(\{ kind: 'turn_chat' \}\)/.test(mainCodeOnly)
+      /routeAgentEvent\(\{ kind: 'turn_chat'(?:,|\s*\})/.test(mainCodeOnly)
       && !/maybeAskForSelfNote\(brain && brain\._pendingAgentIntent\)/.test(mainCodeOnly)
       && !/selfIntent \|\| \(brain && brain\._pendingAgentIntent\)/.test(mainCodeOnly));
     check('🔴 前置①：置空发生在 await 之前（否则后者会读到同一个意图）',

@@ -343,12 +343,13 @@ console.log('--- D-1 Agent IPC 治理通道门禁 ---');
       && store.get(id).status === 'proposed',
       'budget ' + beforeBudget + '->' + afterBudget);
 
-    check('❌ 反例5d 取快照拿到的必须是冻结快照（渲染端改不动）',
-      Object.isFrozen(snap.proposal));
+    check('❌ 反例5d 取快照拿到的必须是冻结快照（渲染端改不动，含嵌套 turnProvenance）',
+      Object.isFrozen(snap.proposal)
+      && (snap.proposal.turnProvenance === null || Object.isFrozen(snap.proposal.turnProvenance)));
 
     check('❌ 反例5e 快照只含白名单字段，不是提案对象展开',
       Object.keys(snap.proposal).sort().join(',') ===
-      'capability,contentBytes,contentHash,contentPreview,dangerLevel,id,isOverwrite,isTruncated,reason,requiresConfirm,scope,status',
+      'capability,contentBytes,contentHash,contentPreview,dangerLevel,id,isOverwrite,isTruncated,reason,requiresConfirm,scope,status,turnProvenance',
       Object.keys(snap.proposal).sort().join(','));
 
     // 🔴 反例5f（2026-10-06 审核补的，**变异测试逼出来的**）：
