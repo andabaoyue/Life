@@ -499,8 +499,13 @@ if (!id) continue;
   - **零命中项源码复核结论**：`hop2Associative.eventCount = 0`（`brain.js:1726-1750` 埋点接线完好，当前仅 3 窗索引且跨窗共享概念仅 1 个，属早期冷启动自然未命中）；`suppression` 10/10 印痕均为 `1.00`（尚无未受保护的 `moot`/`superseded` 窗口，属自然态）。
 - **各数据门禁更新线的实测状态（2026-12-13）**：
   - ✅ **`v2.2.3-c`（批 1 `turnProvenance` 离线底座 + 批 2 五道闸门接线与确认弹窗恒显触发者）**：**已全部完成、经独立只读红队审核 `Go` 并双仓推送**（批 1 `3efc49d`/`14908ad`、批 2 `cd5fc58`/`9ddd067`、P2-2/P2-3 加固 `4e40179`/`6a3ecf0`；新增 `v223c-turn-provenance.test.js` 18 项 + `v223c-provenance-wiring.test.js` 9 项，6/6 变异捕获，双仓全量 175 套件 0 FAIL，本地 `win-unpacked` 已重建并过 `release-check` 13/13；仅留 1 条非阻塞 P2-1 历史单测缺省回落收紧备忘，批 3/4 HA 与 ROS2 适配器无真实硬件仍继续延后；纯文本引用 `docs/agent/plans/PLAN-v2.2.3c-batch1-2-execution.md`）。
+  - ✅ **轨道 A（`tools/memory-stats.js` 第 7 块 `healthAudit` 纯只读静默空转与归属纯度体检）**：**已落地、经独立只读红队审核 `Go` 并双仓推送**（`4d88a8d`/`000b2ca`，零改动 `src/`，新增 `test/v31-track-a-memory-stats-health.test.js` 15 项 + 5/5 变异捕获 + P2-1/P2-2 防御；本机 W11 只读试跑实测：`indexCuesAudit` 非空 `[8,9,10]` / 缺键 `[1..7]` / 非法 `0`、`selfNotes` 8/8 已回流并铸造、`schemas` 1/4 过 `assimilationCount>=2` 入视野、`visitorPurity` W7–W10 共 236 条访客事件 `acha:203 / hajimi:33` 且双源 `USER` 证据违规 `0`）。
   - 🟡 **`v3.0` 类脑记忆二期**：**未解锁**（新增关窗 `4 / 8–15`，含 `indexCues` 仅 3 窗；`hop2.eventCount = 0` 未满足 `> 0`；`suppression` 零受抑样本），严禁提前拍参数。
-  - 🔴 **`v2.3` Batch 3（C0–C4）**：**远未解锁**（`sampleCount = 5 / 30`、`moodWarmthInjection.count = 4 / 30`、`deltaHours.p50 = 108.44h` 仍受早期长间隔拉高，近 3 对已回落至 `30h / 41h / 108h`）。
+  - ⏸ **`v3.1` / `v3.2` / 远期记忆演进储备路线图**（全部排在 `v3.0` 首轮校准之后，当前采数期严禁动 `src/`；纯文本引用 `docs/agent/plans/PLAN-v3.1-transactive-memory-and-source-monitoring.md`）：
+    - **`v3.1`（已立项留档 `1c8ea70`）**：多主体交互记忆归属（`expectations` / `relationalAnchors` / `schemas` / `lexicon` 条目级对象平等标记 + 隐私×前缀缓存静动双层分流 + 分桶配额 + 复用 `visitors.json` 访客轻量重逢行）与记忆层源监控（`epistemicOrigin` 5 枚举防跨窗投毒）；
+    - **`v3.2`**：前瞻性记忆升级（直接扩展已分主体的 `memory-expectations.js`：过期自动 `moot` + 线索/时间窗尾部 `dynamicBody` 温和浮现，不另起炉灶）；
+    - **`v2.3` Batch 3（C0–C4）及后置心境耦合**：**远未解锁**（`sampleCount = 5 / 30`、`moodWarmthInjection.count = 4 / 30`、`deltaHours.p50 = 108.44h` 仍受早期长间隔拉高，近 3 对已回落至 `30h / 41h / 108h`）；待 C0–C4 结案并二次拍板 `moodTone` 后，再评估窗口级聚合内态的心境一致性提取；
+    - **远期（积累 25–30 窗后）**：叠在 `v3.0` A1 事件边界上升级 `deepHorizon` 为中观「人生篇章」目录、接通既有 `src/biographical-candidate.js` 四阶结晶底座，并结合 `v2.1-d` 主体再巩固（当前候选 `1 / 5`）。
   - 🔴 **其余条件触发项均未达标**：`v2.1-d` 再巩固候选 **`1 / 5`**；`v2.0-c` Worker 仍 **`0` 条票据**（`agent-tickets.json` 不存在）；`refused_by_subject` 仍 **`1 / 10`**；轨迹看板窗口 **`10 / 50`**。
 - **⏳ 主动搭话自锁修复待真机闭环确认（2026-12-13）**：
   - `main.js:416` 误判 `motionUi.chatBusy` 导致的自锁死循环已在双仓修复并提交（`test/main.test.js` 增至 101 项，M1/M2 双变异 2/2 捕获；全量 `docs.test.js` 与 `artifact-freshness` 均已复验通过）。
@@ -508,4 +513,4 @@ if (!id) continue;
 
 ---
 
-**Status: 待办清单（2026-10-21 立档；同日修复文档过期 3 处，见 §2.4；2026-10-27 重逢真机验证通过，见 §1.1；2026-10-28 版本收口完成并发布 v1.8.0，§3 已收口，新增 §8.1 四条 P2 遗留；2026-11-21 v2.0.0 发布，新增 §8.7 记录 v2.0-c 归档暂缓；2026-12-02 v2.2.2.2.2 收口新增 §8.8；2026-12-04 v2.2.3-b 访客网关启用，新增 §8.9 第 7 窗关窗观察项；2026-12-04 补 §8.9.1 三件判据全过、§8.10 记录 moodTone 拍板；2026-12-13 收口 §8.8、新增 §8.11 实测数据对账并完成 v2.2.3-c 批 1/2 落地与独立红队验收）**
+**Status: 待办清单（2026-10-21 立档；同日修复文档过期 3 处，见 §2.4；2026-10-27 重逢真机验证通过，见 §1.1；2026-10-28 版本收口完成并发布 v1.8.0，§3 已收口，新增 §8.1 四条 P2 遗留；2026-11-21 v2.0.0 发布，新增 §8.7 记录 v2.0-c 归档暂缓；2026-12-02 v2.2.2.2.2 收口新增 §8.8；2026-12-04 v2.2.3-b 访客网关启用，新增 §8.9 第 7 窗关窗观察项；2026-12-04 补 §8.9.1 三件判据全过、§8.10 记录 moodTone 拍板；2026-12-13 收口 §8.8、新增 §8.11 实测数据对账并完成 v2.2.3-c 批 1/2 与轨道 A 落地验收，登记 v3.1/v3.2/远期演进路线图）**
