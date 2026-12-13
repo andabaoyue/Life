@@ -279,11 +279,346 @@ function analyzeMetabolicTrend(experiencesRes = { exists: false, records: [] }) 
   };
 }
 
+/**
+ * 7. 静默空转与归属纯度体检（纯只读观测，不设阈值、不判定好坏、零对话正文）
+ */
+function analyzeHealthAudit({
+  memoryRes = { exists: false, data: null },
+  experiencesRes = { exists: false, records: [] },
+  selfLedgerRes = { exists: false, data: null }
+} = {}) {
+  // 7a. 从 experiences.jsonl 提取并去重窗口归档记录
+  let indexCuesAudit;
+  const byWindow = new Map();
+  let totalArchiveWindows = 0;
+
+  if (!experiencesRes || !experiencesRes.exists) {
+    indexCuesAudit = { status: 'NOT_FOUND' };
+  } else {
+    const records = Array.isArray(experiencesRes.records) ? experiencesRes.records : [];
+    for (let idx = 0; idx < records.length; idx++) {
+      const r = records[idx];
+      if (!r || typeof r !== 'object') continue;
+      const isWinArchive = (
+        r.recordType === 'window_summary'
+        || r.recordType === 'window_archive'
+        || r.type === 'window_archive'
+      );
+      if (!isWinArchive) continue;
+      const p = (r.payload && typeof r.payload === 'object' && !Array.isArray(r.payload)) ? r.payload : r;
+      const rawWin = (r.windowNo !== undefined && r.windowNo !== null) ? r.windowNo : p.windowNo;
+      if (typeof rawWin !== 'number' || !Number.isInteger(rawWin) || rawWin < 1) continue;
+
+      totalArchiveWindows++;
+      const ts = numOrNull(p.timestamp) ?? numOrNull(r.timestamp) ?? numOrNull(p.closedAt);
+      const sortTs = ts !== null ? ts : -Infinity;
+      const prev = byWindow.get(rawWin);
+      if (!prev || sortTs > prev.sortTs || (sortTs === prev.sortTs && idx > prev.idx)) {
+        byWindow.set(rawWin, { windowNo: rawWin, sortTs, idx, payload: p });
+      }
+    }
+
+    const orderedWindows = Array.from(byWindow.values()).sort((a, b) => a.windowNo - b.windowNo);
+    const keyMissingWindows = [];
+    const emptyArrayWindows = [];
+    const nonEmptyWindows = [];
+    const invalidTypeWindows = [];
+    const legacyNoSynthesisWindows = [];
+
+    for (const item of orderedWindows) {
+      const syn = item.payload ? item.payload.windowSynthesis : null;
+      if (!syn || typeof syn !== 'object' || Array.isArray(syn)) {
+        legacyNoSynthesisWindows.push(item.windowNo);
+      } else if (!Object.prototype.hasOwnProperty.call(syn, 'indexCues')) {
+        keyMissingWindows.push(item.windowNo);
+      } else if (!Array.isArray(syn.indexCues)) {
+        invalidTypeWindows.push(item.windowNo);
+      } else if (syn.indexCues.length === 0) {
+        emptyArrayWindows.push(item.windowNo);
+      } else {
+        nonEmptyWindows.push(item.windowNo);
+      }
+    }
+
+    indexCuesAudit = {
+      status: 'OK',
+      totalArchiveWindows,
+      dedupedWindowCount: orderedWindows.length,
+      keyMissingWindows,
+      emptyArrayWindows,
+      nonEmptyWindows,
+      invalidTypeWindows,
+      legacyNoSynthesisWindows,
+      keyMissingCount: keyMissingWindows.length,
+      emptyArrayCount: emptyArrayWindows.length,
+      nonEmptyCount: nonEmptyWindows.length,
+      invalidTypeCount: invalidTypeWindows.length,
+      legacyNoSynthesisCount: legacyNoSynthesisWindows.length
+    };
+  }
+
+  // 7b. 四大子系统产出与流转率（memory.json）
+  let subsystems;
+  const mem = (memoryRes && memoryRes.data && typeof memoryRes.data === 'object' && !Array.isArray(memoryRes.data))
+    ? memoryRes.data
+    : null;
+  if (!memoryRes || !memoryRes.exists) {
+    subsystems = { status: 'NOT_FOUND' };
+  } else if (!mem) {
+    subsystems = { status: 'INVALID_JSON' };
+  } else {
+    const evaluatedWindowNo = (typeof mem.windowNo === 'number' && Number.isInteger(mem.windowNo) && mem.windowNo >= 1)
+      ? mem.windowNo
+      : null;
+
+    // expectations
+    const expList = Array.isArray(mem.expectations) ? mem.expectations.filter((x) => x && typeof x === 'object') : [];
+    const expStatusCounts = { open: 0, fulfilled: 0, broken: 0, moot: 0 };
+    const openAges = [];
+    for (const item of expList) {
+      const rawSt = (typeof item.status === 'string' && item.status.trim()) ? item.status.trim() : '';
+      const st = Object.prototype.hasOwnProperty.call(expStatusCounts, rawSt) ? rawSt : 'UNKNOWN';
+      expStatusCounts[st] = (Object.prototype.hasOwnProperty.call(expStatusCounts, st) ? expStatusCounts[st] : 0) + 1;
+      if (st === 'open' && evaluatedWindowNo !== null && Number.isInteger(item.windowNo) && item.windowNo >= 1) {
+        openAges.push(Math.max(0, evaluatedWindowNo - item.windowNo));
+      }
+    }
+    const openAvgWindowAge = openAges.length > 0
+      ? roundNum(openAges.reduce((a, b) => a + b, 0) / openAges.length, 2)
+      : null;
+
+    // curiosityQueue
+    const curList = Array.isArray(mem.curiosityQueue) ? mem.curiosityQueue.filter((x) => x && typeof x === 'object') : [];
+    let touchedCount = 0;
+    let askedCount = 0;
+    let incubatedCount = 0;
+    for (const item of curList) {
+      if (Number(item.mentionCount) > 0) touchedCount++;
+      if (item.asked === true) askedCount++;
+      if (item.incubated === true) incubatedCount++;
+    }
+    const curTotal = curList.length;
+
+    // selfNotes
+    const noteList = Array.isArray(mem.selfNotes) ? mem.selfNotes.filter((x) => x && typeof x === 'object') : [];
+    let drainedCount = 0;
+    let engravedCount = 0;
+    const tierCounts = { ACTIVE: 0, FADING: 0, DORMANT: 0 };
+    for (const item of noteList) {
+      if (item.drained === true) drainedCount++;
+      if (item.engraved === true) engravedCount++;
+      const tier = (typeof item.tier === 'string' && Object.prototype.hasOwnProperty.call(tierCounts, item.tier))
+        ? item.tier
+        : 'UNKNOWN';
+      tierCounts[tier] = (tierCounts[tier] || 0) + 1;
+    }
+
+    // schemas
+    const schList = Array.isArray(mem.schemas) ? mem.schemas.filter((x) => x && typeof x === 'object') : [];
+    let activeCount = 0;
+    let promptVisibleCount = 0;
+    let singleWindowDraftCount = 0;
+    let supersededCount = 0;
+    let expiredCount = 0;
+    let otherCount = 0;
+    for (const s of schList) {
+      if (s.status === 'ACTIVE') {
+        activeCount++;
+        if (Number(s.assimilationCount) >= 2) promptVisibleCount++;
+        else singleWindowDraftCount++;
+      } else if (s.status === 'SUPERSEDED') {
+        supersededCount++;
+      } else if (s.status === 'EXPIRED') {
+        expiredCount++;
+      } else {
+        otherCount++;
+      }
+    }
+    const schTotal = schList.length;
+
+    subsystems = {
+      status: 'OK',
+      evaluatedWindowNo,
+      expectations: {
+        total: expList.length,
+        statusCounts: expStatusCounts,
+        openAvgWindowAge
+      },
+      curiosityQueue: {
+        total: curTotal,
+        touchedCount,
+        askedCount,
+        incubatedCount,
+        touchedRate: curTotal > 0 ? roundNum(touchedCount / curTotal, 4) : null,
+        askedRate: curTotal > 0 ? roundNum(askedCount / curTotal, 4) : null
+      },
+      selfNotes: {
+        total: noteList.length,
+        drainedCount,
+        engravedCount,
+        tierCounts
+      },
+      schemas: {
+        total: schTotal,
+        activeCount,
+        promptVisibleCount,
+        singleWindowDraftCount,
+        supersededCount,
+        expiredCount,
+        otherCount,
+        promptVisibleRate: schTotal > 0 ? roundNum(promptVisibleCount / schTotal, 4) : null,
+        expiredRate: schTotal > 0 ? roundNum(expiredCount / schTotal, 4) : null
+      }
+    };
+  }
+
+  // 7c. 访客归属纯度抽检（experiences.jsonl + 可选只读 self-ledger.json）
+  let visitorPurity;
+  const selfLedgerChecked = Boolean(
+    selfLedgerRes
+    && selfLedgerRes.exists
+    && selfLedgerRes.data
+    && typeof selfLedgerRes.data === 'object'
+    && Array.isArray(selfLedgerRes.data.entries)
+  );
+
+  if (!experiencesRes || !experiencesRes.exists) {
+    visitorPurity = { status: 'NOT_FOUND' };
+  } else {
+    const orderedWindows = Array.from(byWindow.values()).sort((a, b) => a.windowNo - b.windowNo);
+    const visitorWindowsSet = new Set();
+    let visitorEventCount = 0;
+    const rawPeerCounts = Object.create(null);
+    const visitorMsgKeys = new Set(); // `${windowNo}::${msgId}`
+    const visitorMsgIdsGlobal = new Set();
+    const perWindowVisitorIds = new Map();
+
+    for (const item of orderedWindows) {
+      const events = Array.isArray(item.payload && item.payload.events) ? item.payload.events : [];
+      const winVisIds = new Set();
+      for (const ev of events) {
+        const sender = ev && ev.payload && ev.payload.sender;
+        if (!sender || typeof sender !== 'object' || sender.kind !== 'visitor') continue;
+        visitorWindowsSet.add(item.windowNo);
+        visitorEventCount++;
+        const rawPeer = (typeof sender.peerId === 'string' && sender.peerId.trim())
+          ? sender.peerId.trim().slice(0, 64)
+          : 'unknown';
+        const peerKey = (rawPeer === '__proto__' || rawPeer === 'constructor' || rawPeer === 'prototype')
+          ? 'unknown'
+          : rawPeer;
+        rawPeerCounts[peerKey] = (rawPeerCounts[peerKey] || 0) + 1;
+        if (typeof ev.messageId === 'string' && ev.messageId.trim()) {
+          const mid = ev.messageId.trim();
+          winVisIds.add(mid);
+          visitorMsgKeys.add(`${item.windowNo}::${mid}`);
+          visitorMsgIdsGlobal.add(mid);
+        }
+      }
+      if (winVisIds.size > 0) {
+        perWindowVisitorIds.set(item.windowNo, winVisIds);
+      }
+    }
+
+    if (visitorEventCount === 0) {
+      visitorPurity = {
+        status: 'NO_VISITOR_DATA',
+        visitorWindowCount: 0,
+        visitorWindows: [],
+        visitorEventCount: 0,
+        visitorAsUserEvidenceViolations: 0,
+        archiveUserEvidenceViolations: 0,
+        selfLedgerUserEvidenceViolations: selfLedgerChecked ? 0 : null,
+        selfLedgerChecked,
+        visitorCitedInVerifiedEvidenceCount: 0,
+        byPeerCounts: {}
+      };
+    } else {
+      let visitorCitedInVerifiedEvidenceCount = 0;
+      let archiveUserEvidenceViolations = 0;
+
+      for (const item of orderedWindows) {
+        const winVisIds = perWindowVisitorIds.get(item.windowNo);
+        if (!winVisIds || winVisIds.size === 0) continue;
+        const verified = Array.isArray(item.payload && item.payload.verifiedEvidence)
+          ? item.payload.verifiedEvidence
+          : [];
+        for (const ev of verified) {
+          if (!ev || typeof ev !== 'object') continue;
+          const mid = typeof ev.messageId === 'string' ? ev.messageId.trim() : '';
+          if (!mid || !winVisIds.has(mid)) continue;
+          visitorCitedInVerifiedEvidenceCount++;
+          const st = String(ev.sourceType || ev.source || '').trim().toUpperCase();
+          if (st === 'USER') {
+            archiveUserEvidenceViolations++;
+          }
+        }
+      }
+
+      let selfLedgerUserEvidenceViolations = selfLedgerChecked ? 0 : null;
+      if (selfLedgerChecked) {
+        for (const entry of selfLedgerRes.data.entries) {
+          if (!entry || typeof entry !== 'object') continue;
+          const lists = [
+            ...(Array.isArray(entry.support) ? entry.support : []),
+            ...(Array.isArray(entry.oppose) ? entry.oppose : [])
+          ];
+          for (const ev of lists) {
+            if (!ev || typeof ev !== 'object') continue;
+            if (String(ev.sourceType || '').trim().toUpperCase() !== 'USER') continue;
+            const ids = Array.isArray(ev.messageIds) ? ev.messageIds : [];
+            const rawEvWin = (ev.window !== undefined && ev.window !== null) ? ev.window : ev.windowNo;
+            const hasValidWin = typeof rawEvWin === 'number' && Number.isInteger(rawEvWin) && rawEvWin >= 1;
+            let hit = false;
+            for (const rawId of ids) {
+              if (typeof rawId !== 'string' || !rawId.trim()) continue;
+              const mid = rawId.trim();
+              if (hasValidWin) {
+                if (visitorMsgKeys.has(`${rawEvWin}::${mid}`)) { hit = true; break; }
+              } else if (visitorMsgIdsGlobal.has(mid)) {
+                hit = true; break;
+              }
+            }
+            if (hit) selfLedgerUserEvidenceViolations++;
+          }
+        }
+      }
+
+      const byPeerCounts = {};
+      for (const k of Object.keys(rawPeerCounts).sort()) {
+        byPeerCounts[k] = rawPeerCounts[k];
+      }
+      const visitorWindows = Array.from(visitorWindowsSet).sort((a, b) => a - b);
+
+      visitorPurity = {
+        status: 'OK',
+        visitorWindowCount: visitorWindows.length,
+        visitorWindows,
+        visitorEventCount,
+        visitorAsUserEvidenceViolations: archiveUserEvidenceViolations + (selfLedgerUserEvidenceViolations || 0),
+        archiveUserEvidenceViolations,
+        selfLedgerUserEvidenceViolations,
+        selfLedgerChecked,
+        visitorCitedInVerifiedEvidenceCount,
+        byPeerCounts
+      };
+    }
+  }
+
+  return {
+    indexCuesAudit,
+    subsystems,
+    visitorPurity,
+    caveat: '本段只报客观元数据与归属计数，不判定好坏、不设阈值、零对话正文；verifiedEvidence 当前仅落盘 sourceRole 而非 sourceType，故除核验归档显式 sourceType=\'USER\' 外，同时结合只读 self-ledger.json 核查访客 messageId 冒充 USER 证据'
+  };
+}
+
 function analyzeMemoryStats({
   memoryRes = { exists: false, data: null },
   graphRes = { exists: false, data: null },
   telemetryRes = { exists: false, records: [] },
-  experiencesRes = { exists: false, records: [] }
+  experiencesRes = { exists: false, records: [] },
+  selfLedgerRes = { exists: false, data: null }
 } = {}) {
   const mem = memoryRes.data && typeof memoryRes.data === 'object' ? memoryRes.data : null;
 
@@ -513,13 +848,17 @@ function analyzeMemoryStats({
   // 6. 跨窗代谢一阶差分（只读观测）
   const metabolicTrend = analyzeMetabolicTrend(experiencesRes);
 
+  // 7. 静默空转与归属纯度体检（只读观测）
+  const healthAudit = analyzeHealthAudit({ memoryRes, experiencesRes, selfLedgerRes });
+
   return {
     windowGaps,
     indexCues,
     hop2Associative,
     schemas,
     suppression,
-    metabolicTrend
+    metabolicTrend,
+    healthAudit
   };
 }
 
@@ -531,11 +870,13 @@ function collectMemoryStats(userDataDir) {
     graphPresent: fs.existsSync(path.join(dir, 'engram-graph.json')),
     telemetryPresent: fs.existsSync(path.join(dir, 'experiment-telemetry.jsonl')),
     experiencesPresent: fs.existsSync(path.join(dir, 'experiences.jsonl')),
+    selfLedgerPresent: fs.existsSync(path.join(dir, 'self-ledger.json')),
     ...analyzeMemoryStats({
       memoryRes: readJsonSafe(path.join(dir, 'memory.json')),
       graphRes: readJsonSafe(path.join(dir, 'engram-graph.json')),
       telemetryRes: readJsonlSafe(path.join(dir, 'experiment-telemetry.jsonl')),
-      experiencesRes: readJsonlSafe(path.join(dir, 'experiences.jsonl'))
+      experiencesRes: readJsonlSafe(path.join(dir, 'experiences.jsonl')),
+      selfLedgerRes: readJsonSafe(path.join(dir, 'self-ledger.json'))
     })
   };
 }
@@ -644,6 +985,33 @@ function formatReport(stats) {
   }
   lines.push('   注: 本段只报真实统计量，不判定好坏、不设阈值');
 
+  lines.push('7. 静默空转与归属纯度体检（只读观测 / 不判定好坏）');
+  const ha = stats.healthAudit || {};
+  const ica = ha.indexCuesAudit || { status: 'NOT_FOUND' };
+  if (ica.status !== 'OK') {
+    lines.push(`   [indexCuesAudit] 状态: ${ica.status}`);
+  } else {
+    lines.push(`   [indexCuesAudit] 去重归档窗=${ica.dedupedWindowCount} (总记录=${ica.totalArchiveWindows}), 缺键=${ica.keyMissingCount}${JSON.stringify(ica.keyMissingWindows)}, 空数组=${ica.emptyArrayCount}${JSON.stringify(ica.emptyArrayWindows)}, 非空=${ica.nonEmptyCount}${JSON.stringify(ica.nonEmptyWindows)}, 非法类型=${ica.invalidTypeCount}, 旧无synthesis=${ica.legacyNoSynthesisCount}`);
+  }
+  const sub = ha.subsystems || { status: 'NOT_FOUND' };
+  if (sub.status !== 'OK') {
+    lines.push(`   [subsystems] 状态: ${sub.status}`);
+  } else {
+    lines.push(`   [subsystems] evaluatedWindowNo=${sub.evaluatedWindowNo ?? 'null'}`);
+    lines.push(`     expectations: total=${sub.expectations.total}, status=${JSON.stringify(sub.expectations.statusCounts)}, openAvgWindowAge=${sub.expectations.openAvgWindowAge ?? 'null'}`);
+    lines.push(`     curiosityQueue: total=${sub.curiosityQueue.total}, touched=${sub.curiosityQueue.touchedCount} (${sub.curiosityQueue.touchedRate ?? 'null'}), asked=${sub.curiosityQueue.askedCount} (${sub.curiosityQueue.askedRate ?? 'null'}), incubated=${sub.curiosityQueue.incubatedCount}`);
+    lines.push(`     selfNotes: total=${sub.selfNotes.total}, drained=${sub.selfNotes.drainedCount}, engraved=${sub.selfNotes.engravedCount}, tiers=${JSON.stringify(sub.selfNotes.tierCounts)}`);
+    lines.push(`     schemas: total=${sub.schemas.total}, active=${sub.schemas.activeCount}, promptVisible=${sub.schemas.promptVisibleCount} (${sub.schemas.promptVisibleRate ?? 'null'}), singleWindowDraft=${sub.schemas.singleWindowDraftCount}, superseded=${sub.schemas.supersededCount}, expired=${sub.schemas.expiredCount} (${sub.schemas.expiredRate ?? 'null'})`);
+  }
+  const vp = ha.visitorPurity || { status: 'NOT_FOUND' };
+  if (vp.status !== 'OK') {
+    lines.push(`   [visitorPurity] 状态: ${vp.status}${vp.selfLedgerChecked !== undefined ? ` (selfLedgerChecked=${vp.selfLedgerChecked})` : ''}`);
+  } else {
+    lines.push(`   [visitorPurity] 访客窗=${vp.visitorWindowCount}${JSON.stringify(vp.visitorWindows)}, 访客事件=${vp.visitorEventCount}, byPeer=${JSON.stringify(vp.byPeerCounts)}`);
+    lines.push(`     USER证据违规=${vp.visitorAsUserEvidenceViolations} (archive=${vp.archiveUserEvidenceViolations}, selfLedger=${vp.selfLedgerUserEvidenceViolations ?? 'null'}, selfLedgerChecked=${vp.selfLedgerChecked}), verifiedEvidence引用访客=${vp.visitorCitedInVerifiedEvidenceCount}`);
+  }
+  lines.push('   注: 本段只报客观元数据与归属计数，不判定好坏、不设阈值、零对话正文');
+
   return lines.join('\n');
 }
 
@@ -662,6 +1030,17 @@ function runSelfTest() {
         schemas: [
           { id: 'sch-1', status: 'ACTIVE', assimilationCount: 3 },
           { id: 'sch-2', status: 'CANDIDATE', assimilationCount: 1 }
+        ],
+        expectations: [
+          { id: 'exp-1', status: 'open', windowNo: 5 },
+          { id: 'exp-2', status: 'fulfilled', windowNo: 3 }
+        ],
+        curiosityQueue: [
+          { id: 'cur-1', mentionCount: 2, asked: false, incubated: true },
+          { id: 'cur-2', mentionCount: 0, asked: true, incubated: false }
+        ],
+        selfNotes: [
+          { id: 'sn-1', drained: true, engraved: true, tier: 'ACTIVE' }
         ]
       }
     },
@@ -731,12 +1110,38 @@ function runSelfTest() {
             mood: { warmth: 50, stillness: 56 },
             lastWindowTension: 0.1
           }
+        },
+        {
+          recordType: 'window_summary',
+          windowNo: 1,
+          payload: { windowSynthesis: {} }
+        },
+        {
+          recordType: 'window_summary',
+          windowNo: 2,
+          payload: { windowSynthesis: { indexCues: [] } }
+        },
+        {
+          recordType: 'window_summary',
+          windowNo: 3,
+          payload: {
+            windowSynthesis: { indexCues: ['咖啡'] },
+            events: [
+              { messageId: 'm-vis-1', payload: { sender: { kind: 'visitor', peerId: 'acha' } } }
+            ],
+            verifiedEvidence: []
+          }
         }
       ]
+    },
+    selfLedgerRes: {
+      exists: true,
+      data: { entries: [] }
     }
   });
 
   const mt = synthetic.metabolicTrend;
+  const ha = synthetic.healthAudit;
   const ok = synthetic.windowGaps.status === 'OK'
     && synthetic.windowGaps.count === 2
     && synthetic.windowGaps.minHours === 2
@@ -763,7 +1168,18 @@ function runSelfTest() {
     && mt.samples[1].moodWarmthInjection === -5
     && mt.samples[1].moodStillnessInjection === -6
     && mt.samples[1].dLastWindowTension === -0.4
-    && mt.maxDeclineStreak.energy === 2;
+    && mt.maxDeclineStreak.energy === 2
+    && ha && ha.indexCuesAudit.status === 'OK'
+    && ha.indexCuesAudit.keyMissingCount === 1
+    && ha.indexCuesAudit.emptyArrayCount === 1
+    && ha.indexCuesAudit.nonEmptyCount === 1
+    && ha.subsystems.status === 'OK'
+    && ha.subsystems.expectations.openAvgWindowAge === 3
+    && ha.subsystems.curiosityQueue.touchedRate === 0.5
+    && ha.subsystems.schemas.promptVisibleCount === 1
+    && ha.visitorPurity.status === 'OK'
+    && ha.visitorPurity.visitorEventCount === 1
+    && ha.visitorPurity.visitorAsUserEvidenceViolations === 0;
 
   return { ok, stats: { targetDir: '(self-test)', ...synthetic } };
 }
@@ -816,6 +1232,7 @@ if (require.main === module) {
 module.exports = {
   MOOD_HALF_LIFE_HOURS,
   analyzeMetabolicTrend,
+  analyzeHealthAudit,
   analyzeMemoryStats,
   collectMemoryStats,
   formatReport,

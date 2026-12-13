@@ -1,7 +1,7 @@
 # 测试清单（Test Inventory）
 
 > 本文件承接原 README.md 的「测试」一节，**正文一个字未改**。
-> 为什么搬出来：README 是给人看门面的，共 173 个已标项数套件（连同自门禁合计 175 个测试文件）的逐条说明只有开发者会读。
+> 为什么搬出来：README 是给人看门面的，共 176 个已标项数套件（连同自门禁合计 178 个测试文件）的逐条说明只有开发者会读。
 >
 > `test/docs.test.js` 与 `tools/release-check.js` 会读本文件的 ## 测试 代码块，
 > 核对每个套件声明的项数是否等于实际跑出来的项数 —— 这条门禁仍然生效，只是换了文件。
@@ -222,6 +222,7 @@ node test/v223c-turn-provenance.test.js # 18 项：v2.2.3-c（批 1）turnProven
 node test/v223c-provenance-wiring.test.js # 9 项：v2.2.3-c（批 2）turnProvenance 五道闸门接线与确认弹窗恒显示触发者门禁（访客触发 readOnly 免确认能力必拒并联动快照 requiresConfirm 与嵌套冻结/访客污染 selfNote 覆盖免确认 vs 纯自主 selfNote 不误杀 D-17/高危未核验外部观测覆盖免确认 vs 低危不误杀/createActionProposal 与 agent:propose-action 彻底忽略 raw.turnProvenance 且兼容方案 A/proposeInternal 显式传 null 或 user 漏传 fail-closed/runPreChatSandboxRead 访客拦截 vs 主人放行/buildViewModel 与 show 恒显示触发者+防 XSS 纯 textContent+独立 warn-untrusted+hide 清空/i18n 7 条双语对称与 en 零中文+HTML 与 ui-settings 载体/全仓 5 个生产建案入口显式传参且零碰 memory.js）
 node test/chat-window-stability.test.js # 9 项：对话独立窗 Win11/125% DPI 稳定性（超界记忆钳位、无阴影禁最大化防 DWM 白边、presentChatWindow 重绘恢复、isVisible 失步强制 hide、unresponsive/render-process-gone 僵尸窗自愈重建、避开 Alt+Shift+C 输入法误触、chat.html 视口填充与关闭按钮 no-drag、SW_HIDE 首次 show() 被吞自动补调、启动Life.vbs 改用 SW_SHOWNORMAL）
 node test/asset-check.test.js # 5 项：启动资源完整性检查器（真实仓库全量 160×200 素体/表情/动作/FX/道具与衣柜双层拆图校验、缺失 base_pixel_chibi.png 告警并置 hasLayers=false、缺失单个 fx/props 不静默、缺失双层头发 frontFile/backFile 告警、缺失兜底 pet.png 告警）
+node test/v31-track-a-memory-stats-health.test.js # 15 项：v3.1 轨道 A 纯只读静默空转与归属纯度体检门禁（tools/memory-stats.js 第 7 块 healthAudit：indexCuesAudit 五态互斥拆分与重复窗号取末条去重/subsystems 四大子系统计数·均值·流转率精确手算/visitorPurity 洁净样本与 OBSERVATION 不误判/归档侧与 self-ledger.json 双源访客冒充 USER 证据必检出及跨窗同 ID 防误判/全空目录 NOT_FOUND 与合法空数组 null 零 NaN/无访客报 NO_VISITOR_DATA/坏 JSONL 行与坏 JSON 容错/5 哨兵串零正文泄露/6 文件 mtime+SHA-256 严格只读且不读坏 internal-regulation.json/既有 1–6 块零回归/CLI --self-test·--json·第 7 段端到端/零写盘 API 与最小依赖/无主观评判词守卫）
 node test/docs.test.js           # 它负责数上面几个的数字，所以不给它自己标项数
 node test/gate-selfcheck.test.js  # 同理：门禁自检，不标项数（只断言 docs.test.js 的调度层设计，不重跑全仓）
 ```
