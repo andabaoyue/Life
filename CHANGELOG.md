@@ -7,11 +7,24 @@
 
 ## [Unreleased] - 2026-12-13
 
-> **覆盖 2026-12-03 19:47 ~ 2026-12-13 08:19 共 26 笔实质提交**（含 12-13 补修主动搭话自锁）。
-> 这一段的提交前缀在 `v2.2.3`、`v2.2.2` 与 `proactive` 之间来回跳：立绘线走 `v2.2.3`，
-> 收尾两笔走 `v2.2.2`，主动搭话热修走 `proactive`。**如实记录这个不一致**——它不影响代码，
+> **覆盖 2026-12-03 19:47 ~ 2026-12-13 09:37 共 29 笔实质提交**（含 12-13 补修主动搭话自锁与 `v2.2.3-c` 批 1/2 落地及 P2 加固）。
+> 这一段的提交前缀在 `v2.2.3`、`v2.2.3-c`、`v2.2.2` 与 `proactive` 之间来回跳：立绘线走 `v2.2.3`，
+> 触发溯源门禁走 `v2.2.3-c`，收尾两笔走 `v2.2.2`，主动搭话热修走 `proactive`。**如实记录这个不一致**——它不影响代码，
 > 但会让后来按前缀数版本的人算错，所以不在这里替它"统一"。
 > 包版本号仍为 `2.2.2`（三段 SemVer 铁律不变）。
+
+### 🛡️ `v2.2.3-c`（批 1 + 批 2）：`turnProvenance` 触发溯源污点门禁与确认弹窗恒显触发者（2026-12-13）
+
+- **批 1 · 纯离线底座（`3efc49d` / 公仓 `14908ad`）**：新增 `src/turn-provenance.js`（零 I/O 纯函数，与 D-9 `intentMotive` 严格正交），提供 `normalizeTurnProvenance`（严格布尔校验、互斥伪造 `ownerDirect && visitorTriggered` 强制降级、fail-closed、`sources` 四前缀白名单与去重截断、`visitorName` 控制符清洗、深度 `Object.freeze`）、三个权威构造工厂（`makeOwnerProvenance` / `makeVisitorProvenance` / `makeSubjectProvenance`）与五级优先级 `evaluateProvenanceConfirmation`；配套 `test/v223c-turn-provenance.test.js`（**18 项**，M1–M3 变异 3/3 捕获）。
+- **批 2 · 五道闸门接线与确认弹窗恒显触发者（`cd5fc58` / 公仓 `9ddd067`）**：
+  - `src/agent-interfaces.js` 仅从独立第 5 参数 `trustedOpts.turnProvenance` 读入并冻结溯源，彻底忽略渲染端 `input.turnProvenance`；
+  - `src/agent-ipc.js` 扩展 `proposeInternal` 第 5 参数与审计 4 项布尔元数据，`agent:propose-action` 固定注入 `makeOwnerProvenance('owner:ipc')`，`agent:get-pending-proposal` 白名单快照联动 `requiresConfirm` 并新增嵌套冻结 5 字段 `turnProvenance` 投影；
+  - 全仓 5 个生产建案入口（`agent-ipc.js` / `main-agent-ipc.js` 三处 / `agent-sandbox.js`，经 `main.js` 与 `agent-router.js` 按调用参数显式透传、零全局串台）全部接入权威工厂；`src/memory.js` 与 `systemText()` 前缀缓存零改动、采数零污染；
+  - `src/agent-executor.js` 按 `registry.metaOf` → `CAPABILITY_META` 现取 `dangerLevel`，命中 `forceConfirm` 时覆盖 `selfNote` / `observerJournal` / `readOnly` 全部免确认旁路并附 `provenanceReason` 审计，同时保留纯自主 D-17 与低危读取不被误杀；
+  - `index.html`、`ui-settings.js`、`ui-i18n.js`（中英 7 键对称、`en` 零中文残留）与 `ui-agent-confirm.js` 落地确认弹窗恒显触发者（`[data-agent-field="trigger"]`）与独立未核验观测警示（`[data-agent-field="warn-untrusted"]`），全程纯 `textContent` 防 XSS；
+  - 配套 `test/v223c-provenance-wiring.test.js`（**9 项**，独立红队审核 M1–M5 变异 **6/6 捕获**，双仓全量 175 套件 0 FAIL）。
+- **独立审核 P2-2 / P2-3 加固（`4e40179` / 公仓 `6a3ecf0`）**：`ui-agent-confirm.js` 的 `buildViewModel()` 将 `ownerDirect` 与 `subject` 分支收紧为四字段对称校验，访客名插值改为 `() => cleanName` 防 `$&` 替换失真；本地 `dist/win-unpacked` 同步重建并通过 `release-check.js`（PASS 13 / WARN 0 / FAIL 0）。
+- **延后范围**：`v2.2.3-c` 批 3 / 批 4（HA / ROS2 实体适配器）因无真实硬件继续延后。
 
 ### 🩹 主动搭话会话锁自锁修复（2026-12-13，`fix(proactive)`）
 
