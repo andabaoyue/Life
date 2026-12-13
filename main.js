@@ -413,7 +413,9 @@ ipcGuard.handle('chat-send', async (e, text, opts) => {
   const proactive = !!offer;
   if (proactive && !validOffer(offer)) return { ok: false, declined: true };
   // 🔴 v2.2.3-b 第 2 批：主动搭话遇忙直接跳过，绝不排队、不打断正在进行的人/访客对话、不 commit
-  if (proactive && (activeConvKind !== null || motionUi.chatBusy === true)) {
+  // ⚠️ 此处严禁检查 motionUi.chatBusy：pet.js runChat() 在 invoke('chat-send') 之前会先经
+  //    motion-ui-state 把 motionUi.chatBusy 置 true，判它会导致所有主动搭话（idle / poke）100% 自锁。
+  if (proactive && activeConvKind !== null) {
     return { ok: false, skipped: true, reason: 'busy_with_conversation' };
   }
   // 主人说话遇到访客正在说话时排队等待，绝不 abort 访客对话；无访客占线时保持既有同源 seq 打断语义（NEW-P1）

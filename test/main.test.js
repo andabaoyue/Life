@@ -622,6 +622,55 @@ const readCfg = () => fs.readFileSync(CFG, 'utf8');
       JSON.stringify({ unblockedBeforeB, lastEv }));
   }
 
+  /* ============ 主动搭话会话锁防自锁回归（2026-12-13） ============ */
+  {
+    const prevStream0 = brain.api.stream;
+    stubApi(brain, '我在呢~');
+    const freshOffer = () => ({ kind: 'idle', at: Date.now(), reason: '安静了一会儿' });
+    // 正例：还原 pet.js runChat() 真实时序 —— 先发 motion-ui-state { chatBusy: true }，再调 chat-send
+    await emit('motion-ui-state', { chatBusy: true });
+    const rSelfOk = await invoke('chat-send', '（自言自语）', { proactive: true, offer: freshOffer() });
+    check('主动搭话防自锁：前置 motion-ui-state chatBusy=true 但无人占线时不被误判 skipped',
+      rSelfOk && rSelfOk.ok === true && rSelfOk.proactive === true && !rSelfOk.skipped,
+      JSON.stringify(rSelfOk));
+
+    // 反例：主人对话进行中（activeConvKind === 'owner'）并发主动搭话必须 skipped，且绝不 abort 主人请求
+    let callIdx = 0;
+    let ownerAborted = false;
+    let releaseOwner = null;
+    brain.api.stream = (_msgs, onDelta, opts = {}) => {
+      callIdx++;
+      if (callIdx === 1) {
+        return new Promise((resolve, reject) => {
+          const sig = opts && opts.signal;
+          if (sig) {
+            sig.addEventListener('abort', () => {
+              ownerAborted = true;
+              const ae = new Error('aborted');
+              ae.name = 'AbortError';
+              reject(ae);
+            }, { once: true });
+          }
+          releaseOwner = () => {
+            onDelta('主人回话完成');
+            resolve({ text: '主人回话完成', usage: {} });
+          };
+        });
+      }
+      onDelta('不应执行的主动搭话');
+      return Promise.resolve({ text: '不应执行的主动搭话', usage: {} });
+    };
+    const ownerReq = invoke('chat-send', '主人正在说话');
+    const rSkipped = await invoke('chat-send', '（自言自语）', { proactive: true, offer: freshOffer() });
+    if (releaseOwner) releaseOwner();
+    const rOwner = await ownerReq;
+    brain.api.stream = prevStream0;
+    check('主动搭话会话互斥：主人对话占线时直接 skipped 且不打断主人请求',
+      rSkipped && rSkipped.ok === false && rSkipped.skipped === true && rSkipped.reason === 'busy_with_conversation'
+      && !ownerAborted && rOwner && rOwner.ok === true,
+      JSON.stringify({ rSkipped, ownerAborted, ownerOk: rOwner && rOwner.ok }));
+  }
+
   check('本层跑完没有残留临时文件',
     fs.readdirSync(DIR).filter(x => x.includes('.tmp-')).length === 0);
   fs.rmSync(DIR, { recursive: true, force: true });
