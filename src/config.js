@@ -46,7 +46,7 @@ const DEFAULTS = {
   memoryCapTokens: 12000,    // Prompt Memory 长期记忆预算（v3.1 扩容：基线 6000 → 12000），超了就把旧片段合并
   selfGrowthEnabled: true,   // 每个记忆窗口结束时，提炼一次主体成长证据
   selfLedgerMaxEntries: 200, // 只限制条目数量，不把旧经历覆盖成一个“最新人格”
-  currentSelfTokenBudget: 9000, // 只注入最新 user 尾部的有限自我投影（v3.1 扩容：3000 → 9000）
+  currentSelfTokenBudget: 9000, // 关窗同步进 systemText() 冻结前缀的有限自我投影预算（v3.1 扩容：3000 → 9000）
   requestTimeoutMs: 60000,   // 请求总超时，避免网络卡住永久锁死界面
   streamIdleTimeoutMs: 20000,// SSE 长时间无新数据时主动中止
   // v0.9.9 P1-a: 发送前输出 token 预算（跨 retry 的最坏情况，见 budget-guard.assertBudget）。

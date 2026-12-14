@@ -168,6 +168,9 @@ class WindowClosingPipeline {
           }
           b.stats.compressions++;
           b.saveStats(true);
+          if (typeof b.syncSelfSystemBlocks === 'function') {
+            b.syncSelfSystemBlocks();
+          }
           b._syncWindowExperimentSnapshot();
         }
         return done;
@@ -796,6 +799,9 @@ class WindowClosingPipeline {
         if (done) {
           if (b.wardrobe) {
             b.memory.wardrobe = b.getWardrobePrompt();
+          }
+          if (typeof b.syncSelfSystemBlocks === 'function') {
+            b.syncSelfSystemBlocks();
           }
           b._syncWindowExperimentSnapshot();
         }

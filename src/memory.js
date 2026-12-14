@@ -188,6 +188,10 @@ class Memory {
     // 穿着块：不属于记忆数据，不落盘（它是 wardrobe.json 的投影，
     // 存两处早晚会对不上）。由 brain 每次换装后刷新。
     this.wardrobe = '';
+    // 出生时刻与当前自我投影：不落盘，由 brain 在启动与关窗结算时显式冻结同步进 systemText()，
+    // 窗内逐字节稳定，避免每轮在 user 尾部重复计入 cache miss。
+    this.birthBlock = '';
+    this.selfProjection = '';
     this.writer = new DeferredWriter(() => writeJsonAtomic(this.path, this.data), { delayMs: 3000 });
 
     /* 🔴 D-13：她写过的东西 —— 回到她下一次开口的意识里。
@@ -1037,8 +1041,11 @@ class Memory {
   }
 
   contextTokens() {
-    // 穿着块也在 system 里，统计必须算上，否则面板上的上下文数字偏低
-    return estimateTokens(this.persona) + estimateTokens(this.wardrobe || '')
+    // 出生时刻、当前自我投影与穿着块均在 system 里，统计必须算上，否则面板上的上下文数字偏低
+    return estimateTokens(this.persona)
+      + estimateTokens(this.birthBlock || '')
+      + estimateTokens(this.selfProjection || '')
+      + estimateTokens(this.wardrobe || '')
       + this.memoryTokens() + this.historyTokens();
   }
 
@@ -1339,18 +1346,22 @@ class Memory {
   /* ---------- 发给 API 的消息 ---------- */
 
   systemText() {
-    // 顺序要紧：人设 -> 长期记忆 -> 穿着块，穿着块必须在**最末尾**。
+    // 顺序要紧：人设 -> 出生时刻 -> 长期记忆（含图式/地平线/未解疑问/自创词/预期/关系锚定/离线碎片）
+    // -> 当前自我投影 -> 穿着块，穿着块必须在**最末尾**。
     //
     // 前缀缓存按"从头到哪儿开始不一样"来命中，所以一段会不会连累别处，
-    // 只看它前面有多少字节是稳定的。穿着块是这套文本里唯一会在聊天中途
-    // 突然变的一块（换一次衣服就变），放在记忆里就要连累记忆：
-    //   persona + 穿着 + 长期记忆 + 历史   换装 → 长期记忆和历史全部未命中
-    //   persona + 长期记忆 + 穿着 + 历史   换装 → 只有穿着之后的一段未命中
+    // 只看它前面有多少字节是稳定的。
+    //   - 出生时刻永久不变，紧跟人设，连关窗都不波及；
+    //   - 当前自我投影仅在关窗结算同步刷新，位于穿着块之前，换装不连累它 miss；
+    //   - 穿着块是这套文本里唯一会在聊天中途突然变的一块（换一次衣服就变），放在记忆里就要连累记忆：
+    //       persona + 穿着 + 长期记忆 + 历史   换装 → 长期记忆和历史全部未命中
+    //       persona + 长期记忆 + 穿着 + 历史   换装 → 只有穿着之后的一段未命中
     // 以前这里恰好是前一种，而注释和 README 都写的"挂在 system 末尾"——
     // 文档说的是意图，代码干的是另一件事，这种不一致最坑：看文档的人会以为
     // 已经有保证了。顺序不变式由 test/brain.test.js「穿着块就是 system 的结尾」
     // 那组用例钉住（那组在旧顺序下会红），不靠注释维持。
     let s = this.persona;
+    if (this.birthBlock) s += '\n\n' + this.birthBlock;
     if (this.data.windows.length) {
       let activeWindows = this.data.windows;
       let dormantNos = new Set();
@@ -1426,6 +1437,9 @@ class Memory {
       s += '\n\n【离线重组碎片】（非亲历：静止时段离线重组的生成物，不是你真实经历过的对话，不得当作亲历引用）\n'
         + frags.map(f => '- ' + f).join('\n');
     }
+    // 当前自我投影：仅在启动与关窗结算（growSelf 之后）同步刷新，严格位于穿着块之前，
+    // 换装不连累自我投影 miss，窗内逐字节稳定。
+    if (this.selfProjection) s += '\n\n' + this.selfProjection;
     // 穿着块只带真实状态，平时逐字节不变；换装那一次破缓存是必要的代价 ——
     // 不然模型只能凭想象回答自己穿了什么，就成了编造。
     if (this.wardrobe) s += '\n\n' + this.wardrobe;

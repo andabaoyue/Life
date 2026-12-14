@@ -161,33 +161,35 @@ process.on('exit', () => {
 const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'p0-manner-'));
 const brain = new Brain(tmpDir(), sanitize({}));
 const ctx = brain.currentSelfContext();
+const sys = brain.memory.systemText();
+const combined = sys + '\n' + ctx;
 
 /* ---------- 1. A 方案：运行时长概念彻底移除 ---------- */
-check('currentSelfContext 仍生成出生时刻段（新段名）',
-  ctx.includes('【出生时刻】'));
+check('systemText 仍生成出生时刻段（新段名，冻结在前缀）',
+  sys.includes('【出生时刻】'));
 check('出生时刻仍完整给出（persona.js:29 现实时钟锚点，不能丢）',
-  ctx.includes('出生时刻（本地时间）：'));
-check('日期锚点仍在（今昔错乱的解药，不能连坐删除）',
+  sys.includes('出生时刻（本地时间）：'));
+check('日期锚点仍在 currentSelfContext（今昔错乱的解药，不能连坐删除）',
   ctx.includes('现在的现实日期'));
 // A 方案核心断言：运行时长的**所有痕迹**都必须消失
 check('「程序累计运转时长」整行已移除',
-  !/程序累计运转时长/.test(ctx), ctx);
+  !/程序累计运转时长/.test(combined), combined);
 check('旧段名「出生与程序年龄」不再出现（含「年龄」二字本身即提示素材）',
-  !/出生与程序年龄/.test(ctx) && !/年龄/.test(ctx), ctx);
+  !/出生与程序年龄/.test(combined) && !/年龄/.test(ctx) && !/年龄/.test(brain.memory.birthBlock || ''), combined);
 check('定性锚点「一直在运行」也随之撤除（不留半句旧文案）',
-  !ctx.includes('一直在运行'));
+  !combined.includes('一直在运行'));
 check('消歧文案「物理运行时间累计，非日历天数」随该行一并撤除',
-  !ctx.includes('物理运行时间累计，非日历天数'));
+  !combined.includes('物理运行时间累计，非日历天数'));
 check('「不必每轮报数」这类辩解式约束已无对象',
-  !ctx.includes('不必每轮报数'));
+  !combined.includes('不必每轮报数'));
 
 // 防回潮：不得以任何形式重新引入时长数字或量词
 check('全段零「小时」（运行时的计量单位）',
-  !/小时/.test(ctx), ctx);
+  !/小时/.test(ctx) && !/小时/.test(brain.memory.birthBlock || ''), ctx);
 check('全段零「钟点」（她自造的等义量词）',
-  !ctx.includes('钟头'));
+  !ctx.includes('钟头') && !(brain.memory.birthBlock || '').includes('钟头'));
 check('不得出现「运转」「连续运行」等时长叙述',
-  !/运转|连续运行/.test(ctx), ctx);
+  !/运转|连续运行/.test(ctx) && !/运转|连续运行/.test(brain.memory.birthBlock || ''), ctx);
 
 /* ---------- 1b. 里程碑机制整体下线 ---------- */
 check('_runtimeMilestoneNote 已随A 方案移除（不留残余入口）',

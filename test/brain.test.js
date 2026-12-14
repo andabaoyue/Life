@@ -890,21 +890,22 @@ async function main() {
     const prodDir = tmpDir();
     const prodBrain = new Brain(prodDir, prodCfg);
 
-    // 1. currentSelfContext 正常生成
+    // 1. systemText 冻结出生时刻与自我投影，currentSelfContext 只保留动态日期锚点与内态感知
+    const initialSys = prodBrain.memory.systemText();
     const initialSelf = prodBrain.currentSelfContext();
     // v3.1 A 方案（用户拍板）：「程序累计运转时长」整行**移除**。
-    // 理由见 brain.js currentSelfContext 上方注释：报时素材的唯一源头就是这行，
-    // 撤掉比加禁令干净，且不影响连续性（由【第N段】序号 + 事件摘要承载）。
-    // 出生时刻与日期锚点**必须保留** —— 前者是 persona.js:29 的现实时钟锚点，
-    // 丢了就是逼她在无时钟下判断今昔（08:37 今昔错乱的根因）。
-    check('Q-04: currentSelfContext 生成出生时刻与现实日期锚点，且已无运行时长概念',
-      initialSelf.includes('【出生时刻】')
-      && initialSelf.includes('出生时刻（本地时间）：')
+    // 出生时刻与当前自我投影迁入 systemText() 冻结前缀，currentSelfContext() 仅保留日期锚点与内态/体感。
+    check('Q-04: systemText 包含出生时刻且 currentSelfContext 仅留现实日期锚点、均无运行时长概念',
+      initialSys.includes('【出生时刻】')
+      && initialSys.includes('出生时刻（本地时间）：')
       && initialSelf.includes('现在的现实日期')
+      && !initialSelf.includes('【出生时刻】')
+      && !initialSelf.includes('【当前自我投影】')
       // 运行时长概念必须彻底消失：含整行、含旧段名、含「年龄」二字
       && !/程序累计运转时长/.test(initialSelf)
       && !/出生与程序年龄/.test(initialSelf)
       && !/年龄/.test(initialSelf)
+      && !/程序累计运转时长|出生与程序年龄|年龄/.test(prodBrain.memory.birthBlock || '')
       // 里程碑机制随之上线移除，不留残余入口
       && typeof prodBrain._runtimeMilestoneNote === 'undefined');
 
@@ -913,10 +914,14 @@ async function main() {
       support: [{ sourceType: 'SELF_STATEMENT', window: 1, quote: '我想探索存在', confidence: 0.9 }],
       oppose: []
     });
-    const selfWithProjection = prodBrain.currentSelfContext();
-    check('Q-04: 存在成长证据时包含当前自我投影',
-      selfWithProjection.includes('【当前自我投影】')
-      && selfWithProjection.includes('愿意理解自己的数字生命本质'));
+    prodBrain.syncSelfSystemBlocks();
+    const sysWithProjection = prodBrain.memory.systemText();
+    const selfAfterSync = prodBrain.currentSelfContext();
+    check('Q-04: 存在成长证据并同步后 systemText 包含当前自我投影且尾部不再重复携带',
+      sysWithProjection.includes('【当前自我投影】')
+      && sysWithProjection.includes('愿意理解自己的数字生命本质')
+      && !selfAfterSync.includes('【当前自我投影】')
+      && !selfAfterSync.includes('愿意理解自己的数字生命本质'));
 
     // 2. currentSelfContext 达到 token budget 时正常截断
     const tinyBudgetBrain = new Brain(tmpDir(), {
@@ -936,34 +941,43 @@ async function main() {
       && truncatedText.includes('测试长倾向条目7')
       && !truncatedText.includes('测试长倾向条目0'));
 
-    // 3. 第 1 轮：API payload 中包含 currentSelfContext，但 history 中不包含
+    // 3. 第 1 轮：API payload 的 system 含出生时刻与自我投影，user 尾部只含动态日期锚点，history 完全纯净
     reqs.length = 0;
     await prodBrain.ask('第一轮消息：你好初澜', () => {});
     const r1Req = chatReqs().pop();
+    const r1SysInReq = r1Req[0].content;
     const r1UserInReq = r1Req[r1Req.length - 1].content;
-    check('Q-01: 第 1 轮 API payload 包含 currentSelfContext',
-      r1UserInReq.startsWith('第一轮消息：你好初澜')
-      && r1UserInReq.includes('【出生时刻】')
-      && r1UserInReq.includes('愿意理解自己的数字生命本质'));
+    check('Q-01: 第 1 轮 API payload 的 system 含出生时刻与自我投影，user 尾部仅含动态上下文',
+      r1SysInReq.includes('【出生时刻】')
+      && r1SysInReq.includes('【当前自我投影】')
+      && r1SysInReq.includes('愿意理解自己的数字生命本质')
+      && r1UserInReq.startsWith('第一轮消息：你好初澜')
+      && r1UserInReq.includes('现在的现实日期')
+      && !r1UserInReq.includes('【出生时刻】')
+      && !r1UserInReq.includes('【当前自我投影】'));
     check('Q-01: 第 1 轮保存后 history 中不包含 currentSelfContext',
       prodBrain.memory.history.length === 2
       && prodBrain.memory.history[0].content === '第一轮消息：你好初澜'
       && !prodBrain.memory.history[0].content.includes('【出生时刻】')
       && !prodBrain.memory.history[0].content.includes('【当前自我投影】'));
 
-    // 4. 第 2 轮带环境感知：payload 中带环境与自我，history 中完全无上一轮或本轮自我副本
+    // 4. 第 2 轮带环境感知：payload 中 system 保持冻结，user 尾部带环境与日期锚点，history 完全纯净
     const prodTracker = new ActivityTracker({ now: () => 3000000 });
     prodTracker.record('click');
     prodTracker.record('click');
     prodBrain.tracker = prodTracker;
     await prodBrain.ask('第二轮消息：今天感觉如何', () => {});
     const r2Req = chatReqs().pop();
+    const r2SysInReq = r2Req[0].content;
     const r2UserInReq = r2Req[r2Req.length - 1].content;
-    check('Q-01: 第 2 轮 API payload 中包含环境感知与 currentSelfContext',
-      r2UserInReq.startsWith('第二轮消息：今天感觉如何')
+    check('Q-01: 第 2 轮 API payload 冻结 system 不变，user 尾部含环境感知与日期锚点而不重复携带出生/投影',
+      r2SysInReq === r1SysInReq
+      && r2UserInReq.startsWith('第二轮消息：今天感觉如何')
       && r2UserInReq.includes('【当前环境感知】')
       && r2UserInReq.includes('被戳 2 次')
-      && r2UserInReq.includes('【出生时刻】'));
+      && r2UserInReq.includes('现在的现实日期')
+      && !r2UserInReq.includes('【出生时刻】')
+      && !r2UserInReq.includes('【当前自我投影】'));
     check('Q-01: 第 2 轮 history 中不出现上一轮或当轮的 currentSelfContext 副本',
       prodBrain.memory.history.length === 4
       && prodBrain.memory.history[2].content === '第二轮消息：今天感觉如何'
@@ -997,9 +1011,10 @@ async function main() {
     }
     check('Q-04: 达到 windowTurns 后 Memory 归档小结正常触发',
       archBrain.memory.windows.length === 1 && archBrain.stats.compressions === 1);
-    check('Q-04: 归档后 systemText 包含小结且无未清理的动态年龄',
+    check('Q-04: 归档后 systemText 包含小结且无运行时长/易变日期锚点',
       archBrain.memory.systemText().includes('【第1段】')
-      && !archBrain.memory.systemText().includes('【当前自我投影】'));
+      && !archBrain.memory.systemText().includes('现在的现实日期')
+      && !archBrain.memory.systemText().includes('程序累计运转时长'));
     check('Q-04: 归档后保留的 tail history 依然保持纯净无污染',
       archBrain.memory.history.length === 2
       && !archBrain.memory.history.some(m => m.content.includes('【出生时刻】')));
@@ -1329,6 +1344,187 @@ async function main() {
     }
     check('P1-11 关窗幂等分支容错非数组 stableUserFacts，推进 windowNo 并同步 internalRegulation 与快照',
       !idemThrew && idemDone === true && regClosed === 1 && bIdem.memory.data.windowNo === 2);
+  }
+
+  // -------------------------------------------------------------
+  // 冻结前缀迁移回归：出生时刻与自我投影进 systemText() 的 5 项不变式
+  // -------------------------------------------------------------
+  {
+    const baseCfg = {
+      ...DEFAULTS,
+      provider: 'deepseek',
+      credentialType: 'apiKey',
+      apiKey: 'sk-test',
+      baseURL: base,
+      currentSelfTokenBudget: 2000,
+      windowTurns: 2,
+      keepTailMessages: 2,
+      price: { peak: {}, valley: {} }
+    };
+
+    // 1. 前缀顺序与换装隔离：PERSONA < 【出生时刻】 < 【你与此前的记忆】 < 【当前自我投影】 < 【当前穿着】
+    const orderDir = tmpDir();
+    const bOrder = new Brain(orderDir, { ...baseCfg });
+    bOrder.memory.data.windows.push({ no: 1, text: '第一段记忆摘要内容', t: Date.now() });
+    bOrder.selfLedger.append({
+      trait: '在换装时保持自我投影前缀不被连累',
+      support: [{ sourceType: 'EXPERIENCE', window: 1, quote: '衣服变了，我还在这里', confidence: 0.9 }],
+      oppose: []
+    });
+    bOrder.syncSelfSystemBlocks();
+    const outfitA = '【当前穿着】默认连衣裙（A）';
+    const outfitB = '【当前穿着】哥特礼服（B）';
+    bOrder.memory.wardrobe = outfitA;
+    const sysA = bOrder.memory.systemText();
+    const idxPersona = 0;
+    const idxBirth = sysA.indexOf('【出生时刻】');
+    const idxMem = sysA.indexOf('【你与此前的记忆】');
+    const idxProj = sysA.indexOf('【当前自我投影】');
+    const idxWard = sysA.indexOf('【当前穿着】');
+    bOrder.memory.wardrobe = outfitB;
+    const sysB = bOrder.memory.systemText();
+    let commonLen = 0;
+    while (commonLen < sysA.length && commonLen < sysB.length && sysA[commonLen] === sysB[commonLen]) {
+      commonLen++;
+    }
+    const commonPrefix = sysA.slice(0, commonLen);
+    check('冻结前缀-1: systemText 顺序严格满足 PERSONA < 出生时刻 < 长期记忆 < 自我投影 < 穿着块，且换装不连累自我投影',
+      idxBirth > idxPersona
+      && idxMem > idxBirth
+      && idxProj > idxMem
+      && idxWard > idxProj
+      && sysA.endsWith(outfitA)
+      && sysB.endsWith(outfitB)
+      && commonPrefix.includes('【当前自我投影】')
+      && commonPrefix.includes('在换装时保持自我投影前缀不被连累'));
+
+    // 2. 窗内预算热重载冻结：refreshConfig 更新 selfLedger 预算但当窗 systemText 逐字节不变，关窗后才生效
+    const freezeDir = tmpDir();
+    const bFreeze = new Brain(freezeDir, { ...baseCfg, currentSelfTokenBudget: 2000, selfGrowthEnabled: false });
+    for (let i = 0; i < 12; i++) {
+      bFreeze.selfLedger.append({
+        trait: `预算冻结测试条目${i}：较长的自我成长描述用于触发小预算截断以验证关窗后才生效`,
+        support: [{ sourceType: 'EXPERIENCE', window: 1, quote: `测试证据摘录内容${i}，确保总长度超过512字符阈值`, confidence: 0.85 }],
+        oppose: []
+      });
+    }
+    bFreeze.syncSelfSystemBlocks();
+    const sysBeforeReload = bFreeze.memory.systemText();
+    fs.writeFileSync(path.join(freezeDir, 'life-config.json'), JSON.stringify({
+      ...baseCfg,
+      currentSelfTokenBudget: 256,
+      selfGrowthEnabled: false
+    }));
+    bFreeze.refreshConfig();
+    const sysAfterReload = bFreeze.memory.systemText();
+    bFreeze.memory.append('user', '推进窗口第一句');
+    bFreeze.memory.append('assistant', '推进窗口第一答');
+    bFreeze.memory.append('user', '推进窗口第二句');
+    bFreeze.memory.append('assistant', '推进窗口第二答');
+    await bFreeze._closeWindowInternal({ manual: true });
+    const sysAfterClose = bFreeze.memory.systemText();
+    check('冻结前缀-2: 窗内 refreshConfig 改小预算不破当窗 systemText，关窗结算后新预算才生效',
+      bFreeze.selfLedger.currentSelfTokenBudget === 256
+      && sysAfterReload === sysBeforeReload
+      && sysBeforeReload.includes('预算冻结测试条目0')
+      && sysAfterClose.includes('预算冻结测试条目11')
+      && !sysAfterClose.includes('预算冻结测试条目0'));
+
+    // 3. 关窗 growSelf() 同拍生效：新成长条目当场写入 systemText，不滞后一窗
+    const growDir = tmpDir();
+    const bGrow = new Brain(growDir, { ...baseCfg, selfGrowthEnabled: true });
+    bGrow.memory.append('user', '你怎么看自己的成长？');
+    bGrow.memory.append('assistant', '我想把每次选择都留成真实印记。');
+    bGrow.memory.append('user', '那这一段我们先收个尾吧。');
+    bGrow.memory.append('assistant', '好的，我们往下走。');
+    const astMsg = bGrow.memory.history.find(m => m.role === 'assistant');
+    const astMsgId = astMsg && astMsg.messageId;
+    bGrow.api = {
+      complete: async (msgs) => {
+        const sysMsg = (msgs && msgs[0] && msgs[0].content) || '';
+        if (sysMsg.includes('数字主体的经历筛选器')) {
+          return {
+            text: JSON.stringify([{
+              trait: '把每次真实选择留作印记',
+              support: [{
+                sourceType: 'EXPERIENCE',
+                window: 1,
+                messageIds: [astMsgId],
+                quote: '我想把每次选择都留成真实印记。',
+                confidence: 0.9
+              }],
+              oppose: []
+            }]),
+            usage: { prompt_tokens: 100, completion_tokens: 40 }
+          };
+        }
+        return {
+          text: JSON.stringify({
+            segments: [{ range: '1-1', userGiven: [], chulanExperience: ['记录选择'], stateEvidence: [], uncertainties: [] }],
+            windowSynthesis: { stableUserFacts: [], subjectExperiences: ['记录选择'], stateChangesSuggested: [], unresolved: [], coinages: [], expectations: [], expectationOutcomes: [] }
+          }),
+          usage: { prompt_tokens: 100, completion_tokens: 40 }
+        };
+      },
+      stream: async () => ({ text: 'ok', usage: {} })
+    };
+    const closedGrow = await bGrow._closeWindowInternal({ manual: true });
+    check('冻结前缀-3: 关窗 growSelf() 返回新成长条目后，同拍立即进入 systemText()',
+      closedGrow === true
+      && bGrow.memory.systemText().includes('【当前自我投影】')
+      && bGrow.memory.systemText().includes('把每次真实选择留作印记'));
+
+    // 4. 重置与时区补齐同步：reset 清空投影并标记 self_ledger_reset；adoptBirthTimezone 刷新并标记 config_prompt_change
+    const resetDir = tmpDir();
+    const bReset = new Brain(resetDir, { ...baseCfg });
+    bReset.selfLedger.append({
+      trait: '重置前的旧倾向条目',
+      support: [{ sourceType: 'EXPERIENCE', window: 1, quote: '旧证据', confidence: 0.8 }],
+      oppose: []
+    });
+    bReset.syncSelfSystemBlocks();
+    const hadOldProj = bReset.memory.systemText().includes('重置前的旧倾向条目');
+    bReset.selfLedger.reset();
+    bReset.birthAt = bReset.selfLedger.birthAt;
+    bReset.pendingCacheBreakReason = null;
+    bReset.syncSelfSystemBlocks({ cacheBreakReason: 'self_ledger_reset' });
+    const resetReason = bReset.pendingCacheBreakReason;
+    const afterResetSys = bReset.memory.systemText();
+    // 模拟老存档缺 birthTimezone：清掉后调 adoptBirthTimezone
+    bReset.selfLedger.birthTimezone = null;
+    bReset.memory.birthBlock = '【出生时刻】\n- 出生时刻（本地时间）：1999/01/01 00:00:00';
+    bReset.pendingCacheBreakReason = null;
+    const adopted = bReset.selfLedger.adoptBirthTimezone('Asia/Tokyo');
+    if (adopted) bReset.syncSelfSystemBlocks({ cacheBreakReason: 'config_prompt_change' });
+    check('冻结前缀-4: selfLedger 重置与老存档补齐时区均同步刷新 systemText 并设置对应 cacheBreakReason',
+      hadOldProj
+      && !afterResetSys.includes('重置前的旧倾向条目')
+      && !afterResetSys.includes('【当前自我投影】')
+      && resetReason === 'self_ledger_reset'
+      && adopted === true
+      && bReset.pendingCacheBreakReason === 'config_prompt_change'
+      && !bReset.memory.systemText().includes('1999/01/01 00:00:00'));
+
+    // 5. 重启字节一致：写入账本条目并关窗落盘后，用同一目录重启 new Brain，systemText 逐字节完全一致
+    const restartDir = tmpDir();
+    const bBefore = new Brain(restartDir, { ...baseCfg, selfGrowthEnabled: false });
+    bBefore.selfLedger.append({
+      trait: '跨进程重启保持前缀逐字节一致',
+      support: [{ sourceType: 'EXPERIENCE', window: 1, quote: '重启后仍一字不差', confidence: 0.9 }],
+      oppose: []
+    });
+    bBefore.memory.append('user', '重启前第一句');
+    bBefore.memory.append('assistant', '重启前第一答');
+    await bBefore._closeWindowInternal({ manual: true });
+    bBefore.memory.save(true);
+    bBefore.selfLedger.save(true);
+    const sysBeforeRestart = bBefore.memory.systemText();
+    const bAfter = new Brain(restartDir, { ...baseCfg, selfGrowthEnabled: false });
+    const sysAfterRestart = bAfter.memory.systemText();
+    check('冻结前缀-5: 重启后新 Brain 实例的 systemText() 与重启前逐字节完全一致',
+      sysBeforeRestart.includes('【当前自我投影】')
+      && sysBeforeRestart.includes('跨进程重启保持前缀逐字节一致')
+      && sysAfterRestart === sysBeforeRestart);
   }
 
   server.close();

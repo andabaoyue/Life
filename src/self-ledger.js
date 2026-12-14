@@ -7,7 +7,7 @@ const { checkMessageReference, checkQuoteInMessage, PRIOR_SOURCE_TYPES } = requi
 
 /**
  * 初澜生命档案：原始成长证据（本地持久化）与 Current Self（运行投影）分离。
- * 原始档案不直接全部进入主聊天；Current Self 只作为当前 user 尾部的有限上下文。
+ * 原始档案不直接全部进入主聊天；Current Self 仅在启动与关窗结算时同步进 systemText() 冻结前缀，窗内逐字节稳定。
  */
 const SCHEMA_VERSION = 2;
 const SOURCE_TYPES = new Set([

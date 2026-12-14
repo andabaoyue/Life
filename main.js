@@ -978,7 +978,11 @@ ipcGuard.handle('memory-list', () => (brain ? brain.memory.listMemory() : []));
 ipcGuard.handle('self-timezone', (e, clientTz = '') => {
   if (!brain || !brain.selfLedger) return { ok: false, error: 'NO_LEDGER' };
   const ledger = brain.selfLedger;
-  if (!ledger.birthTimezone && ledger.adoptBirthTimezone) ledger.adoptBirthTimezone(clientTz);
+  if (!ledger.birthTimezone && ledger.adoptBirthTimezone && ledger.adoptBirthTimezone(clientTz)) {
+    if (typeof brain.syncSelfSystemBlocks === 'function') {
+      brain.syncSelfSystemBlocks({ cacheBreakReason: 'config_prompt_change' });
+    }
+  }
   return { ok: true, birthTimezone: ledger.birthTimezone || null, birthAt: Number.isFinite(ledger.birthAt) ? ledger.birthAt : null };
 });
 
@@ -1119,6 +1123,9 @@ ipcGuard.handle('self-ledger-reset', (e, opts) => {
   if (!brain) return { ok: false, error: '程序尚未初始化' };
   brain.selfLedger.reset();
   brain.birthAt = brain.selfLedger.birthAt;
+  if (typeof brain.syncSelfSystemBlocks === 'function') {
+    brain.syncSelfSystemBlocks({ cacheBreakReason: 'self_ledger_reset' });
+  }
   return { ok: true, birthAt: brain.birthAt };
 });
 

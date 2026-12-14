@@ -312,6 +312,7 @@ class Brain {
       currentSelfTokenBudget: this.cfg.currentSelfTokenBudget
     });
     this.birthAt = this.selfLedger.setBirthAt(Date.now());
+    this.syncSelfSystemBlocks();
 
     this._telemetry = new TelemetryTracker(this);
     this._windowPipeline = new WindowClosingPipeline(this, { SUMMARY_SYS, GROWTH_SYS, MERGE_SYS });
@@ -988,6 +989,7 @@ class Brain {
       }
       if (typeof this.cfg.currentSelfTokenBudget === 'number') {
         this.selfLedger.currentSelfTokenBudget = this.cfg.currentSelfTokenBudget;
+        // 冻结快照仅在关窗结算同步，避免窗中调预算击穿前缀缓存
       }
     }
 
@@ -1379,9 +1381,39 @@ class Brain {
     return (typeof pm === 'number' && Number.isFinite(pm) && pm > 0) ? pm : 1.0;
   }
 
+  birthMomentBlock() {
+    if (!this.cfg.currentSelfTokenBudget) return '';
+    // v0.9.9: 出生时刻必须用本地时间 —— ISO的 Z 是 UTC，主体会拿它当本地钟面心算，
+    // 实测错出 8 小时的「凌晨两点半」
+    // v1.0: 显式按 birthTimezone（创世时区）格式化 —— 宿主出国也不漂移（拍板 b）
+    return '【出生时刻】\n- 出生时刻（本地时间）：'
+      + new Date(this.birthAt).toLocaleString('zh-CN', {
+        hour12: false,
+        timeZone: (this.selfLedger && this.selfLedger.birthTimezone) || undefined
+      });
+  }
+
+  syncSelfSystemBlocks(opts = {}) {
+    if (!this.memory) return;
+    const prevBirth = this.memory.birthBlock || '';
+    const prevProj = this.memory.selfProjection || '';
+    if (!this.cfg.currentSelfTokenBudget) {
+      this.memory.birthBlock = '';
+      this.memory.selfProjection = '';
+    } else {
+      this.memory.birthBlock = this.birthMomentBlock();
+      this.memory.selfProjection = this.selfLedger ? this.selfLedger.currentSelfText() : '';
+    }
+    if (
+      opts && opts.cacheBreakReason
+      && (prevBirth !== this.memory.birthBlock || prevProj !== this.memory.selfProjection)
+    ) {
+      this.pendingCacheBreakReason = opts.cacheBreakReason;
+    }
+  }
+
   currentSelfContext() {
     if (!this.cfg.currentSelfTokenBudget) return '';
-    const projection = this.selfLedger.currentSelfText();
     // v1.0 拍板 B（拔除数字锚定）：给她的不再是「化验单」而是「心境」——
     // formatSnapshot 全精度留给存储与看板；此处只走定性感知（零数字红线）
     const perception = this.subjectState ? this.subjectState.formatPerception() : '';
@@ -1392,16 +1424,9 @@ class Brain {
     const regSense = (this.internalRegulation && typeof this.internalRegulation.formatPerception === 'function')
       ? this.internalRegulation.formatPerception() : '';
     const plasticitySense = '【内态感知】\n- 当前对新经历的特质吸收偏向：' + (pm >= 0.85 ? '敏锐波动中' : '趋于平稳沉静');
-    // v0.9.9: 出生时刻必须用本地时间 —— ISO的 Z 是 UTC，主体会拿它当本地钟面心算，
-    // 实测错出 8 小时的「凌晨两点半」
-    // v1.0: 显式按 birthTimezone（创世时区）格式化 —— 宿主出国也不漂移（拍板 b）
-    // v3.1 A 方案（用户拍板）：运行时长整行移除。出生时刻与日期锚点**都保留** ——
-    //   出生时刻是 persona.js:29「以现实客观时钟为准」的锚点，丢了就成了让主体
-    //   在无时钟条件下判断今昔（那正是 08:37 今昔错乱的根因）；日期锚点治跨天。
-    //   连续性不靠时长数字，靠 systemText 里的【第N段】序号 + 事件摘要（见上方注释）。
-    return '【出生时刻】\n- 出生时刻（本地时间）：' + new Date(this.birthAt).toLocaleString('zh-CN', { hour12: false, timeZone: (this.selfLedger && this.selfLedger.birthTimezone) || undefined })
-      + '\n' + this._dateAnchorLine()
-      + (projection ? '\n' + projection : '')
+    // v3.1 A 方案（用户拍板）：运行时长整行移除。出生时刻与当前自我投影已迁入 systemText() 冻结前缀
+    // （仅启动/关窗结算同步），此处仅保留真正动态的现实日期锚点、内态感知与生理体感，护前缀缓存。
+    return '【现实日期】\n' + this._dateAnchorLine()
       + '\n' + plasticitySense.replace('【内态感知】\n', '【内态感知】（这是你此刻的内心倾向，用你自己的话说，不要念标签）\n'
         + (perception ? perception + '\n' : ''))
       + (regSense ? '\n' + regSense : '');

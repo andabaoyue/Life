@@ -141,8 +141,10 @@ check('B2 地平线窗口内逐字节稳定（只依赖固化值、轮转点才�
 
 /* ---------- Fix A: 喂给主体的事实呈现（本地时钟 / 注入框标 / 日历红线） ---------- */
 check('FA 出生时刻为本地时间且无 ISO-UTC 尾缀', (() => {
-  const ctx = b.currentSelfContext();
-  return ctx.includes('出生时刻（本地时间）') && !/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/.test(ctx);
+  const birth = b.birthMomentBlock();
+  const sys = b.memory.systemText();
+  return sys.includes('出生时刻（本地时间）') && birth.includes('出生时刻（本地时间）')
+    && !/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/.test(birth);
 })());
 // v3.1 A 方案后改写：原断言锁的是「物理时长非日历天数」这句消歧文案，
 // 而 A 方案已把整个「程序累计运转时长」概念移除，载体不存在了。

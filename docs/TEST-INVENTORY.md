@@ -11,7 +11,7 @@
 ## 测试
 
 ```bash
-node test/brain.test.js          # 177 项：窗口边界、前缀不变式、合并、回滚、重启、统计隔离、换装提案端到端（含连发多条）、配置热重载、SSE 粘包与收尾、穿着块顺序不变式、环境块不进 system、主动搭话不落 history、遥测水位线失败不消费、生产级 Self-Ledger 配置与瞬时上下文生命周期、10 轮无污染回归、5x20 窗口归档、Provenance 强核验与 State Reducer、主动搭话空回复回滚 synthetic user、history<=keepTail 时关窗不卡死、路线α发型自由脱下与人设无冲突、P0-2 发育塑性读 stateChanges.reducer、P0-3b self_note_state commit 失败恢复事件、P1-8/9/11 内态快照恢复/无动力学自留便签唤回/关窗幂等容错
+node test/brain.test.js          # 182 项：窗口边界、前缀不变式、合并、回滚、重启、统计隔离、换装提案端到端（含连发多条）、配置热重载、SSE 粘包与收尾、穿着块顺序不变式、环境块不进 system、主动搭话不落 history、遥测水位线失败不消费、生产级 Self-Ledger 配置与瞬时上下文生命周期、10 轮无污染回归、5x20 窗口归档、Provenance 强核验与 State Reducer、主动搭话空回复回滚 synthetic user、history<=keepTail 时关窗不卡死、路线α发型自由脱下与人设无冲突、P0-2 发育塑性读 stateChanges.reducer、P0-3b self_note_state commit 失败恢复事件、P1-8/9/11 内态快照恢复/无动力学自留便签唤回/关窗幂等容错、出生时刻与自我投影冻结前缀 5 项回归
 node test/memory.test.js         # 43 项：Memory 模块初始化、append 与 synthetic 轮数计算、build 瞬时上下文动态挂载、historyTokens 纯洁性、rollback、cleanContentForSummary（含 A 方案新旧段名双剥离漏斗防线）、窗口快照与小结归档、Bridge 与 Active Window 隔离、顶层数组受损守卫、M12 因果字段覆盖防御与 synthetic 正向对照、M5 真实 0 轮保留与空窗口回落、v1.0.5 非自愿回忆浮现双防洪门禁与印痕召回、未解疑问夜间发酵标记且保持 systemText 逐字节恒等、P1-7/11 延迟合并睡眠碎片与 lastSnapshotMsgId 锚定 bridge 边界、P2-1 reset() 清空遗留状态与印痕
 node test/experiences-archive.test.js # 22 项：experiences.jsonl 原始实验底座、Append-Only 永久保存、5x20 与 Synthesis 完整归档、多窗口检索、S6 Legacy 迁移边界与防伪造守卫（含 R-S6 注入拦截）、M9 closeReason 缺失诚实保持 null 不伪造 turn_limit
 node test/subject-state.test.js  # 35 项：subject-state.json、[-999, 999] 极值与边界截断、Provenance 强验证、确定性 Reducer 增量计算、离线 Replay 演化轨迹重放、跨会话 evidenceId 号段防误杀与身份冲突不变式、internal_regulation_snapshot 不参与 maxArchiveWindow、M1 缺 values 触发归档重建、M7 500 条变更截断对齐、P0-1 仅查末条 recovery_event 防死循环、P0-3 self_note 进非状态排除集
