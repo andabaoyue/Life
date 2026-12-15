@@ -798,6 +798,8 @@
       setPlaceholder('connModel', 'conn.modelPlaceholder');
 
       setText('memTitle', 'mem.title');
+      updateMemSubtabLabels();
+      if (memOverviewCache) renderMemActiveTab();
       setText('ticketsTitle', 'tickets.title');
       setText('dangerHint', 'sec.dangerHint');
       setText('tzCompassTitle', 'tz.compass');
@@ -1022,18 +1024,86 @@
       return { her, you, other };
     }
 
-    async function refreshMem() {
-      const box = document.getElementById('memList');
-      box.textContent = '';
-      if (!api) {
-        const p = document.createElement('div');
-        p.className = 'empty';
-        p.textContent = t('mem.preview');
-        box.appendChild(p);
-        return;
+    let memActiveSubtab = 'windows';
+    let memOverviewCache = null;
+
+    function fmtTpl(template, vars) {
+      let out = String(template || '');
+      if (vars && typeof vars === 'object') {
+        for (const [k, v] of Object.entries(vars)) {
+          out = out.split('{' + k + '}').join(String(v == null ? '' : v));
+        }
       }
-      let list = [];
-      try { list = await api.listMemory(); } catch { list = []; }
+      return out;
+    }
+
+    function makeMemBadge(text, cls) {
+      const el = document.createElement('span');
+      el.className = 'mem-badge' + (cls ? (' ' + cls) : '');
+      el.textContent = String(text || '');
+      return el;
+    }
+
+    function updateMemSubtabLabels() {
+      const d = memOverviewCache;
+      const winCount = d && Array.isArray(d.windows) ? d.windows.length : 0;
+      const schemaCount = d && Array.isArray(d.schemas) ? d.schemas.length : 0;
+      const commitCount = d
+        ? ((Array.isArray(d.expectations) ? d.expectations.length : 0)
+          + (Array.isArray(d.lexicon) ? d.lexicon.length : 0)
+          + (Array.isArray(d.relationalAnchors) ? d.relationalAnchors.length : 0))
+        : 0;
+      const visCount = d && Array.isArray(d.visitors) ? d.visitors.length : 0;
+
+      const setTab = (id, key, count) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const base = t(key);
+        el.textContent = d ? (base + ' (' + count + ')') : base;
+      };
+      setTab('memTabWindows', 'mem.tab.windows', winCount);
+      setTab('memTabSchemas', 'mem.tab.schemas', schemaCount);
+      setTab('memTabCommitments', 'mem.tab.commitments', commitCount);
+      setTab('memTabVisitors', 'mem.tab.visitors', visCount);
+    }
+
+    function setMemSubtab(tab) {
+      memActiveSubtab = tab || 'windows';
+      const bar = document.getElementById('memSubtabs');
+      if (bar) {
+        bar.querySelectorAll('.mem-subtab').forEach((btn) => {
+          const on = btn.getAttribute('data-mem-tab') === memActiveSubtab;
+          btn.classList.toggle('active', on);
+          btn.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+      }
+      renderMemActiveTab();
+    }
+
+    const memSubtabsEl = document.getElementById('memSubtabs');
+    if (memSubtabsEl) {
+      memSubtabsEl.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('.mem-subtab') : null;
+        if (!btn) return;
+        const tab = btn.getAttribute('data-mem-tab');
+        if (tab) setMemSubtab(tab);
+      });
+    }
+
+    function renderMemWindows(box, data) {
+      const list = Array.isArray(data.windows) ? data.windows : [];
+      const ts = data.traceSummary || { ACTIVE: 0, FADING: 0, DORMANT: 0 };
+      if (data.windowNo > 0 || (ts.ACTIVE + ts.FADING + ts.DORMANT) > 0) {
+        const bar = document.createElement('div');
+        bar.className = 'mem-summary-bar';
+        bar.textContent = fmtTpl(t('mem.summaryBar'), {
+          w: data.windowNo || 1,
+          a: ts.ACTIVE || 0,
+          f: ts.FADING || 0,
+          d: ts.DORMANT || 0
+        });
+        box.appendChild(bar);
+      }
       if (!list.length) {
         const p = document.createElement('div');
         p.className = 'empty';
@@ -1058,9 +1128,18 @@
         const row = document.createElement('div');
         row.className = 'mem';
 
+        const rowHead = document.createElement('div');
+        rowHead.className = 'mem-row-head';
         const tag = document.createElement('span');
         tag.className = 'tag';
         tag.textContent = String(m.label || '').replace(/^窗口\s*#/, t('mem.window') + ' #');
+        rowHead.appendChild(tag);
+        if (m.tier === 'ACTIVE' || m.tier === 'FADING' || m.tier === 'DORMANT') {
+          rowHead.appendChild(makeMemBadge(
+            t('mem.tier.' + m.tier),
+            'tier-' + m.tier.toLowerCase()
+          ));
+        }
 
         const body = document.createElement('div');
         body.className = 'mem-body';
@@ -1082,9 +1161,302 @@
         pushSeg('you', t('mem.you'), segs.you);
         pushSeg('other', t('mem.other'), segs.other);
 
-        row.append(tag, body);
+        row.append(rowHead, body);
         groupBody.appendChild(row);
       });
+    }
+
+    function renderMemSchemas(box, data) {
+      const schemas = Array.isArray(data.schemas) ? data.schemas : [];
+      if (!schemas.length) {
+        const p = document.createElement('div');
+        p.className = 'empty';
+        p.textContent = t('mem.schema.empty');
+        box.appendChild(p);
+        return;
+      }
+      const stages = ['prompt_visible', 'draft', 'superseded', 'expired'];
+      stages.forEach((stageKey) => {
+        const items = schemas.filter((s) => s.stage === stageKey);
+        if (!items.length) return;
+        const card = document.createElement('div');
+        card.className = 'fgroup';
+        const head = document.createElement('div');
+        head.className = 'fg-title';
+        head.textContent = t('mem.schema.stage.' + stageKey) + ' (' + items.length + ')';
+        card.appendChild(head);
+        items.forEach((s) => {
+          const row = document.createElement('div');
+          row.className = 'mem';
+          const rh = document.createElement('div');
+          rh.className = 'mem-row-head';
+          rh.appendChild(makeMemBadge(t('mem.schema.stage.' + stageKey), 'stage-' + stageKey));
+          const domainKey = 'mem.schema.domain.' + s.domain;
+          rh.appendChild(makeMemBadge(t(domainKey, s.domain)));
+          const txt = document.createElement('div');
+          txt.className = 'mem-text';
+          txt.textContent = s.statement;
+          const meta = document.createElement('div');
+          meta.className = 'mem-meta';
+          const wins = Array.isArray(s.sourceWindows) && s.sourceWindows.length
+            ? s.sourceWindows.map((w) => '#' + w).join(', ')
+            : '—';
+          meta.textContent = fmtTpl(t('mem.schema.meta'), { n: s.assimilationCount || 1, wins });
+          row.append(rh, txt, meta);
+          card.appendChild(row);
+        });
+        box.appendChild(card);
+      });
+    }
+
+    function renderMemCommitments(box, data) {
+      const exps = Array.isArray(data.expectations) ? data.expectations : [];
+      const quota = data.expectationQuota || { used: exps.length, cap: 10 };
+      const lex = Array.isArray(data.lexicon) ? data.lexicon : [];
+      const anchors = Array.isArray(data.relationalAnchors) ? data.relationalAnchors : [];
+
+      // 1. 约定与预期
+      const expCard = document.createElement('div');
+      expCard.className = 'fgroup';
+      const expHead = document.createElement('div');
+      expHead.className = 'fg-title';
+      expHead.textContent = t('mem.exp.title') + ' (' + (quota.used || 0) + '/' + (quota.cap || 10) + ')';
+      expCard.appendChild(expHead);
+      if (!exps.length) {
+        const p = document.createElement('div');
+        p.className = 'empty';
+        p.textContent = t('mem.exp.empty');
+        expCard.appendChild(p);
+      } else {
+        exps.forEach((x) => {
+          const row = document.createElement('div');
+          row.className = 'mem';
+          const rh = document.createElement('div');
+          rh.className = 'mem-row-head';
+          rh.appendChild(makeMemBadge(t('mem.exp.status.' + x.status, x.status), 'status-' + x.status));
+          rh.appendChild(makeMemBadge(t('mem.exp.source.' + x.source, x.source)));
+          rh.appendChild(makeMemBadge(t('mem.exp.kind.' + x.kind, x.kind)));
+          if (x.windowNo != null) rh.appendChild(makeMemBadge(t('mem.window') + ' #' + x.windowNo));
+          const txt = document.createElement('div');
+          txt.className = 'mem-text';
+          txt.textContent = x.text;
+          row.append(rh, txt);
+          if (x.outcome && x.outcome.note) {
+            const meta = document.createElement('div');
+            meta.className = 'mem-meta';
+            meta.textContent = x.outcome.note;
+            row.appendChild(meta);
+          }
+          expCard.appendChild(row);
+        });
+      }
+      box.appendChild(expCard);
+
+      // 2. 专属词库
+      const lexCard = document.createElement('div');
+      lexCard.className = 'fgroup';
+      const lexHead = document.createElement('div');
+      lexHead.className = 'fg-title';
+      lexHead.textContent = t('mem.lex.title') + ' (' + lex.length + ')';
+      lexCard.appendChild(lexHead);
+      if (!lex.length) {
+        const p = document.createElement('div');
+        p.className = 'empty';
+        p.textContent = t('mem.lex.empty');
+        lexCard.appendChild(p);
+      } else {
+        lex.forEach((x) => {
+          const row = document.createElement('div');
+          row.className = 'mem';
+          const rh = document.createElement('div');
+          rh.className = 'mem-row-head';
+          const tag = document.createElement('span');
+          tag.className = 'tag';
+          tag.textContent = x.word;
+          rh.appendChild(tag);
+          rh.appendChild(makeMemBadge(t('mem.lex.kind.' + x.kind, x.kind)));
+          if (x.status) rh.appendChild(makeMemBadge(t('mem.tier.' + x.status, x.status), 'tier-' + String(x.status).toLowerCase()));
+          row.appendChild(rh);
+          if (x.gloss) {
+            const txt = document.createElement('div');
+            txt.className = 'mem-text';
+            txt.textContent = x.gloss;
+            row.appendChild(txt);
+          }
+          const parts = [];
+          if (x.windowNo != null) parts.push(t('mem.window') + ' #' + x.windowNo);
+          if (x.useCount > 0) parts.push(fmtTpl(t('mem.lex.uses'), { n: x.useCount }));
+          if (parts.length) {
+            const meta = document.createElement('div');
+            meta.className = 'mem-meta';
+            meta.textContent = parts.join(' · ');
+            row.appendChild(meta);
+          }
+          lexCard.appendChild(row);
+        });
+      }
+      box.appendChild(lexCard);
+
+      // 3. 关系锚定
+      const ancCard = document.createElement('div');
+      ancCard.className = 'fgroup';
+      const ancHead = document.createElement('div');
+      ancHead.className = 'fg-title';
+      ancHead.textContent = t('mem.anchor.title') + ' (' + anchors.length + ')';
+      ancCard.appendChild(ancHead);
+      if (!anchors.length) {
+        const p = document.createElement('div');
+        p.className = 'empty';
+        p.textContent = t('mem.anchor.empty');
+        ancCard.appendChild(p);
+      } else {
+        anchors.forEach((a) => {
+          const row = document.createElement('div');
+          row.className = 'mem';
+          const rh = document.createElement('div');
+          rh.className = 'mem-row-head';
+          if (a.kind === 'nickname') {
+            rh.appendChild(makeMemBadge(t('mem.anchor.nickname')));
+            const tag = document.createElement('span');
+            tag.className = 'tag';
+            tag.textContent = a.label;
+            rh.appendChild(tag);
+            row.appendChild(rh);
+            if (a.gloss) {
+              const txt = document.createElement('div');
+              txt.className = 'mem-text';
+              txt.textContent = a.gloss;
+              row.appendChild(txt);
+            }
+            if (a.firstWindowNo != null || a.lastConfirmedWindow != null) {
+              const meta = document.createElement('div');
+              meta.className = 'mem-meta';
+              meta.textContent = t('mem.window') + ' #' + (a.firstWindowNo || '?') + ' → #' + (a.lastConfirmedWindow || '?');
+              row.appendChild(meta);
+            }
+          } else {
+            rh.appendChild(makeMemBadge(t('mem.anchor.reciprocity')));
+            rh.appendChild(makeMemBadge(
+              t('mem.exp.status.' + a.outcomeStatus, a.outcomeStatus),
+              'status-' + a.outcomeStatus
+            ));
+            if (a.resolvedWindowNo != null) rh.appendChild(makeMemBadge(t('mem.window') + ' #' + a.resolvedWindowNo));
+            const txt = document.createElement('div');
+            txt.className = 'mem-text';
+            txt.textContent = a.text;
+            row.append(rh, txt);
+          }
+          ancCard.appendChild(row);
+        });
+      }
+      box.appendChild(ancCard);
+    }
+
+    function renderMemVisitors(box, data) {
+      const visitors = Array.isArray(data.visitors) ? data.visitors : [];
+      if (!visitors.length) {
+        const p = document.createElement('div');
+        p.className = 'empty';
+        p.textContent = t('mem.visitor.empty');
+        box.appendChild(p);
+        return;
+      }
+      const card = document.createElement('div');
+      card.className = 'fgroup';
+      const head = document.createElement('div');
+      head.className = 'fg-title';
+      head.textContent = t('mem.tab.visitors') + ' (' + visitors.length + ')';
+      card.appendChild(head);
+      visitors.forEach((v) => {
+        const row = document.createElement('div');
+        row.className = 'mem';
+        const rh = document.createElement('div');
+        rh.className = 'mem-row-head';
+        const tag = document.createElement('span');
+        tag.className = 'tag';
+        tag.textContent = v.displayName || v.peerId;
+        rh.appendChild(tag);
+        rh.appendChild(makeMemBadge(t('mem.visitor.kind.' + v.actorKind, v.actorKind)));
+        rh.appendChild(makeMemBadge(t('mem.visitor.fam.' + v.familiarity, v.familiarity)));
+        rh.appendChild(makeMemBadge(t('mem.visitor.status.' + v.status, v.status), 'status-' + v.status));
+        row.appendChild(rh);
+
+        if (v.roleHint) {
+          const txt = document.createElement('div');
+          txt.className = 'mem-text';
+          txt.textContent = v.roleHint;
+          row.appendChild(txt);
+        }
+
+        const parts = [
+          v.peerId,
+          fmtTpl(t('mem.visitor.meta'), { n: v.interactionCount || 0 })
+        ];
+        if (v.lastSeenWindow != null) parts.push(fmtTpl(t('mem.visitor.lastWin'), { w: v.lastSeenWindow }));
+        if (v.lastSeenAt) {
+          try {
+            parts.push(fmtTpl(t('mem.visitor.lastAt'), {
+              t: new Date(v.lastSeenAt).toLocaleString(lang === 'en' ? 'en-US' : 'zh-CN', { hour12: false })
+            }));
+          } catch { /* ignore invalid date */ }
+        }
+        const meta = document.createElement('div');
+        meta.className = 'mem-meta';
+        meta.textContent = parts.join(' · ');
+        row.appendChild(meta);
+        card.appendChild(row);
+      });
+      box.appendChild(card);
+    }
+
+    function renderMemActiveTab() {
+      const box = document.getElementById('memList');
+      if (!box || !memOverviewCache) return;
+      box.textContent = '';
+      if (memActiveSubtab === 'schemas') renderMemSchemas(box, memOverviewCache);
+      else if (memActiveSubtab === 'commitments') renderMemCommitments(box, memOverviewCache);
+      else if (memActiveSubtab === 'visitors') renderMemVisitors(box, memOverviewCache);
+      else renderMemWindows(box, memOverviewCache);
+    }
+
+    async function refreshMem() {
+      const box = document.getElementById('memList');
+      if (!box) return;
+      box.textContent = '';
+      if (!api) {
+        memOverviewCache = null;
+        updateMemSubtabLabels();
+        const p = document.createElement('div');
+        p.className = 'empty';
+        p.textContent = t('mem.preview');
+        box.appendChild(p);
+        return;
+      }
+      let overview = null;
+      if (typeof api.memoryOverview === 'function') {
+        try { overview = await api.memoryOverview(); } catch { overview = null; }
+      }
+      if (!overview || overview.ok !== true) {
+        let list = [];
+        try { list = typeof api.listMemory === 'function' ? await api.listMemory() : []; } catch { list = []; }
+        overview = {
+          ok: true,
+          readOnly: true,
+          windowNo: 0,
+          traceSummary: { ACTIVE: 0, FADING: 0, DORMANT: 0 },
+          windows: Array.isArray(list) ? list : [],
+          schemas: [],
+          schemaCounts: { total: 0, promptVisible: 0, draft: 0, superseded: 0, expired: 0 },
+          expectations: [],
+          expectationQuota: { used: 0, cap: 10, open: 0, fulfilled: 0, broken: 0, moot: 0 },
+          lexicon: [],
+          relationalAnchors: [],
+          visitors: []
+        };
+      }
+      memOverviewCache = overview;
+      updateMemSubtabLabels();
+      renderMemActiveTab();
     }
 
     function ticketStateTagText(state) {

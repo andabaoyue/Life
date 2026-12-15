@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('deskpet', {
   proactiveCommit: (offer) => ipcRenderer.send('proactive-commit', offer),
   report: () => ipcRenderer.invoke('chat-report'),
   listMemory: () => ipcRenderer.invoke('memory-list'),
+  memoryOverview: () => ipcRenderer.invoke('memory-overview'),
   chatHistory: () => ipcRenderer.invoke('chat-history'),
   // 🔴 v1.0 她说完了 → 对话窗重新对账（信号，不带内容）。
   //   为什么必须存在：对话窗的数据层只在页面加载时拉一次历史（chat.js 的 ChatStore.load()），

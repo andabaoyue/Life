@@ -24,6 +24,7 @@ const { createConnectionsController } = require('./src/main-connections-ipc');
 const { registerSttIpc } = require('./src/main-stt-ipc');
 const { registerTtsIpc } = require('./src/main-tts-ipc');
 const { bindPickerWindowProvider, assertChannelAllowedForPicker, registerVisionIpc } = require('./src/main-vision-ipc');
+const { buildMemoryOverview } = require('./src/main-memory-overview');
 let pickerWindowMod = null;
 try {
   pickerWindowMod = require('./src/vision-picker-window');
@@ -973,6 +974,11 @@ ipcGuard.handle('chat-report', () => {
 // v0.9.9 F-099-01 / D-005: memory-clear / memory-delete 裸通道已拔除 ——
 // 窗口摘要属受保护历史，记忆面板只读；重新诞生只走带二次确认的 self-ledger-reset。
 ipcGuard.handle('memory-list', () => (brain ? brain.memory.listMemory() : []));
+// Phase 0A: 设置页「我的记忆」只读全量视图聚合通道（复用 observationSnapshot + 主进程 visitors 白名单投影，零写盘）
+ipcGuard.handle('memory-overview', () => buildMemoryOverview({
+  brain,
+  userDataDir: app.getPath('userData')
+}));
 
 // v1.0 时区真源（拍板 b）：birthTimezone 固化于 self-ledger；渲染层只读投影 + 平移入口
 ipcGuard.handle('self-timezone', (e, clientTz = '') => {

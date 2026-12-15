@@ -165,9 +165,15 @@
             </div>
           </div>
 
-          <!-- ③ 记忆（v1.0 拆分：记忆与时区分家） -->
+          <!-- ③ 记忆（v1.0 拆分：记忆与时区分家；Phase 0A：只读全量视图） -->
           <div class="psec" data-sec="memory">
             <div class="p-title" id="memTitle">我的记忆</div>
+            <div class="mem-subtabs" id="memSubtabs" role="tablist">
+              <button type="button" class="mem-subtab active" id="memTabWindows" data-mem-tab="windows" role="tab" aria-selected="true">窗口记忆</button>
+              <button type="button" class="mem-subtab" id="memTabSchemas" data-mem-tab="schemas" role="tab" aria-selected="false">已沉淀规律</button>
+              <button type="button" class="mem-subtab" id="memTabCommitments" data-mem-tab="commitments" role="tab" aria-selected="false">约定·词库·锚定</button>
+              <button type="button" class="mem-subtab" id="memTabVisitors" data-mem-tab="visitors" role="tab" aria-selected="false">来访者往来</button>
+            </div>
             <div id="memList" class="memlist">—</div>
           </div>
 
