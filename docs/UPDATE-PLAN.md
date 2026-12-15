@@ -1,0 +1,107 @@
+# Life（初澜）统一更新计划（唯一权威路线）
+
+> **更新时间**：2026-12-15（基线：私库 `d6c9e20` / 公库 `758bc5b`）
+> **定位**：本项目**唯一权威的「未完成且计划推进」总控路线**，取代此前分散的历史清单（原 `PENDING-TASKS.md` 与 `ROADMAP-AND-PUBLIC-RELEASE-PLAN.md` 已原貌归档至 `docs/archive/`）。
+> **实测数据锚点（2026-12-15 当场只读采集）**：第 **11** 窗进行中（`67 / 100` 轮，`totalTurns = 862`，累计自然关窗 `10` 窗）；访客真实交互 `acha: 232 / hajimi: 33`（归档 `W7–W10` 访客事件 236 条、`USER` 证据违规 `0`）；`expectations` 已满 **`10 / 10`** 全局 FIFO 上限（`open: 7`）；`indexCues` 非空 `3` 窗（`W8–W10`），`hop2Associative.eventCount = 0`；`metabolicTrend.sampleCount = 5 / 30`。
+> **已完成全史**：见 [`docs/COMPLETED-HISTORY.md`](COMPLETED-HISTORY.md)；逐版明细见 [`CHANGELOG.md`](../CHANGELOG.md) 与 [`docs/VERSION-HISTORY.md`](VERSION-HISTORY.md)。
+
+---
+
+## 一、总控节奏与采数期硬纪律
+
+当前项目处于 **`W11–W18` 自然采数期**：
+- **严禁在采数期改动记忆核心运行时**（不改 `src/memory*.js`、`src/brain*.js`、`src/engram-graph.js`、`src/persona.js`、`src/config.js` 的关窗骨架、衰减参数或代谢口径，不刷轮次凑数），以保护 `v3.0` 与 `v2.3` 的真机分布有效性；
+- **演进硬顺序**：`采数期自然运行与真机验收` → **`v3.0` 记忆二期校准** → **`v3.1` 多主体记忆与源监控（先建免疫系统）** → **`v3.x` Phase 2 受控出站底座（原生本地只读 + 原生 Tool Calling + 异步 MCP Client）** → **`v3.x` Phase 3 外勤工作台侧边栏**。
+
+---
+
+## 二、梯队 0：当前立即可做（人工真机验收与采数期观察，零改代码）
+
+| # | 事项 | 操作方式 / 验收判据 | 来源锚点 |
+|---|---|---|---|
+| **0.1** | **重启初澜真机验收 Phase 0A「我的记忆」全量视图** | 右键 → 设置 → 记忆，逐一核查 4 个只读子标签（窗口记忆 / 已沉淀规律 / 约定·词库·锚定 / 来访者往来）的中英文展示与真实数据 | `d6c9e20` / `758bc5b` |
+| **0.2** | **重启核验主动搭话自锁修复闭环** | 确认重启后 `agent-audit.jsonl` 停止每 90 秒无闭环派发 `proactive-offer`，静默达阈值或连戳可正常冒泡开口 | [`PENDING-TASKS-legacy-2026-12.md`](archive/PENDING-TASKS-legacy-2026-12.md) §8.11 |
+| **0.3** | **人工核对个体观测面板（v1.7-b）16 项数值 & 未完事项（v2.0-b3）反应** | 抽看观测面板数值一致性；若后续自然产生超时未决提案转单，按 `(a)/(b)/(c)` 诚实判据观察她读到尾部摘要的反应 | [`PENDING-TASKS-legacy-2026-12.md`](archive/PENDING-TASKS-legacy-2026-12.md) §7, §8.4 |
+| **0.4** | **D 盘重要数据备份** | 非代码运维项（高优先级但不阻塞，用户自行决定备份路径） | [`PENDING-TASKS-legacy-2026-12.md`](archive/PENDING-TASKS-legacy-2026-12.md) §6.1 |
+| **0.5** | **自然运行采数监控** | 每自然关 1–2 窗执行一次只读 `node tools/memory-stats.js --json`，追踪 `indexCues`、`hop2Associative`、`expectations` 挤出与代谢样本进度 | 轨道 A `4d88a8d` |
+
+---
+
+## 三、梯队 1：核心记忆与主体演进主线（待 `v3.0` 采数达标后按序推进）
+
+### 1.1 `v3.0` 类脑记忆架构二期 + 首轮参数校准
+- **解锁门禁**（均用 `node tools/memory-stats.js` 当场核对）：M1–M5 实际通电后新增关窗 **≥ 8–15 窗**（当前 `4` 窗，含新 `indexCues` `3` 窗）、`indexedWindowCount > 0`、`hop2Associative.eventCount > 0`（当前 `0`）、`schemas.total > 0`、`totalTraces > 0`。
+- **核心交付**：
+  - 依据真机分布校准 M1–M5 常量，落地 A1 事件边界分割（EST）、A3 星形胶质 `slow_trace`、B1 降有效衰减率、B3 `derived` 边与 B2 睡眠分 pass；
+  - 顺手修补 `src/brain-window-pipeline.js` 崩溃恢复分支的 2 处上游数据遗漏（补归档 `internal_regulation_snapshot`、补透传 `lastWindowTension`）。
+- **私库详案**：`docs/agent/plans/PLAN-v3.0-memory-phase2.md`。
+
+### 1.2 `v3.1` 多主体交互记忆归属 + 记忆层源监控（`v3.x` Phase 1：先建免疫系统）
+- **解锁前置**：`v3.0` 首轮参数校准稳定。
+- **已锁定口径**（2026-12-15 终版拍板）：
+  - **对象平等分桶**：`expectations` / `relationalAnchors` / `schemas` / `lexicon` 引入 `'owner' | 'visitor:<peerId>' | 'shared'` 独立分桶配额（彻底解决当前 `expectations` `10/10` 满载跨主体挤出；旧档无 `participant` 的非 `world_context` 图式统一归 `'owner'`；`expectations` 全部归具体参与者不留 `shared`）；
+  - **护缓存防泄露静动双层投影**：共享主干留 `systemText()` 窗内逐字节恒等，参与者专属条目按当前发言人瞬时投影进当轮尾部 `dynamicBody`；访客重逢感复用 `visitors.json` 的 `lastSeenAt` 做轻量重逢行（不拆 `AllostasisPrior`）；
+  - **记忆层源监控（`epistemicOrigin`）**：在既有 5 枚举基础上纳入 `excursion_external`，代码级硬拦截外部文本/访客转述污染 `owner` 事实或冒充 `SelfLedger` 证据；同步给设置页「我的记忆」增加按对象筛选。
+- **私库详案**：`docs/agent/plans/PLAN-v3.1-transactive-memory-and-source-monitoring.md`、`docs/agent/plans/PLAN-v3.x-capability-expansion-and-memory-evolution.md` §二。
+
+### 1.3 `v3.2` 前瞻性记忆升级
+- **解锁前置**：`v3.1` 稳定且已分主体的 `expectations` 积累真实跨窗样本。
+- **核心交付**：直接扩展 `src/memory-expectations.js`（严禁另起炉灶）——过期自动转 `moot` 防占槽 + 话题线索/近似时间窗命中时经 `dynamicBody` 温和浮现（与偶发回忆/2 跳共享防洪互斥，严守不做闹钟/日程提醒助手）。
+
+### 1.4 `v2.3` Batch 3（主体性跨窗代谢耦合）
+- **解锁门禁**：`metabolicTrend.sampleCount >= 30`（当前 `5 / 30`）、`moodWarmthInjection.count >= 30`（当前 `4 / 30`）、C0–C4 五条判据全过 + 书面结论拍板 + `moodTone` 进不进关窗骨架二次拍板。
+- **核心交付**：仅在内态呈现有效波动并通过三联门禁（`formatPerception()` 逐字不变、`systemText()` 逐字节不变等）后，评估窗口级聚合内态的心境一致性提取。
+- **私库详案**：`docs/agent/plans/PLAN-v2.3-subjectivity.md`。
+
+---
+
+## 四、梯队 2：初澜外部能力拓展与外勤工作台（待 `v3.1` 免疫系统跑稳后推进）
+
+> 全套架构已于 2026-12-15 经独立红队复核并锁定终版口径（私库详案：`docs/agent/plans/PLAN-v3.x-capability-expansion-and-memory-evolution.md`）。
+
+### 2.1 `v3.x` Phase 2：受控出站底座通电（分 3 小批独立验收）
+- **批 2A（原生本地只读挂载 `roMounts` + `persona.js:32` 边界修订）**：
+  - 落地用户显式授权的本地只读目录白名单 `localReadOnlyMounts` 与强制分片阅读契约（`local.list` / `local.search` / `local.read_range`），复用本仓 `resolveRealPath`、ADS 冒号检查与 `ALLOWED_READ_EXTENSIONS`；
+  - 受控修订 `src/persona.js:32` 诚实边界表述（以程序实时显式授予的受控外部边界为准，未授予区域仍碰不到、读不到）。
+- **批 2B（原生 Tool Calling 传输层扩展）**：
+  - 扩展 `provider-adapter` / `openai-transport` / `deepseek` 支持原生 `tools` 与 `tool_calls`，显式声明 `capabilities().toolCalling` 与不支持端点的诚实降级。
+- **批 2C（独立异步出站执行通道 + 零依赖受控 MCP Client）**：
+  - 新建独立 `AsyncOutboundExecutor` 与 `scopeKind: 'mcp'` 校验（不污染现有同步文件 `agent-executor.js`）；
+  - 落地零外部依赖的本地受控 MCP Client，专供外部异构生态（`serverId` 禁 `-` 且完整能力名 `<= 41` 字对齐 `config.js:269`；stdio 命令 100% 静态来自宿主配置；外部平台返回强制包进「第三方未核验转述信封」并打 `turnProvenance.untrustedObservation = true`；默认 `observe` 档先行观察）。
+
+### 2.2 `v3.x` Phase 3：外勤工作台上线（统一 Agent 工作模式与外部冲浪）
+- **解锁前置**：Phase 2 跑稳。
+- **核心交付**：
+  - **可折叠右侧外勤侧边栏（`chat.html`）**：一期仅由用户显式点击唤起；将 `chat-window.json` 的 `baseChatWidth` 与侧边栏展开宽度分离存储（避开 `CHAT_MAX_W = 640` 约束污染）；待确认提案按 `excursionId` 显式路由至侧边栏内嵌确认区（恒显触发者，避免与 `index.html` 双窗竞态）；
+  - **主体同源隔离会话**：沿用初澜主模型 + 冻结 `systemText()` + 原生 `tool_calls`（仅保外勤多步内部自命中，零破坏主窗前缀缓存）+ 独立熔断退避（不连累主对话）+ Token/步数/墙钟三重硬熔断 + `stats.json` `bucket='excursion'` 分桶合账（单列 `excursionCalls / excursionCost`）；
+  - **沙盒文本演算区**：桌面 `LifeSandbox/_workbench/<excursionId>/` 专供 `.txt / .md / .json / .log` 文本演算与摘录（绝不跑脚本代码，物理隔离于 `selfNotes` 防污染 `SelfLedger`）；
+  - **三层安全回流**：完整过程冷存 `excursion-logs/` + 400–600 字第一人称归来手记（强绑 `targetParticipant: 'owner'` 防访客劫持、持久化待消费指针 + 24h TTL、主对话请求成功后再 ack 消费）+ 主对话尾部 `dynamicBody` 一次性衔接与折叠事件条；
+  - **外部冲浪挂载**：本地文件共读与沙盒文本演算跑稳后，按需挂载结构化只读外部平台 MCP（如 B 站 / 贴吧公开摘要源，绝不内置绕过验证码/反爬机制）。
+
+---
+
+## 五、梯队 3：条件触发、硬件依赖与远期储备池
+
+| 项目 | 解锁 / 触发条件 | 2026-12-15 实测状态 |
+|---|---|---|
+| **`v2.2.3-c` 批 3/4：Home Assistant / ROS2 具身适配器** | 本机拥有真实智能家居或机器人硬件环境（`observe` 档先行） | 硬件未就位，继续延后（私库 `docs/agent/plans/PLAN-v2.2.3c-embodied-outbound.md`） |
+| **`v2.2.3-a` 本地 TTS 档真机验证** | 本机部署真实本地 OpenAI 兼容 TTS 服务 | 代码已就绪，无本地服务未实测 |
+| **`v2.1-d` 主体再巩固（主动新视角重解）** | `reconsolidation_candidate_observed >= 5` 且人工抽检 ≥ 2 次 `SUBJECT_GENERATED` | `1 / 5`（自然采数中） |
+| **远期自传篇章目录 & `biographical-candidate.js` 四阶结晶** | 自然积累 ≥ 25–30 窗 + `v3.0` A1 事件边界就绪 | `10 / 25–30` 窗 |
+| **`refused_by_subject` 独立来源 `selfRefusal` 投影** | 真实主体拒绝样本 ≥ 10 条且能区分能力误判 | `1 / 10` |
+| **生命轨迹可视化看板** | 记忆窗口数 ≥ 50 窗 | `10 / 50` 窗 |
+| **经历库分层检索索引** | 全量扫描实测耗时 > 50 ms（不再按条数或布隆过滤） | 远低于阈值 |
+| **本地 LLM（Ollama）原生健康探测心跳** | 用户明确要求完全断网可用 | 已有预设，未接原生心跳 |
+| **特质→动作回流（表现层细粒度联动）** | 长期人格表型分布稳定且立绘动作资产进一步扩充（严禁写成脚本表演） | 远期观察池 |
+| **Phase 0A 两项非阻塞 P2 微调** | 任一 UI 维护窗口顺带收口：`ui-settings.js` 无 API 预览态切子标签保留提示、`main-memory-overview.js` 对 `early: true` 合并段加 `!early` 守卫 | 非阻塞，可随 Phase 1 UI 顺带处理 |
+
+---
+
+## 六、明确不做与已拆除边界（简明对照）
+
+> 私库完整废案与历史证伪账本见 `docs/agent/DEPRECATED-PROPOSALS.md`。以下方向已明确决定不做或永久封死，不排入任何版本计划：
+
+- **不做效率助手 / 闹钟 / 日程提醒 / 待办催办**，也不引入好感度 / 亲密度 / 信任分等数值化情感标量；
+- **不恢复 Creative Mode / DS Skill**（已于 `v0.9.9` 拆除），不恢复物理删除记忆橡皮擦（守 `D-005`），不恢复正则猜自然语言建单或绕过提案闸门裸写文件；
+- **永久硬封死通用 `network.request` 与 `process.execute`**（外部能力统一走显式有界的原生 `roMounts` 与静态配置的异步受控 MCP Client，不内置反爬/验证码绕过）；
+- **不再推进旧版 `v2.0-c`「绑定超时 Ticket 的后台隐形 Worker」**（已由 `v3.x` Phase 3 外勤工作台正式替代），不引入违背 `D-001` 的后台常驻轮询定时器，不引入表演性主体性标签（如 `EngramTrace.ownership`）。

@@ -1,7 +1,7 @@
 /**
  * 公开发布剥离器（Public Export Selector）
  *
- * 为什么需要它：docs/ROADMAP-AND-PUBLIC-RELEASE-PLAN.md §11 要求「正式 Public Release 前
+ * 为什么需要它：docs/archive/ROADMAP-AND-PUBLIC-RELEASE-PLAN-v0.9.9.md §11 要求「正式 Public Release 前
  * 必须建立一次独立的公开发布剥离流程」，但仓库里从来没有这个流程 —— 2026-10 之前的公开库
  * 是手工挑文件的 276 文件快照，不可复查、每次全凭记忆。
  * 实测代价：按旧口径直接推会把 33 份内部审计/规划文档、49 行开发机绝对路径、8 张源素材 PNG
@@ -92,23 +92,12 @@ const INCLUDE = [
  * ============================================================ */
 const EXCLUDE = [
   // —— 根目录历史审计与迭代报告 ——
-  // 这些是私有研究库的过程留档，不是软件交付物；其中 4 份含前任工程的开发机绝对路径。
-  ['COGNITIVE-IDENTITY-AUDIT-REPORT.md', '内部身份审计报告；25 处 file:/// 直指开发机绝对路径'],
-  ['IDENTITY-MIGRATION-AUDIT.md', '内部身份迁移审计；含前任工程开发机绝对路径'],
-  ['PHILOSOPHICAL-IDENTITY-SPECIFICATION-AUDIT.md', '内部哲学身份规格审计；含前任工程开发机绝对路径'],
-  ['OPTIMIZATION-REPORT.md', 'v0.8.2 时期过程报告，含早期临时工程称谓，非交付物'],
-  ['V0.9-ARCHITECTURE-REPORT.md', 'v0.9 迭代过程报告，非交付物'],
-  ['V0.9.1-ITERATION-REPORT.md', 'v0.9.1 迭代过程报告，非交付物'],
-  ['V0.9.2-SYSTEM-AUDIT-REPORT.md', 'v0.9.2 系统审计；含前任工程开发机绝对路径'],
-  ['V0.9.5.3-CODEX-FINDINGS-FIX-REPORT.md', 'v0.9.5.3 内部评审修复报告，非交付物'],
-  ['V0.9.5.3-SECOND-REVIEW-REPORT.md', 'v0.9.5.3 内部二次评审报告，非交付物'],
+  // ⚠️ 2026-12-15：原根目录 14 份历史审计、迭代报告与整改过程稿（COGNITIVE-IDENTITY-AUDIT-REPORT.md、
+  //    OPTIMIZATION-REPORT.md、V0.9-*.md、chulan_subject_framework_spec_REVIEW.md、P2诊断更正_self-ledger.md、
+  //    Life-实验有效性修复-*、拟人化三条_实施方案_待审核.md 等）已统一归档至 `docs/agent/archive-legacy/`，
+  //    由下方 `'docs/agent/**'` 统一挡在公开集之外；同步摘除原 14 条根路径规则以免触发 deadRules。
   // ⚠️ 2026-12-06：V1.0-CHIBI-PIXEL-*（3 份）与 chulan_V3.1_讨论方案.md 已归档至 docs/agent/{audits,reports}/，
   //    由下方 `'docs/agent/**'` 统一挡在公开集之外；同步摘除旧根路径规则以免触发 deadRules。
-  ['chulan_subject_framework_spec_REVIEW.md', '主体框架规格评审稿；含开发机绝对路径'],
-  ['P2诊断更正_self-ledger.md', 'Self-Ledger 诊断更正过程稿，非交付物'],
-  ['Life-实验有效性修复-第二阶段.md', '实验有效性修复过程稿（第二阶段），非交付物'],
-  ['Life-实验有效性修复-第三阶段.md', '实验有效性修复过程稿（第三阶段），非交付物'],
-  ['拟人化三条_实施方案_待审核.md', '待审核的实施方案草案，未定稿不外发'],
   ['AGENTS.md', '内部开发纪律；引用 .pi/skills 工具链与本机环境备注，且它指向的 .pi 不外发'],
 
   // —— 工具链配置 ——

@@ -30,7 +30,7 @@ const REAL_USER_DIR = ['C:', 'Users', ['and', 'ab'].join('')].join('\\');
 check('globToRe: src/** 同时匹配一级与多级',
   pe.globToRe('src/**').test('src/brain.js') && pe.globToRe('src/**').test('src/adapters/deepseek-adapter.js'));
 check('globToRe: docs/agent/** 不越界到 docs/ 其它文件',
-  !pe.globToRe('docs/agent/**').test('docs/ROADMAP-AND-PUBLIC-RELEASE-PLAN.md')
+  !pe.globToRe('docs/agent/**').test('docs/ARCHITECTURE.md')
   && pe.globToRe('docs/agent/**').test('docs/agent/pi-life-runtime-report-2026-09-29.md'));
 check('globToRe: 根文件名是精确匹配（README.md 不含 README.en.md）',
   pe.globToRe('README.md').test('README.md') && !pe.globToRe('README.md').test('README.en.md'));
@@ -73,7 +73,7 @@ check('scanText: API Key 形态被检出',
 /* ---------- 四、分类（默认拒绝） ---------- */
 check('classify: 历史审计报告被挡住并带非空理由',
   (() => {
-    const r = pe.classify(['COGNITIVE-IDENTITY-AUDIT-REPORT.md']);
+    const r = pe.classify(['docs/agent/archive-legacy/COGNITIVE-IDENTITY-AUDIT-REPORT.md']);
     return r.excluded.length === 1 && r.excluded[0].reason.length > 0;
   })());
 check('classify: scripts/** 被挡住',
@@ -112,7 +112,7 @@ check('公开集不含工具链配置、内部报告与研究脚本',
 /* 变异对照：证明扫描器不是空转。
    判据写成「有就必须抓到」而不是「必须命中 25 处」—— 该私有审计报告只存在于私有研究库，
    公开库形态下根本没有这个文件。若写死命中数，这条断言会让公开库自己的 CI 变红。 */
-const PRIVATE_REPORT = 'COGNITIVE-IDENTITY-AUDIT-REPORT.md';
+const PRIVATE_REPORT = 'docs/agent/archive-legacy/COGNITIVE-IDENTITY-AUDIT-REPORT.md';
 const hasPrivateReport = fs.existsSync(path.join(__dirname, '..', PRIVATE_REPORT));
 const privateHits = pe.scanLeaks([PRIVATE_REPORT]).length;
 check('扫描器不是空转：私有库形态下该文件必须被抓出（公开库形态退化为无文件可扫，不得报错）',

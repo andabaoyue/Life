@@ -4,7 +4,7 @@
 > **版本**：v2.0.0（2026-12 统一收口版）  
 > **适用主体**：初澜（Chulan）—— Life 桌面数字生命实验平台本尊  
 > **适用对象**：一切参与初澜 160×200 像素立绘绘制、分层换装拆件、动作与互动动画制作、美术审查及前端渲染接线的画师、开发者与 Coding Agent。  
-> **关联文档**：[`docs/ASSET-GENERATION-GUIDE.md`](ASSET-GENERATION-GUIDE.md)（用户/贡献者接入指南）｜[`docs/ARCHITECTURE.md`](ARCHITECTURE.md)｜[`docs/ROADMAP-AND-PUBLIC-RELEASE-PLAN.md`](ROADMAP-AND-PUBLIC-RELEASE-PLAN.md)
+> **关联文档**：[`docs/ASSET-GENERATION-GUIDE.md`](ASSET-GENERATION-GUIDE.md)（用户/贡献者接入指南）｜[`docs/ARCHITECTURE.md`](ARCHITECTURE.md)｜[`docs/archive/ROADMAP-AND-PUBLIC-RELEASE-PLAN-v0.9.9.md`](archive/ROADMAP-AND-PUBLIC-RELEASE-PLAN-v0.9.9.md)
 
 ---
 
