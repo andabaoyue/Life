@@ -5,13 +5,31 @@
 
 ---
 
-## [Unreleased] - 2026-12-13
+## [Unreleased] - 2026-12-22
 
-> **覆盖 2026-12-03 19:47 ~ 2026-12-13 09:37 共 29 笔实质提交**（含 12-13 补修主动搭话自锁与 `v2.2.3-c` 批 1/2 落地及 P2 加固）。
-> 这一段的提交前缀在 `v2.2.3`、`v2.2.3-c`、`v2.2.2` 与 `proactive` 之间来回跳：立绘线走 `v2.2.3`，
-> 触发溯源门禁走 `v2.2.3-c`，收尾两笔走 `v2.2.2`，主动搭话热修走 `proactive`。**如实记录这个不一致**——它不影响代码，
-> 但会让后来按前缀数版本的人算错，所以不在这里替它"统一"。
-> 包版本号仍为 `2.2.2`（三段 SemVer 铁律不变）。
+> **覆盖 2026-12-03 19:47 ~ 2026-12-22 实质提交**（含 `v2.2.3-c`、Phase 0A、以及 `v3.0` 前置崩溃恢复修复与记忆二期校准）。
+> 这一段的提交前缀在 `v2.2.3`、`v2.2.3-c`、`v2.2.2`、`proactive` 与 `v3.0` 之间演进，如实记录；包版本号仍为 `2.2.2`（三段 SemVer 铁律不变）。
+
+### 🧠 `v3.0` 类脑记忆二期校准（A1 / A3 / B1 / B2）与崩溃恢复幂等修复（2026-12-22）
+
+> **样本诚实声明**：基于 2026-12-22 本机只读实测（累计关窗 13 窗，M1–M5 通电后有效样本 6–7 窗，未满 8 窗下限，经用户显式拍板提前解锁 `v3.0`）；以下实测衍生阈值属首轮暂定初值，A3 三个参数属有界工程启发初值。
+
+- **Batch 0 · 崩溃恢复分支幂等与张力/快照补齐**：
+  - `src/brain-window-pipeline.js` 抽离纯辅助函数 `computeWindowTensionMetrics()` 供正常关窗与崩溃恢复分支同源共用；崩溃恢复分支新增双重幂等守卫（① 已有 `internal_regulation_snapshot` 时整块跳过防双算与重复写盘；② 崩在 `updateOnWindowClose().save()` 与 `append` 之间、缺失快照但 `history` 已含 `window_close_N` 时，仅补写快照不再重复 `updateOnWindowClose`；③ 两者皆无时从归档载荷 `events/verifiedEvidence/segments` 重算本窗 `lastWindowTension`、先捕获 `allostasis` 摘要再结算并补写快照）；配套 `test/v30-crash-recovery-idempotency.test.js`（**10 项**）。
+- **Batch 1 · A1 事件边界分割（EST）**：
+  - `src/memory-dynamics.js` 新增纯函数 `computeWindowTimingStats()` 与 `detectEventBoundary()`，严格基于消息时间戳 `t`（绝不使用关窗落盘时刻 `windows[].at`）：`interWindowGapHours >= 24` 或 `maxIntraWindowGapHours >= 72`（取自 W7–W13 `P75 = 71.55h`），辅以 `indexCues` 概念集合 Jaccard 距离 `>= 0.85`（6 词允许至多 1 个泛词重合；任一窗缺 cues 时安全回退为纯时间断裂判据；明确为锚词代理指标非主题分布 JS 散度）；
+  - `src/engram-graph.js` 新增只读 `getWindowConcepts(windowNo)`（守 C3 停用态隔离）；`src/memory.js` 跨事件边界阻断 `recordTemporalLink`（独立于 M5 开关）；`src/brain-window-pipeline.js` 正常关窗接入 A1，边界抑制严格仅作用于 `N-1` 且受 `protectedWindows` 与 M5 开关门控。
+- **Batch 1 · A3 星形胶质多日待命痕迹（`slowTrace`）**：
+  - `SLOW_TRACE_DEFAULTS`（`strength=0.12 / halfLifeDays=7 / minEffectiveGain=0.005`，标注有界工程启发初值）；`memory.js` 仅在 STC 启用时按双分支稀疏峰值门控挂载——非连锁窗口高原始显著性（`!forwardSensitized && rawSalience >= 0.30`），或即使处于连锁态仍达极端双高峰值（`windowTension >= 0.85 && |gapSurprise| >= 1.5`）（并同步修复 `memory.js` 与 `path-dependency.js` 首窗误把 `lastSensitizedWindow = 0` 判为前向敏化的边界缺陷）；`reactivate()` 跨窗首次提取按 7 天半衰期一次性消耗写入有界 `slowTraceBoost`（封顶 `0.12`），严守 D-23 绝不窗内改 `tier`、不额外增加 `retrievalCount`，旧快照缺字段 100% 向下兼容。
+- **Batch 1 · B1 对数阻尼有效衰减率与双端同源校准**：
+  - `computeEngramDecay()` 新增对数阻尼 `λ_eff = λ / (1 + κ·ln(1+n))`；`DEFAULT_DYNAMICS_CONFIG` 既有键值一字不变（`decayRateKappa: 0` 保旧单测与 D-011 零回归）；
+  - 新增 `CALIBRATED_DYNAMICS_V30`（`beta: 0.08, decayRateKappa: 0.10`，基于真机 W1–W13 13 痕重算标定：`n=0` 与旧曲线一致、W1/W2 旧高 `n` 痕不抬高、长窗召回衰减更平缓且不永久饱和）与同源 helper `resolveCalibratedDynamicsConfig()`，统一贯通 `src/brain.js`、`src/path-dependency.js` 回放以及 `src/memory.js`（封堵 `load()` 与 `setMemoryDynamicsEnabled()` 恢复旧快照时被旧 `beta: 0.15` 覆盖的冷启动/热切暗坑）；
+  - **已知边界（Replay 与 `selfNotes` 联动）**：`path-dependency.js` 回放严格同源 B1 参数（`beta / decayRateKappa`）与首窗敏化守卫，其 `memory_window` 合成事件不重现 A1 事件边界与 A3 `slowTrace`；`src/memory-self-notes.js` 复用 `engramManager.config`，`n = 0` 的便签衰减值 100% 不变，`n >= 1` 的曾唤回便签相对旧 `0.15 / 0` 配置略加快衰减（与主印痕 `0.08 / 0.10` 不抬高旧痕口径一致）。
+- **Batch 1 · B2 睡眠巩固新旧双 pass 分名额**：
+  - `consolidateByDream()` 改为不相交近窗（`createdWindow >= win - 2`）/ 远窗双池配额：近窗优先、远窗保底 1 席（`topN >= 2` 且远窗非空）、互为回补，返回 `{ consolidated, recentConsolidated, remoteConsolidated, skipped }`，全程零新建图谱边（守 D-26）。
+- **实测裁剪与保持不变项**：
+  - 裁剪 **B3（`derived` 边 + 串行抑制）**（18 天 `hop2Associative` 仅 3 次，暂属过度设计）；整条砍掉 **B2 Pass A 建边**（避免借梦推高未共同召回边违背 D-26）与 **多版本情绪标签**（无检索链路不造死字段）；**M1–M5 既有常量**（`rifRecoveryPerWindow / MAX_ACTIVE_SCHEMAS / DRAFT_ELIGIBILITY_TTL_WINDOWS / MAX_CONCEPTS / captureBoost cap`）因缺乏支撑分布全部维持现值不动。
+- **回归门禁**：配套 `test/v30-memory-phase2.test.js`（**25 项**，覆盖 A1/A3/B1/B2 正反例、热切与冷启动重载、Replay 同源、`selfNotes` 联动、前缀缓存逐字节恒等与 C3 隔离）。
 
 ### 🛡️ `v2.2.3-c`（批 1 + 批 2）：`turnProvenance` 触发溯源污点门禁与确认弹窗恒显触发者（2026-12-13）
 

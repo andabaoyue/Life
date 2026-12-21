@@ -3,7 +3,7 @@ const path = require('path');
 const { writeJsonAtomic } = require('./atomic');
 const { DeferredWriter } = require('./deferred-writer');
 const { migrate } = require('./migration');
-const { computeEngramDecay, computeEncodingSalience, DEFAULT_DYNAMICS_CONFIG } = require('./memory-dynamics');
+const { computeEngramDecay, computeEncodingSalience, DEFAULT_DYNAMICS_CONFIG, SLOW_TRACE_DEFAULTS } = require('./memory-dynamics');
 const { ENGRAM_TIERS } = require('./experiment-types');
 const { EngramGraph } = require('./engram-graph');
 const selfNotesStore = require('./memory-self-notes');
@@ -330,6 +330,10 @@ class Memory {
         const merged = { ...(this.opts.engramConfig || {}) };
         if (Number.isFinite(engramOpts.activeThreshold)) merged.activeThreshold = engramOpts.activeThreshold;
         if (Number.isFinite(engramOpts.fadingMaxChars)) merged.fadingMaxChars = engramOpts.fadingMaxChars;
+        if (Number.isFinite(engramOpts.beta)) merged.beta = engramOpts.beta;
+        if (Number.isFinite(engramOpts.decayRateKappa)) merged.decayRateKappa = engramOpts.decayRateKappa;
+        if (Number.isFinite(engramOpts.dreamRecentWindowSpan)) merged.dreamRecentWindowSpan = engramOpts.dreamRecentWindowSpan;
+        if (Number.isFinite(engramOpts.slowTraceBoostCap)) merged.slowTraceBoostCap = engramOpts.slowTraceBoostCap;
         this.opts.engramConfig = merged;
       }
       if (!this.engramManager) {
@@ -337,6 +341,10 @@ class Memory {
         this.engramManager = new EngramTraceManager(this.opts.engramConfig);
         if (this.data && this.data.engrams) {
           this.engramManager.restoreFromSnapshot(this.data.engrams);
+          // 防旧快照中的 beta: 0.15 覆盖新传入的 v3.0 校准参数
+          if (this.opts.engramConfig) {
+            this.engramManager.config = { ...this.engramManager.config, ...this.opts.engramConfig };
+          }
         }
       } else if (engramOpts && typeof engramOpts === 'object') {
         this.engramManager.config = {
@@ -553,6 +561,11 @@ class Memory {
         .slice(-OBSERVED_NOTE_MAX_QUEUE);
       if (this.engramManager && this.data && this.data.engrams) {
         this.engramManager.restoreFromSnapshot(this.data.engrams);
+        // 防磁盘旧快照中的 beta: 0.15 在冷启动重载时覆盖显式传入的 engramConfig 校准参数
+        if (this.opts.engramConfig && typeof this.opts.engramConfig === 'object') {
+          this.engramManager.config = { ...this.engramManager.config, ...this.opts.engramConfig };
+          this.fadingMaxChars = this.engramManager.config.fadingMaxChars;
+        }
       }
     } catch (migErr) {
       // P1-#3: 迁移失败（如版本高于程序版本）——备份受损现场为 .bak，绝不静默清空覆写
@@ -1925,14 +1938,30 @@ class Memory {
         let salienceBonus = 0.1;
         let awakeTaggedWindow = null;
         let forwardSensitized = false;
+        let slowTrace = null;
         if (this.isSynapticTaggingCaptureActive) {
-          forwardSensitized = this.data.lastSensitizedWindow === (closedWindowNo - 1);
+          forwardSensitized = closedWindowNo > 1 && this.data.lastSensitizedWindow === (closedWindowNo - 1);
+          const encSignals = (opts && opts.encodingSignals) || {};
           salienceBonus = computeEncodingSalience({
-            ...((opts && opts.encodingSignals) || {}),
+            ...encSignals,
             forwardSensitized
           });
           if (salienceBonus >= 0.25) {
             awakeTaggedWindow = closedWindowNo;
+          }
+          // v3.0 A3：稀疏峰值门控——
+          // ① 非连锁窗口达到高原始显著性（rawSalience >= 0.30）；
+          // ② 极端双高峰值（windowTension >= 0.85 且 |gapSurprise| >= 1.5），即使处于连锁态也允许触发。
+          const rawSalience = computeEncodingSalience({ ...encSignals, forwardSensitized: false });
+          const isPeakSlowTrace = (!forwardSensitized && rawSalience >= 0.30)
+            || (Number.isFinite(encSignals.windowTension) && encSignals.windowTension >= 0.85
+                && Number.isFinite(encSignals.gapSurprise) && Math.abs(encSignals.gapSurprise) >= 1.5);
+          if (isPeakSlowTrace) {
+            slowTrace = {
+              strength: SLOW_TRACE_DEFAULTS.strength,
+              halfLifeDays: SLOW_TRACE_DEFAULTS.halfLifeDays,
+              createdAt: Number.isFinite(opts && opts.now) ? opts.now : Date.now()
+            };
           }
         }
         const newTrace = this.engramManager.registerTrace({
@@ -1940,6 +1969,7 @@ class Memory {
           createdWindow: closedWindowNo,
           salienceBonus,
           awakeTaggedWindow,
+          slowTrace,
           contentRef: String(summaryText).slice(0, 100)
         });
         this.data.lastRegisteredWindow = closedWindowNo;
@@ -1953,7 +1983,10 @@ class Memory {
           }
           this.data.lastSensitizedWindow = closedWindowNo;
         }
+        // v3.0 A1：跨事件边界阻断时间邻接边（Pu et al. 2022 边界重置时间上下文，独立于 M5 开关）
+        const isEventBoundary = Boolean(opts && opts.eventBoundary && opts.eventBoundary.isBoundary === true);
         if (
+          !isEventBoundary &&
           this.isSynapticTaggingCaptureActive &&
           (salienceBonus >= 0.25 || forwardSensitized) &&
           this.isEngramGraphActive &&

@@ -1,7 +1,7 @@
 # 测试清单（Test Inventory）
 
 > 本文件承接原 README.md 的「测试」一节，**正文一个字未改**。
-> 为什么搬出来：README 是给人看门面的，共 177 个已标项数套件（连同自门禁合计 179 个测试文件）的逐条说明只有开发者会读。
+> 为什么搬出来：README 是给人看门面的，共 179 个已标项数套件（连同自门禁合计 181 个测试文件）的逐条说明只有开发者会读。
 >
 > `test/docs.test.js` 与 `tools/release-check.js` 会读本文件的 ## 测试 代码块，
 > 核对每个套件声明的项数是否等于实际跑出来的项数 —— 这条门禁仍然生效，只是换了文件。
@@ -224,6 +224,8 @@ node test/chat-window-stability.test.js # 9 项：对话独立窗 Win11/125% DPI
 node test/asset-check.test.js # 5 项：启动资源完整性检查器（真实仓库全量 160×200 素体/表情/动作/FX/道具与衣柜双层拆图校验、缺失 base_pixel_chibi.png 告警并置 hasLayers=false、缺失单个 fx/props 不静默、缺失双层头发 frontFile/backFile 告警、缺失兜底 pet.png 告警）
 node test/v31-track-a-memory-stats-health.test.js # 15 项：v3.1 轨道 A 纯只读静默空转与归属纯度体检门禁（tools/memory-stats.js 第 7 块 healthAudit：indexCuesAudit 五态互斥拆分与重复窗号取末条去重/subsystems 四大子系统计数·均值·流转率精确手算/visitorPurity 洁净样本与 OBSERVATION 不误判/归档侧与 self-ledger.json 双源访客冒充 USER 证据必检出及跨窗同 ID 防误判/全空目录 NOT_FOUND 与合法空数组 null 零 NaN/无访客报 NO_VISITOR_DATA/坏 JSONL 行与坏 JSON 容错/5 哨兵串零正文泄露/6 文件 mtime+SHA-256 严格只读且不读坏 internal-regulation.json/既有 1–6 块零回归/CLI --self-test·--json·第 7 段端到端/零写盘 API 与最小依赖/无主观评判词守卫）
 node test/v3x-memory-overview-ui.test.js # 15 项：v3.x Phase 0A 设置页「我的记忆」只读全量视图门禁（复用 observationSnapshot 零双口径漂移/schemas 四态与 promptVisible>=2 阈值/expectations 水位·lexicon·relationalAnchors 零内部标量投影/visitors.json 脱离 peerVisitorStore 纯只读直读与 9 字段白名单/token·tokenHash·credentialRef·secret 负对照零泄露/mtime+SHA-256 严格零写盘且零触发 save 与 touchLastSeen/brain=null 与坏 JSON 兜底/ipcGuard SEC-01 与保留旧通道/D-005 纯只读 4 子标签与零 innerHTML/i18n 双语成对/3 项变异捕获）
+node test/v30-crash-recovery-idempotency.test.js # 10 项：v3.0 Batch 0 崩溃恢复分支幂等与张力快照补齐回归（缺失 internal_regulation_snapshot 时从归档载荷重算本窗 lastWindowTension 绝不沿用上一窗旧值并先捕 allostasis 再清零 lastSurprise/已有快照时整块跳过 updateOnWindowClose 与 append 防止 interactionDensity 二次减半与重复写盘/update 与 append 之间崩溃时凭 history.trigger===window_close_N 第二幂等锚仅补写快照不重复 update/internalRegulation 禁用与 baseline 严格零写入/正常关窗复用同源 computeWindowTensionMetrics 零回归）
+node test/v30-memory-phase2.test.js # 25 项：v3.0 Batch 1 类脑记忆二期校准回归（A1 纯消息 t 口径事件边界与 24h/72h/Jaccard>=0.85 及缺 cues 回退·跨边界断时间边独立于 M5·仅抑 N-1 与 protectedWindows 豁免/A3 STC 门控稀疏非连锁峰值 slowTrace·同窗不耗·跨窗 7 天半衰期一次性消耗且 D-23 不改 tier·旧快照兼容/B1 默认值不动与校准组 0.08/0.10 对数阻尼·热切与冷启动防旧快照覆写·path-dependency 同源·selfNotes 联动/B2 睡眠近窗优先与远窗保底 1 席分名额·零建图谱边·d26 零回归/前缀缓存逐字节恒等与 EngramGraph.getWindowConcepts C3 隔离）
 node test/docs.test.js           # 它负责数上面几个的数字，所以不给它自己标项数
 node test/gate-selfcheck.test.js  # 同理：门禁自检，不标项数（只断言 docs.test.js 的调度层设计，不重跑全仓）
 ```

@@ -1,17 +1,17 @@
 # Life（初澜）统一更新计划（唯一权威路线）
 
-> **更新时间**：2026-12-15（基线：私库 `d6c9e20` / 公库 `758bc5b`）
+> **更新时间**：2026-12-22（`v3.0` 已落地，下阶段焦点切换至 **`v3.1` 多主体交互记忆归属 + 源监控**）
 > **定位**：本项目**唯一权威的「未完成且计划推进」总控路线**，取代此前分散的历史清单（原 `PENDING-TASKS.md` 与 `ROADMAP-AND-PUBLIC-RELEASE-PLAN.md` 已原貌归档至 `docs/archive/`）。
-> **实测数据锚点（2026-12-15 当场只读采集）**：第 **11** 窗进行中（`67 / 100` 轮，`totalTurns = 862`，累计自然关窗 `10` 窗）；访客真实交互 `acha: 232 / hajimi: 33`（归档 `W7–W10` 访客事件 236 条、`USER` 证据违规 `0`）；`expectations` 已满 **`10 / 10`** 全局 FIFO 上限（`open: 7`）；`indexCues` 非空 `3` 窗（`W8–W10`），`hop2Associative.eventCount = 0`；`metabolicTrend.sampleCount = 5 / 30`。
+> **实测数据锚点（2026-12-22 只读采集）**：第 **14** 窗进行中（`5 / 100` 轮，`totalTurns = 1100`，累计自然关窗 `13` 窗）；M1–M5 通电后有效样本 `6–7` 窗（`indexCues` 覆盖 `W8–W13` 6 窗 / `concepts = 34`），`hop2Associative.eventCount = 3`；用户已显式拍板提前解锁并完成 `v3.0`（Batch 0 崩溃恢复幂等修复 + Batch 1 A1/A3/B1/B2 校准）。
 > **已完成全史**：见 [`docs/COMPLETED-HISTORY.md`](COMPLETED-HISTORY.md)；逐版明细见 [`CHANGELOG.md`](../CHANGELOG.md) 与 [`docs/VERSION-HISTORY.md`](VERSION-HISTORY.md)。
 
 ---
 
-## 一、总控节奏与采数期硬纪律
+## 一、总控节奏与当前焦点
 
-当前项目处于 **`W11–W18` 自然采数期**：
-- **严禁在采数期改动记忆核心运行时**（不改 `src/memory*.js`、`src/brain*.js`、`src/engram-graph.js`、`src/persona.js`、`src/config.js` 的关窗骨架、衰减参数或代谢口径，不刷轮次凑数），以保护 `v3.0` 与 `v2.3` 的真机分布有效性；
-- **演进硬顺序**：`采数期自然运行与真机验收` → **`v3.0` 记忆二期校准** → **`v3.1` 多主体记忆与源监控（先建免疫系统）** → **`v3.x` Phase 2 受控出站底座（原生本地只读 + 原生 Tool Calling + 异步 MCP Client）** → **`v3.x` Phase 3 外勤工作台侧边栏**。
+- **`v3.0` 已于 2026-12-22 完成落地**（Batch 0 崩溃恢复幂等防双算 + Batch 1 A1/A3/B1/B2 校准；B3 / B2 Pass A 建边 / 多版本情绪标签按实测裁剪或延后，M1–M5 既有常量保持不动）；
+- **当前核心推进焦点**：**`v3.1` 多主体交互记忆归属 + 记忆层源监控（先建免疫系统）**；
+- **演进硬顺序**：~~`v3.0` 记忆二期校准（已落地）~~ → **`v3.1` 多主体记忆与源监控（当前焦点）** → **`v3.x` Phase 2 受控出站底座（原生本地只读 + 原生 Tool Calling + 异步 MCP Client）** → **`v3.x` Phase 3 外勤工作台侧边栏**（同时继续自然积累 `v2.3` Batch 3 的 30 窗代谢样本）。
 
 ---
 
@@ -27,17 +27,16 @@
 
 ---
 
-## 三、梯队 1：核心记忆与主体演进主线（待 `v3.0` 采数达标后按序推进）
+## 三、梯队 1：核心记忆与主体演进主线（`v3.0` 已落地，当前焦点切至 `v3.1`）
 
-### 1.1 `v3.0` 类脑记忆架构二期 + 首轮参数校准
-- **解锁门禁**（均用 `node tools/memory-stats.js` 当场核对）：M1–M5 实际通电后新增关窗 **≥ 8–15 窗**（当前 `4` 窗，含新 `indexCues` `3` 窗）、`indexedWindowCount > 0`、`hop2Associative.eventCount > 0`（当前 `0`）、`schemas.total > 0`、`totalTraces > 0`。
-- **核心交付**：
-  - 依据真机分布校准 M1–M5 常量，落地 A1 事件边界分割（EST）、A3 星形胶质 `slow_trace`、B1 降有效衰减率、B3 `derived` 边与 B2 睡眠分 pass；
-  - 顺手修补 `src/brain-window-pipeline.js` 崩溃恢复分支的 2 处上游数据遗漏（补归档 `internal_regulation_snapshot`、补透传 `lastWindowTension`）。
-- **私库详案**：`docs/agent/plans/PLAN-v3.0-memory-phase2.md`。
+### 1.1 ✅ `v3.0` 类脑记忆架构二期 + 首轮参数校准（已于 2026-12-22 落地）
+- **实测落地摘要**：经用户拍板在 6–7 窗有效样本基础上提前解锁，拆两批独立验收落地：
+  - **Batch 0**：修复 `src/brain-window-pipeline.js` 崩溃恢复分支的幂等双算风险、张力遗漏与 `internal_regulation_snapshot` 漏归档（`test/v30-crash-recovery-idempotency.test.js`，9 项）；
+  - **Batch 1**：落地 A1 纯消息 `t` 口径事件边界分割、A3 有界工程启发 `slowTrace`、B1 对数阻尼与 `0.08 / 0.10` 双端同源校准（含热切与冷启动防旧快照覆写）、B2 睡眠新旧双 pass 分名额零建边（`test/v30-memory-phase2.test.js`，25 项）；按实测裁剪 B3 / B2 Pass A 建边 / 多版本情绪标签，M1–M5 既有常量保持不动。
+- **私库详案**：`docs/agent/plans/PLAN-v3.0-memory-phase2.md`、`docs/agent/plans/PLAN-v3.0-execution.md`。
 
-### 1.2 `v3.1` 多主体交互记忆归属 + 记忆层源监控（`v3.x` Phase 1：先建免疫系统）
-- **解锁前置**：`v3.0` 首轮参数校准稳定。
+### 1.2 🎯 `v3.1` 多主体交互记忆归属 + 记忆层源监控（当前焦点，`v3.x` Phase 1：先建免疫系统）
+- **解锁前置**：`v3.0` 已落地，可进入施工准备与真机稳定性观察。
 - **已锁定口径**（2026-12-15 终版拍板）：
   - **对象平等分桶**：`expectations` / `relationalAnchors` / `schemas` / `lexicon` 引入 `'owner' | 'visitor:<peerId>' | 'shared'` 独立分桶配额（彻底解决当前 `expectations` `10/10` 满载跨主体挤出；旧档无 `participant` 的非 `world_context` 图式统一归 `'owner'`；`expectations` 全部归具体参与者不留 `shared`）；
   - **护缓存防泄露静动双层投影**：共享主干留 `systemText()` 窗内逐字节恒等，参与者专属条目按当前发言人瞬时投影进当轮尾部 `dynamicBody`；访客重逢感复用 `visitors.json` 的 `lastSeenAt` 做轻量重逢行（不拆 `AllostasisPrior`）；

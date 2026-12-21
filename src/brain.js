@@ -22,6 +22,7 @@ const { buildGenerationContext, collectPromptHashes } = require('./experiment-me
 const { TelemetryTracker } = require('./brain-telemetry');
 const { AutonomousDraftService } = require('./brain-autonomous-draft');
 const { WindowClosingPipeline, summarySegmentPlan } = require('./brain-window-pipeline');
+const { resolveCalibratedDynamicsConfig } = require('./memory-dynamics');
 
 const SUMMARY_SYS =
   '你是对话记忆整理助手。请对当前窗口的对话进行「5×20 分段归档 + 窗口综合（Window Synthesis）」结构化总结。'
@@ -642,7 +643,7 @@ class Brain {
     const c = cfg || {};
     const mods = (this.currentWindowSnapshot && this.currentWindowSnapshot.modules) || c.experimentModules || {};
     return {
-      ...(c.engramConfig && typeof c.engramConfig === 'object' ? c.engramConfig : {}),
+      ...resolveCalibratedDynamicsConfig(c.engramConfig),
       activeThreshold: c.memoryActiveThreshold !== undefined
         ? c.memoryActiveThreshold
         : DEFAULTS.memoryActiveThreshold,

@@ -49,7 +49,7 @@ const { InternalRegulationManager } = require('./internal-regulation');
 const { BehaviorScheduler } = require('./behavior-scheduler');
 const { SubjectState } = require('./subject-state');
 const { evaluateAttentionGate } = require('./attention-gate');
-const { EngramTraceManager, computeEncodingSalience } = require('./memory-dynamics');
+const { EngramTraceManager, computeEncodingSalience, resolveCalibratedDynamicsConfig } = require('./memory-dynamics');
 
 function sha256(text) {
   return crypto.createHash('sha256').update(String(text || ''), 'utf8').digest('hex');
@@ -614,7 +614,7 @@ function runPathDependencyExperiment(options = {}) {
     const stcEnabled = Boolean(effectiveCfg.experimentModules?.synapticTaggingCapture);
     const engramManager = dynamicsEnabled
       ? new EngramTraceManager({
-          ...(effectiveCfg.engramConfig || {}),
+          ...resolveCalibratedDynamicsConfig(effectiveCfg.engramConfig),
           synapticTaggingCapture: stcEnabled
         })
       : null;
@@ -655,7 +655,7 @@ function runPathDependencyExperiment(options = {}) {
           let salienceBonus = 0.1;
           let awakeTaggedWindow = null;
           if (stcEnabled) {
-            const forwardSensitized = lastSensitizedWindow === (winNo - 1);
+            const forwardSensitized = winNo > 1 && lastSensitizedWindow === (winNo - 1);
             salienceBonus = computeEncodingSalience({ ...signals, forwardSensitized });
             if (salienceBonus >= 0.25) awakeTaggedWindow = winNo;
           }

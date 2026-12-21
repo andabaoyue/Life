@@ -49,8 +49,148 @@ const DEFAULT_DYNAMICS_CONFIG = Object.freeze({
   //     实测（真实数据）：5 段小结全被截成 63 字，其中一段原文 5168 字。
   //     60 字连一句完整的话都放不下，读起来是**断句碎片**而不是「渐褪」。
   //     300 字 ≈ 5~6 条核心事实，才是一次真正的「印象速写」。
-  fadingMaxChars: 60
+  fadingMaxChars: 60,
+  // v3.0 B1：提取降有效衰减率对数阻尼系数（默认 0 保既有单测与 D-011 零回归）
+  decayRateKappa: 0,
+  // v3.0 A3：星形胶质多日痕迹消耗增益封顶（有界工程启发初值）
+  slowTraceBoostCap: 0.12,
+  // v3.0 B2：睡眠双 pass 近窗跨度（createdWindow >= win - 2，含本窗及前 2 窗）
+  dreamRecentWindowSpan: 2
 });
+
+/**
+ * v3.0 首轮真机校准参数组（2026-12-22 实测 13 窗 / W1-W13 印痕重算标定）。
+ * - 实测背景：100 轮窗口下旧印痕 retrievalCount 普遍达 7-8，且 W8-W13 初始强度 s0=0.82-0.85；
+ * - 采用对数阻尼 λ_eff = λ / (1 + κ·ln(1+n)) + beta=0.08 / kappa=0.10：
+ *   n=0 与旧曲线完全一致；W1/W2 旧高 n 痕不抬高（0.3544→0.3530 / 0.3739→0.3705），
+ *   长窗召回仍保持单调更平缓衰减且不致永久饱和。
+ * - 注：仅在程序/实验口径启用（Brain 与 PathDependency 共用），非用户配置文件键。
+ */
+const CALIBRATED_DYNAMICS_V30 = Object.freeze({
+  beta: 0.08,
+  decayRateKappa: 0.10
+});
+
+function resolveCalibratedDynamicsConfig(overrides = {}) {
+  const o = (overrides && typeof overrides === 'object') ? overrides : {};
+  return {
+    ...CALIBRATED_DYNAMICS_V30,
+    ...o,
+    beta: Number.isFinite(Number(o.beta)) ? Number(o.beta) : CALIBRATED_DYNAMICS_V30.beta,
+    decayRateKappa: Number.isFinite(Number(o.decayRateKappa))
+      ? Math.max(0, Number(o.decayRateKappa))
+      : CALIBRATED_DYNAMICS_V30.decayRateKappa
+  };
+}
+
+// v3.0 A3 星形胶质多日待命痕迹（Dewa et al. 2025）：
+// 三个数值均为【有界工程启发初值】（本机截至 2026-12-22 hop2 仅 3 次，尚无多日二次唤醒衰减分布，待后续校准）。
+const SLOW_TRACE_DEFAULTS = Object.freeze({
+  strength: 0.12,
+  halfLifeDays: 7,
+  minEffectiveGain: 0.005
+});
+
+// v3.0 A1 事件边界判定默认阈值（基于消息时间戳 t，绝不使用 windows[].at）：
+// - interWindowGapHours=24：交界处真实跨天停聊（避开 100 轮满窗 30 秒连续聊天误断）
+// - intraWindowMaxGapHours=72：取自 2026-12-22 实测 W7-W13 窗内最大停聊 P75=71.55h（7 窗样本暂定初值）
+// - conceptJaccardThreshold=0.85：6 个 indexCues 容忍至多 1 个泛词重合（1-1/11=0.909）；
+//   诚实说明：indexCues 是检索锚词集合代理指标，非严格主题分布 JS 散度。
+const EVENT_BOUNDARY_DEFAULTS = Object.freeze({
+  interWindowGapHours: 24,
+  intraWindowMaxGapHours: 72,
+  conceptJaccardThreshold: 0.85
+});
+
+/**
+ * v3.0 A1：基于消息时间戳 t 计算本窗时间间隔统计（纯函数，绝不使用 windows[].at）。
+ */
+function computeWindowTimingStats(activeItems = [], prevWindowLastEventAt = null) {
+  const list = Array.isArray(activeItems) ? activeItems : [];
+  const realItems = list.filter((m) => m && !m.bridge && !m.synthetic && Number.isFinite(Number(m.t)));
+  const allTs = realItems.map((m) => Number(m.t)).sort((a, b) => a - b);
+  const userTs = realItems
+    .filter((m) => m.role === 'user')
+    .map((m) => Number(m.t))
+    .sort((a, b) => a - b);
+
+  const interWindowGapHours = (Number.isFinite(Number(prevWindowLastEventAt)) && userTs.length > 0)
+    ? Number((Math.max(0, userTs[0] - Number(prevWindowLastEventAt)) / 3600000).toFixed(4))
+    : null;
+
+  let maxIntraWindowGapHours = 0;
+  for (let i = 1; i < userTs.length; i++) {
+    const gapH = Math.max(0, userTs[i] - userTs[i - 1]) / 3600000;
+    if (gapH > maxIntraWindowGapHours) maxIntraWindowGapHours = gapH;
+  }
+  maxIntraWindowGapHours = Number(maxIntraWindowGapHours.toFixed(4));
+
+  const windowSpanHours = allTs.length >= 2
+    ? Number((Math.max(0, allTs[allTs.length - 1] - allTs[0]) / 3600000).toFixed(4))
+    : 0;
+
+  return { interWindowGapHours, maxIntraWindowGapHours, windowSpanHours };
+}
+
+/**
+ * v3.0 A1：事件边界判定纯函数（时间断裂为主判据，indexCues 概念集合 Jaccard 距离为辅助门槛）。
+ */
+function detectEventBoundary(input = {}, thresholds = EVENT_BOUNDARY_DEFAULTS) {
+  const th = { ...EVENT_BOUNDARY_DEFAULTS, ...(thresholds && typeof thresholds === 'object' ? thresholds : {}) };
+  const interWindowGapHours = (input && input.interWindowGapHours !== null && input.interWindowGapHours !== undefined && Number.isFinite(Number(input.interWindowGapHours)))
+    ? Number(input.interWindowGapHours)
+    : null;
+  const maxIntraWindowGapHours = (input && input.maxIntraWindowGapHours !== null && input.maxIntraWindowGapHours !== undefined && Number.isFinite(Number(input.maxIntraWindowGapHours)))
+    ? Number(input.maxIntraWindowGapHours)
+    : null;
+
+  const timeBreak = (interWindowGapHours !== null && interWindowGapHours >= th.interWindowGapHours)
+    || (maxIntraWindowGapHours !== null && maxIntraWindowGapHours >= th.intraWindowMaxGapHours);
+
+  const normSet = (arr) => {
+    const s = new Set();
+    if (!Array.isArray(arr)) return s;
+    for (const raw of arr) {
+      const c = String(raw || '').trim().toLowerCase();
+      if (c) s.add(c);
+    }
+    return s;
+  };
+  const prevSet = normSet(input && input.prevCues);
+  const curSet = normSet(input && input.currentCues);
+
+  let jaccardDistance = null;
+  let topicShift = null;
+  let isBoundary = false;
+  let reason = 'below_time_threshold';
+
+  if (prevSet.size > 0 && curSet.size > 0) {
+    let inter = 0;
+    for (const c of prevSet) {
+      if (curSet.has(c)) inter++;
+    }
+    const union = prevSet.size + curSet.size - inter;
+    jaccardDistance = union > 0 ? Number((1 - inter / union).toFixed(4)) : 0;
+    topicShift = jaccardDistance >= th.conceptJaccardThreshold;
+    isBoundary = Boolean(timeBreak && topicShift);
+    reason = isBoundary
+      ? 'time_and_concept_shift'
+      : (timeBreak ? 'time_only_topic_continuous' : 'below_time_threshold');
+  } else {
+    isBoundary = Boolean(timeBreak);
+    reason = isBoundary ? 'time_break_no_cues' : 'below_time_threshold';
+  }
+
+  return Object.freeze({
+    isBoundary,
+    reason,
+    timeBreak: Boolean(timeBreak),
+    topicShift,
+    jaccardDistance,
+    interWindowGapHours,
+    maxIntraWindowGapHours
+  });
+}
 
 /**
  * 面板 B 徽章：愿望结果三态（V3.1 §2.3 新增维度）
@@ -192,8 +332,27 @@ function computeEngramDecay(trace, currentWindow, config = DEFAULT_DYNAMICS_CONF
   // v2.2.2.2.2 M1：回溯捕获抗衰减增益（有界 [0, 0.16]，与 retrievalCount 严格隔离）
   const useStc = config.synapticTaggingCapture !== false;
   const captureBoost = useStc ? Math.min(0.16, Math.max(0, Number(trace.captureBoost) || 0)) : 0;
-  const numerator = s0 * (1 + beta * Math.log(1 + retrievals)) * (1 + gamma * support) * (1 + captureBoost);
-  const denominator = Math.pow(1 + lambda * deltaW, alpha);
+  // v3.0 A3：星形胶质多日待命痕迹消耗增益（受 STC 开关门控，有界 [0, slowTraceBoostCap]）
+  const slowCap = Math.max(0, Number.isFinite(Number(config.slowTraceBoostCap))
+    ? Number(config.slowTraceBoostCap)
+    : DEFAULT_DYNAMICS_CONFIG.slowTraceBoostCap);
+  const slowTraceBoost = useStc
+    ? Math.min(slowCap, Math.max(0, Number(trace.slowTraceBoost) || 0))
+    : 0;
+  // v3.0 B1：对数阻尼有效衰减率 λ_eff = λ / (1 + κ·ln(1+n))；κ=0 时与旧公式位级等价
+  const rawKappa = config && Number.isFinite(Number(config.decayRateKappa))
+    ? Number(config.decayRateKappa)
+    : DEFAULT_DYNAMICS_CONFIG.decayRateKappa;
+  const kappa = Math.max(0, rawKappa);
+  const lambdaEff = kappa > 0
+    ? lambda / (1 + kappa * Math.log(1 + retrievals))
+    : lambda;
+  const numerator = s0
+    * (1 + beta * Math.log(1 + retrievals))
+    * (1 + gamma * support)
+    * (1 + captureBoost)
+    * (1 + slowTraceBoost);
+  const denominator = Math.pow(1 + lambdaEff * deltaW, alpha);
   const rawStrength = numerator / denominator;
   const baseDecayed = Math.min(1.0, Math.max(0.0, Number(rawStrength.toFixed(4))));
   // v2.2.2.2.2 M5 + A2：前摄干扰温和抑制门（锚点纯函数按窗口自发消退，有界 [0.50, 1.0]，不删历史）
@@ -245,6 +404,24 @@ class EngramTraceManager {
     const createdWindow = opts.createdWindow || opts.sourceWindowNo || 1;
     const initialStrength = calculateInitialStrength(opts, this.config);
 
+    // v3.0 A3：可选挂载星形胶质多日待命痕迹（内部记账，严禁入 Prompt；旧快照缺省安全视为 null / 0）
+    let slowTrace = null;
+    if (opts.slowTrace && typeof opts.slowTrace === 'object') {
+      const stStr = Number(opts.slowTrace.strength);
+      const stHalf = Number(opts.slowTrace.halfLifeDays);
+      const stAt = Number(opts.slowTrace.createdAt);
+      if (Number.isFinite(stStr) && stStr > 0 && Number.isFinite(stHalf) && stHalf > 0 && Number.isFinite(stAt)) {
+        const cap = this.config.slowTraceBoostCap ?? DEFAULT_DYNAMICS_CONFIG.slowTraceBoostCap;
+        slowTrace = {
+          strength: Number(Math.min(cap, stStr).toFixed(4)),
+          halfLifeDays: stHalf,
+          createdAt: stAt,
+          consumed: false,
+          consumedWindow: null
+        };
+      }
+    }
+
     const trace = {
       traceId,
       sourceWindowNo: opts.sourceWindowNo || createdWindow,
@@ -261,6 +438,9 @@ class EngramTraceManager {
       captureBoost: 0,
       lastCapturedWindow: null,
       awakeTaggedWindow: Number.isFinite(opts.awakeTaggedWindow) ? opts.awakeTaggedWindow : null,
+      // v3.0 A3：星形胶质多日痕迹记账字段（严格 subjectAccessible = false）
+      slowTrace,
+      slowTraceBoost: 0,
       suppressionFactor: 1.0,
       lastSuppressedWindow: null,
       tier: initialStrength >= this.config.activeThreshold ? ENGRAM_TIERS.ACTIVE : ENGRAM_TIERS.FADING,
@@ -294,6 +474,10 @@ class EngramTraceManager {
         if (Number.isInteger(w) && w > 0) targetSuppressWindows.add(w);
       }
       for (const w of (Array.isArray(opts.mootWindows) ? opts.mootWindows : [])) {
+        if (Number.isInteger(w) && w > 0) targetSuppressWindows.add(w);
+      }
+      // v3.0 A1：跨事件边界对紧邻上一窗施加温和抑制（仍严格受 M5 开关与 R4 防自抑制兜底约束）
+      for (const w of (Array.isArray(opts.boundaryWindows) ? opts.boundaryWindows : [])) {
         if (Number.isInteger(w) && w > 0) targetSuppressWindows.add(w);
       }
       // R4 最后一道硬兜底：绝不抑制正在关闭的当前窗口自身
@@ -443,7 +627,30 @@ class EngramTraceManager {
           || (Number(b.currentStrength) || 0) - (Number(a.currentStrength) || 0)
           || String(a.traceId).localeCompare(String(b.traceId));
       });
-    const picked = candidates.slice(0, topN);
+    // v3.0 B2：新旧记忆双 pass 分名额（近窗先拿名额、远窗保底 1 席、互为回补，绝不建图谱边）
+    const rawSpan = (opts && opts.recentWindowSpan !== undefined && opts.recentWindowSpan !== null)
+      ? Number(opts.recentWindowSpan)
+      : (this.config.dreamRecentWindowSpan ?? DEFAULT_DYNAMICS_CONFIG.dreamRecentWindowSpan);
+    const recentSpan = (Number.isInteger(rawSpan) && rawSpan >= 0)
+      ? rawSpan
+      : DEFAULT_DYNAMICS_CONFIG.dreamRecentWindowSpan;
+    const recentCutoff = win - recentSpan;
+    const recentPool = [];
+    const remotePool = [];
+    for (const t of candidates) {
+      const createdW = t.createdWindow ?? t.sourceWindowNo ?? 1;
+      if (createdW >= recentCutoff) {
+        recentPool.push(t);
+      } else {
+        remotePool.push(t);
+      }
+    }
+    const remoteReserve = (topN >= 2 && remotePool.length > 0) ? 1 : 0;
+    const recentQuota = Math.max(0, topN - remoteReserve);
+    const pickedRecent = recentPool.slice(0, recentQuota);
+    const remaining = Math.max(0, topN - pickedRecent.length);
+    const pickedRemote = remotePool.slice(0, remaining);
+    const picked = [...pickedRecent, ...pickedRemote];
     for (const t of picked) {
       this.traces.set(t.traceId, {
         ...t,
@@ -453,6 +660,8 @@ class EngramTraceManager {
     }
     return {
       consolidated: picked.map((t) => t.traceId),
+      recentConsolidated: pickedRecent.map((t) => t.traceId),
+      remoteConsolidated: pickedRemote.map((t) => t.traceId),
       skipped: Math.max(0, candidates.length - picked.length)
     };
   }
@@ -460,7 +669,7 @@ class EngramTraceManager {
   /**
    * 重新激活一条记忆印痕 (Reactivation)
    */
-  reactivate(traceId, currentWindow) {
+  reactivate(traceId, currentWindow, opts = {}) {
     const trace = this.traces.get(traceId);
     if (!trace) return null;
 
@@ -473,6 +682,31 @@ class EngramTraceManager {
       trace.suppressionFactor = nextSupp;
       // 🔴 关键防坑：不刷新锚定窗口 → 已算进 suppressionFactor 的自发回弹会被重复计算
       trace.lastSuppressedWindow = nextSupp >= 1.0 ? null : curWin;
+    }
+
+    // v3.0 A3：跨窗首次二次提取一次性消耗星形胶质多日痕迹（受 STC 开关门控；严守 D-23 不改 tier、不额外加 retrievalCount）
+    if (
+      this.config.synapticTaggingCapture !== false &&
+      trace.slowTrace &&
+      trace.slowTrace.consumed !== true &&
+      curWin > (trace.createdWindow || 1) &&
+      Number.isFinite(Number(trace.slowTrace.createdAt)) &&
+      Number(trace.slowTrace.strength) > 0 &&
+      Number(trace.slowTrace.halfLifeDays) > 0
+    ) {
+      const now = Number.isFinite(Number(opts && opts.now)) ? Number(opts.now) : Date.now();
+      const elapsedDays = Math.max(0, (now - Number(trace.slowTrace.createdAt)) / 86400000);
+      const effectiveGain = Number(trace.slowTrace.strength) * Math.pow(0.5, elapsedDays / Number(trace.slowTrace.halfLifeDays));
+      const slowCap = this.config.slowTraceBoostCap ?? DEFAULT_DYNAMICS_CONFIG.slowTraceBoostCap;
+      if (effectiveGain >= SLOW_TRACE_DEFAULTS.minEffectiveGain) {
+        const prevBoost = Math.max(0, Number(trace.slowTraceBoost) || 0);
+        trace.slowTraceBoost = Number(Math.min(slowCap, prevBoost + effectiveGain).toFixed(4));
+      }
+      trace.slowTrace = {
+        ...trace.slowTrace,
+        consumed: true,
+        consumedWindow: curWin
+      };
     }
 
     // 🔴 D-23：只记账，**不重算 tier**（护前缀缓存铁律）。
@@ -585,6 +819,12 @@ class EngramTraceManager {
 
 module.exports = {
   DEFAULT_DYNAMICS_CONFIG,
+  CALIBRATED_DYNAMICS_V30,
+  resolveCalibratedDynamicsConfig,
+  SLOW_TRACE_DEFAULTS,
+  EVENT_BOUNDARY_DEFAULTS,
+  computeWindowTimingStats,
+  detectEventBoundary,
   EXPECTATION_OUTCOMES,
   REACTIVATION_EVENT,
   calculateInitialStrength,

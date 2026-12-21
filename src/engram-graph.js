@@ -708,6 +708,13 @@ class EngramGraph {
       indexedWindowCount: this.windowToConcepts.size
     };
   }
+
+  /** 只读获取指定窗口的已索引概念锚词列表（遵守 C3 停用态隔离） */
+  getWindowConcepts(windowNo) {
+    if (!this.enabled || !Number.isInteger(windowNo) || windowNo < 1) return [];
+    const set = this.windowToConcepts.get(windowNo);
+    return set ? Array.from(set).sort((a, b) => a.localeCompare(b)) : [];
+  }
 }
 
 module.exports = {

@@ -6,6 +6,7 @@ const { createEvent, validateEvent, isEligibleSubjectEvent, createObservation, v
 const { createStateChangeExplanation } = require('./state-change');
 const { createExperimentRunManifest, createWindowExperimentSnapshot } = require('./experiment-run');
 const { buildGenerationContext, collectPromptHashes } = require('./experiment-metadata');
+const { computeWindowTimingStats, detectEventBoundary } = require('./memory-dynamics');
 const schemaStore = require('./memory-schemas');
 
 /* v0.9.9: 小结分段计划 —— 分段数随窗口规模自适应，绝不写死「3~5 段」：
@@ -30,6 +31,39 @@ function formatSummarySpeaker(m) {
     return `外部来信（${name}）`;
   }
   return '用户';
+}
+
+/**
+ * 纯辅助函数：计算单窗认知张力与唤醒方差（正常关窗分支与崩溃恢复分支同源共用，零漂移）。
+ * 计算异常时安全降级为 { lastWindowTension: 0, windowArousalVariance: null }，绝不阻塞关窗。
+ */
+function computeWindowTensionMetrics(activeItems, verifiedEvidence, segments, regHistory, windowNo, dreamHistory) {
+  try {
+    const { computeWindowArousalTrajectory, evaluateDreamGate } = require('./dream-system');
+    const traj = computeWindowArousalTrajectory(
+      activeItems || [],
+      verifiedEvidence || [],
+      segments || [],
+      { regulationHistory: Array.isArray(regHistory) ? regHistory : [] }
+    );
+    const gateMetrics = evaluateDreamGate({
+      windowNo,
+      arousalTrajectory: traj,
+      verifiedEvidence: verifiedEvidence || [],
+      dreamHistory: Array.isArray(dreamHistory) ? dreamHistory : []
+    }).metrics || {};
+    const windowArousalVariance = Number.isFinite(gateMetrics.arousalVariance)
+      ? gateMetrics.arousalVariance
+      : null;
+    const varNorm = Math.min(1, (Number(gateMetrics.arousalVariance) || 0) / 30);
+    const spikeNorm = Math.min(1, (Number(gateMetrics.maxArousalSpike) || 0) / 30);
+    const conflictNorm = Math.min(1, (Number(gateMetrics.cognitiveConflictScore) || 0) / 1.5);
+    const lastWindowTension = Math.max(0, Math.min(1, Math.max(varNorm, spikeNorm) * 0.6 + conflictNorm * 0.4));
+    return { lastWindowTension, windowArousalVariance };
+  } catch {
+    // 张力计算失败降级为 0，绝不阻塞关窗
+    return { lastWindowTension: 0, windowArousalVariance: null };
+  }
 }
 
 /**
@@ -104,7 +138,11 @@ class WindowClosingPipeline {
         b.experiencesArchive.hasWindowArchive(snap.windowNo, snap.epoch) &&
         (!b.subjectState || b.subjectState.currentWindowNo > snap.windowNo)) {
       console.warn(`[Brain] 窗口 #${snap.windowNo} 已经归档且状态已前进，直接推进 Memory 关窗完成幂等收尾`);
-      const existing = b.experiencesArchive.getByWindow(snap.windowNo).find(r => r.recordType === 'window_summary' || r.recordType === 'window_archive' || r.type === 'window_archive');
+      const windowRecords = b.experiencesArchive.getByWindow(snap.windowNo);
+      const existing = windowRecords.find(r => r.recordType === 'window_summary' || r.recordType === 'window_archive' || r.type === 'window_archive');
+      const hasRegSnapshot = windowRecords.some(
+        (r) => r && (r.recordType === 'internal_regulation_snapshot' || r.type === 'internal_regulation_snapshot')
+      );
       const p = (existing && existing.payload) || existing || {};
       const sameLineage = Number.isInteger(p.epoch) && p.epoch === b.memory.data.epoch;
       if (sameLineage) {
@@ -155,16 +193,61 @@ class WindowClosingPipeline {
               b.memory.engramGraph.indexWindowConcepts(snap.windowNo, rawCues);
             }
           }
+          // 守 D-010 数据不伪造：崩溃兜底路径不伪造崩溃前瞬时 encodingSignals（如已清零的 allostasisPrior.lastSurprise），
+          // 故 salienceBonus 诚实回落 0.10，v3.0 A1 / A3 不在此兜底路径补触发。
           b.memory.finalizeWindowClose(snap.windowNo, summaryText, snap, {
             decayOpts: { supersededWindows: safeSuperseded, mootWindows: [] }
           });
-          if (b.internalRegulation && b.isExperimentModuleActive('internalRegulation')) {
+          // 双重幂等守卫：
+          // 1) 若本窗已存在 internal_regulation_snapshot，说明崩溃前已完成 updateOnWindowClose 与快照归档，整块跳过；
+          // 2) 若缺失快照但 history 已含 window_close_N（崩在 updateOnWindowClose().save() 与 append 之间），只补写快照、不再重复 update 防双算。
+          if (!hasRegSnapshot && b.internalRegulation && b.isExperimentModuleActive('internalRegulation')) {
             try {
-              b.internalRegulation.updateOnWindowClose(snap.windowNo, {
-                turnsRecorded: snap.actualTurnCount,
-                moodTone: p.windowSynthesis && p.windowSynthesis.moodTone
-              });
-            } catch {}
+              const closeTrigger = `window_close_${snap.windowNo}`;
+              const alreadyClosedInReg = Array.isArray(b.internalRegulation.history)
+                && b.internalRegulation.history.some((h) => h && h.trigger === closeTrigger);
+              let snapshotExtra = {};
+              if (!alreadyClosedInReg) {
+                const recoveryEvents = Array.isArray(p.events) ? p.events : [];
+                const recoveryItems = recoveryEvents.length > 0
+                  ? recoveryEvents.map((evt) => ({
+                      role: (evt && evt.source) || 'user',
+                      content: (evt && evt.payload && evt.payload.content) || '',
+                      messageId: evt && evt.messageId,
+                      t: evt && evt.timestamp,
+                      windowNo: snap.windowNo
+                    }))
+                  : (snap.activeItems || []);
+                const { lastWindowTension: recoveryTension } = computeWindowTensionMetrics(
+                  recoveryItems,
+                  Array.isArray(p.verifiedEvidence) ? p.verifiedEvidence : [],
+                  Array.isArray(p.segments) ? p.segments : [],
+                  b.internalRegulation.history,
+                  snap.windowNo,
+                  b.dreamHistory || []
+                );
+                snapshotExtra = (
+                  b.internalRegulation.allostasisEnabled &&
+                  typeof b.internalRegulation.getAllostasisSummary === 'function'
+                ) ? {
+                  allostasis: b.internalRegulation.getAllostasisSummary(),
+                  allostasisState: (b.internalRegulation.allostasisPrior && typeof b.internalRegulation.allostasisPrior.toJSON === 'function')
+                    ? b.internalRegulation.allostasisPrior.toJSON()
+                    : null
+                } : {};
+                b.internalRegulation.updateOnWindowClose(snap.windowNo, {
+                  turnsRecorded: snap.actualTurnCount,
+                  moodTone: p.windowSynthesis && p.windowSynthesis.moodTone,
+                  lastWindowTension: recoveryTension
+                });
+              }
+              if (b.experiencesArchive) {
+                const regSnapshot = b.internalRegulation.createSnapshotRecord(snap.windowNo, snapshotExtra);
+                b.experiencesArchive.append(regSnapshot);
+              }
+            } catch (e) {
+              console.error('[Brain] 崩溃恢复 internal_regulation_snapshot 归档失败:', e.message);
+            }
           }
           b.stats.compressions++;
           b.saveStats(true);
@@ -604,26 +687,16 @@ class WindowClosingPipeline {
       let lastWindowTension = 0;
       let windowArousalVariance = null;
       if (b.internalRegulation && b.isExperimentModuleActive('internalRegulation')) {
-        try {
-          const { computeWindowArousalTrajectory, evaluateDreamGate } = require('./dream-system');
-          const regHistory = Array.isArray(b.internalRegulation.history) ? b.internalRegulation.history : [];
-          const traj = computeWindowArousalTrajectory(
-            snap.activeItems || [], verifiedEvidence || [], segments || [], { regulationHistory: regHistory }
-          );
-          const gateMetrics = evaluateDreamGate({
-            windowNo: snap.windowNo,
-            arousalTrajectory: traj,
-            verifiedEvidence: verifiedEvidence || [],
-            dreamHistory: b.dreamHistory || []
-          }).metrics || {};
-          if (Number.isFinite(gateMetrics.arousalVariance)) {
-            windowArousalVariance = gateMetrics.arousalVariance;
-          }
-          const varNorm = Math.min(1, (Number(gateMetrics.arousalVariance) || 0) / 30);
-          const spikeNorm = Math.min(1, (Number(gateMetrics.maxArousalSpike) || 0) / 30);
-          const conflictNorm = Math.min(1, (Number(gateMetrics.cognitiveConflictScore) || 0) / 1.5);
-          lastWindowTension = Math.max(0, Math.min(1, Math.max(varNorm, spikeNorm) * 0.6 + conflictNorm * 0.4));
-        } catch { /* 张力计算失败降级为 0，绝不阻塞关窗 */ }
+        const tensionMetrics = computeWindowTensionMetrics(
+          snap.activeItems || [],
+          verifiedEvidence || [],
+          segments || [],
+          b.internalRegulation.history,
+          snap.windowNo,
+          b.dreamHistory || []
+        );
+        lastWindowTension = tensionMetrics.lastWindowTension;
+        windowArousalVariance = tensionMetrics.windowArousalVariance;
       }
       const gapSurprise = (
         b.internalRegulation &&
@@ -686,6 +759,32 @@ class WindowClosingPipeline {
           }
         }
 
+        // v3.0 A1：基于消息时间戳 t 与概念锚词判定事件边界（仅对紧邻上一窗生效，绝不使用 windows[].at）
+        let prevLastEventAt = null;
+        if (snap.windowNo > 1 && b.experiencesArchive && typeof b.experiencesArchive.getByWindow === 'function') {
+          try {
+            const prevRecords = b.experiencesArchive.getByWindow(snap.windowNo - 1) || [];
+            const prevWinRec = prevRecords.find((r) => r && (r.recordType === 'window_summary' || r.recordType === 'window_archive' || r.type === 'window_archive'));
+            const prevPayload = (prevWinRec && prevWinRec.payload) || prevWinRec || {};
+            const prevEvts = Array.isArray(prevPayload.events) ? prevPayload.events : [];
+            for (const evt of prevEvts) {
+              if (!evt || evt.bridge || evt.synthetic) continue;
+              const ts = Number(evt.timestamp);
+              if (Number.isFinite(ts) && (prevLastEventAt === null || ts > prevLastEventAt)) {
+                prevLastEventAt = ts;
+              }
+            }
+          } catch { /* 上窗归档只读失败安全回落 null，绝不阻塞关窗 */ }
+        }
+        const timingStats = computeWindowTimingStats(snap.activeItems || [], prevLastEventAt);
+        const prevCues = (b.memory.isHippocampalIndexingActive && snap.windowNo > 1 && typeof b.memory.engramGraph.getWindowConcepts === 'function')
+          ? b.memory.engramGraph.getWindowConcepts(snap.windowNo - 1)
+          : [];
+        const currentCues = (b.memory.isHippocampalIndexingActive && typeof b.memory.engramGraph.getWindowConcepts === 'function')
+          ? b.memory.engramGraph.getWindowConcepts(snap.windowNo)
+          : [];
+        const eventBoundary = detectEventBoundary({ ...timingStats, prevCues, currentCues });
+
         // v2.2.2.2.2 M5：防误伤守卫（仅当目标窗不再被任何 ACTIVE 图式或 open 预期引用时才施加抑制）
         const protectedWindows = new Set(activeReferencedWindowNos);
         for (const ex of (Array.isArray(b.memory.data.expectations) ? b.memory.data.expectations : [])) {
@@ -695,8 +794,11 @@ class WindowClosingPipeline {
         }
         const safeSuperseded = supersededWindowNos.filter((w) => !protectedWindows.has(w));
         const safeMoot = newlyMootWindowNos.filter((w) => !protectedWindows.has(w));
+        const rawBoundaryWindows = (eventBoundary.isBoundary && snap.windowNo > 1) ? [snap.windowNo - 1] : [];
+        const safeBoundary = rawBoundaryWindows.filter((w) => !protectedWindows.has(w));
 
         b.memory.finalizeWindowClose(snap.windowNo, summaryTextForMemory, snap, {
+          eventBoundary,
           encodingSignals: {
             arousalVariance: windowArousalVariance,
             windowTension: lastWindowTension,
@@ -704,7 +806,8 @@ class WindowClosingPipeline {
           },
           decayOpts: {
             supersededWindows: safeSuperseded,
-            mootWindows: safeMoot
+            mootWindows: safeMoot,
+            boundaryWindows: safeBoundary
           }
         });
         if (b.windowCloseAttempts > 0) {
@@ -1206,4 +1309,4 @@ class WindowClosingPipeline {
   }
 }
 
-module.exports = { WindowClosingPipeline, summarySegmentPlan, formatSummarySpeaker };
+module.exports = { WindowClosingPipeline, summarySegmentPlan, formatSummarySpeaker, computeWindowTensionMetrics };
