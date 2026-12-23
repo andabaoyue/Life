@@ -811,6 +811,232 @@ function makeFakeSS(avail = true) {
   check('47 🔴 采数期全量 8 个核心保护文件零引用 peer-* 模块',
     extraProtected.every((src) => !src.includes('peer-gateway') && !src.includes('peer-visitors') && !src.includes('peer-mcp-server')));
 
+  /* ---------- Batch M1 (v3.0 审计修复): P3-01 / P3-02 / P3-03 正反双向回归 ---------- */
+  {
+    const http = require('http');
+    const m1Dir = makeTmpDir();
+    const m1Store = createVisitorStore({ dataDir: m1Dir, getSS: () => null });
+    const m1Peer = m1Store.registerPeer({ peerId: 'm1_peer', displayName: 'M1测试访客' });
+    let abortObservedHttp = false;
+    let abortObservedSse = false;
+    let normalAbortState = null;
+    let nonOkCalls = 0;
+    const m1Gw = createPeerGateway({
+      visitorStore: m1Store,
+      port: 0,
+      minIntervalMs: 0,
+      maxPerWindow: 100,
+      onMessage: async (env, ctx) => {
+        const txt = env.text || (env.payload && env.payload.text) || '';
+        if (txt === 'hang-http' || txt === 'hang-sse') {
+          await new Promise((resolve) => {
+            if (ctx.signal.aborted) {
+              if (txt === 'hang-http') abortObservedHttp = true;
+              else abortObservedSse = true;
+              resolve();
+              return;
+            }
+            const timer = setTimeout(resolve, 1500);
+            ctx.signal.addEventListener('abort', () => {
+              clearTimeout(timer);
+              if (txt === 'hang-http') abortObservedHttp = true;
+              else abortObservedSse = true;
+              resolve();
+            }, { once: true });
+          });
+          return { ok: false, reply: '' };
+        }
+        if (txt === 'normal-ok') {
+          normalAbortState = ctx.signal.aborted;
+          return { ok: true, reply: 'normal-done' };
+        }
+        if (txt === 'transient-fail') {
+          nonOkCalls++;
+          if (nonOkCalls === 1) return { ok: false, reply: '' };
+          return { ok: true, reply: 'recovered-on-retry' };
+        }
+        return { ok: true, reply: 'ok:' + txt };
+      }
+    });
+    const m1Addr = await m1Gw.start();
+    try {
+      const postAndDestroy = (text, accept) => new Promise((resolve) => {
+        const body = JSON.stringify({ text });
+        const req = http.request({
+          hostname: '127.0.0.1',
+          port: m1Addr.port,
+          path: '/v1/peers/message',
+          method: 'POST',
+          headers: {
+            'Authorization': 'Bearer ' + m1Peer.token,
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(body),
+            ...(accept ? { 'Accept': accept } : {})
+          }
+        });
+        req.on('error', () => {});
+        req.end(body, () => {
+          setTimeout(() => {
+            req.destroy();
+            setTimeout(resolve, 80);
+          }, 40);
+        });
+      });
+
+      await postAndDestroy('hang-http', null);
+      await postAndDestroy('hang-sse', 'text/event-stream');
+      const afterAbortRes = await fetch(m1Addr.url + '/v1/peers/message', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + m1Peer.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: 'normal-ok' })
+      });
+      const afterAbortJson = await afterAbortRes.json();
+      check('48 🔴 P3-01：客户端 HTTP/SSE 中途断连必触发 ctrl.abort() 且不阻塞后续请求（正常请求不误 abort）',
+        abortObservedHttp === true
+        && abortObservedSse === true
+        && afterAbortRes.status === 200
+        && afterAbortJson.reply === 'normal-done'
+        && normalAbortState === false,
+        JSON.stringify({ abortObservedHttp, abortObservedSse, normalAbortState, status: afterAbortRes.status }));
+
+      const countBeforeFail = m1Store.getPeer('m1_peer').interactionCount;
+      const failRes = await fetch(m1Addr.url + '/v1/peers/message', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + m1Peer.token,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': 'm1-nonok-key'
+        },
+        body: JSON.stringify({ text: 'transient-fail' })
+      });
+      const failJson = await failRes.json();
+      const countAfterFail = m1Store.getPeer('m1_peer').interactionCount;
+      const retryRes = await fetch(m1Addr.url + '/v1/peers/message', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + m1Peer.token,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': 'm1-nonok-key'
+        },
+        body: JSON.stringify({ text: 'transient-fail' })
+      });
+      const retryJson = await retryRes.json();
+      const replayRes = await fetch(m1Addr.url + '/v1/peers/message', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + m1Peer.token,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': 'm1-nonok-key'
+        },
+        body: JSON.stringify({ text: 'transient-fail' })
+      });
+      await replayRes.json();
+      const countAfterRetry = m1Store.getPeer('m1_peer').interactionCount;
+      check('49 🔴 P3-02：onMessage 返回 {ok:false} 不增来访次数且不写入幂等缓存，同 key 重试可恢复成功并缓存',
+        failRes.status === 200 && failJson.ok === false
+        && countAfterFail === countBeforeFail
+        && retryRes.status === 200 && retryJson.ok === true
+        && retryRes.headers.get('idempotency-replayed') !== 'true'
+        && retryJson.reply === 'recovered-on-retry'
+        && replayRes.headers.get('idempotency-replayed') === 'true'
+        && countAfterRetry === countBeforeFail + 1,
+        JSON.stringify({ countBeforeFail, countAfterFail, countAfterRetry, nonOkCalls }));
+    } finally {
+      await m1Gw.stop();
+    }
+
+    // 50 & 51. P3-03: peer-mcp-server redirect:'error'、超时与双路径响应体上限（流式 + text mock）
+    const capturedOpts = [];
+    const secretTok = 'm1-secret-token-xyz987654';
+    const mcpOkHandler = createPeerMcpHandler({
+      gatewayUrl: 'http://127.0.0.1:38741',
+      token: secretTok,
+      timeoutMs: 500,
+      maxResponseBytes: 64,
+      fetchImpl: async (_url, reqOpts) => {
+        capturedOpts.push(reqOpts);
+        return { ok: true, status: 200, async text() { return JSON.stringify({ ok: true, reply: 'hi' }); } };
+      }
+    });
+    const mcpOkRes = await mcpOkHandler.handleRequest({
+      jsonrpc: '2.0', id: 101, method: 'tools/call',
+      params: { name: 'get_chulan_peer_status', arguments: {} }
+    });
+    const mcpTimeoutHandler = createPeerMcpHandler({
+      gatewayUrl: 'http://127.0.0.1:38741',
+      token: secretTok,
+      timeoutMs: 25,
+      fetchImpl: async (_url, reqOpts) => new Promise((_resolve, reject) => {
+        const keepAlive = setTimeout(() => {}, 5000);
+        reqOpts.signal.addEventListener('abort', () => {
+          clearTimeout(keepAlive);
+          reject(Object.assign(new Error('timeout ' + secretTok), { name: 'TimeoutError' }));
+        }, { once: true });
+      })
+    });
+    const mcpTimeoutRes = await mcpTimeoutHandler.handleRequest({
+      jsonrpc: '2.0', id: 102, method: 'tools/call',
+      params: { name: 'get_chulan_peer_status', arguments: {} }
+    });
+    const parseMcpErr = (r) => {
+      try { return JSON.parse(r.result.content[0].text); } catch { return {}; }
+    };
+    check('50 🔴 P3-03a：peer-mcp-server 强制 redirect:error 与 AbortSignal 超时（超时归 GATEWAY_TIMEOUT 且脱敏）',
+      capturedOpts.length === 1
+      && capturedOpts[0].redirect === 'error'
+      && Boolean(capturedOpts[0].signal)
+      && mcpOkRes.result && mcpOkRes.result.isError !== true
+      && mcpTimeoutRes.result && mcpTimeoutRes.result.isError === true
+      && parseMcpErr(mcpTimeoutRes).errorType === 'GATEWAY_TIMEOUT'
+      && !JSON.stringify(mcpTimeoutRes).includes(secretTok));
+
+    const mcpBigTextHandler = createPeerMcpHandler({
+      gatewayUrl: 'http://127.0.0.1:38741',
+      token: secretTok,
+      maxResponseBytes: 32,
+      fetchImpl: async () => ({ ok: true, status: 200, async text() { return 'x'.repeat(80) + secretTok; } })
+    });
+    const mcpBigStreamHandler = createPeerMcpHandler({
+      gatewayUrl: 'http://127.0.0.1:38741',
+      token: secretTok,
+      maxResponseBytes: 32,
+      fetchImpl: async () => {
+        let idx = 0;
+        const chunks = [Buffer.from('a'.repeat(20)), Buffer.from('b'.repeat(20))];
+        return {
+          ok: true,
+          status: 200,
+          body: {
+            getReader() {
+              return {
+                async read() {
+                  if (idx < chunks.length) return { done: false, value: chunks[idx++] };
+                  return { done: true, value: undefined };
+                },
+                async cancel() {},
+                releaseLock() {}
+              };
+            }
+          }
+        };
+      }
+    });
+    const bigTextRes = await mcpBigTextHandler.handleRequest({
+      jsonrpc: '2.0', id: 103, method: 'tools/call',
+      params: { name: 'get_chulan_peer_status', arguments: {} }
+    });
+    const bigStreamRes = await mcpBigStreamHandler.handleRequest({
+      jsonrpc: '2.0', id: 104, method: 'tools/call',
+      params: { name: 'get_chulan_peer_status', arguments: {} }
+    });
+    check('51 🔴 P3-03b：peer-mcp-server 响应体超限（text 与 stream getReader 双路径）均拒为 RESPONSE_TOO_LARGE 且脱敏',
+      bigTextRes.result && bigTextRes.result.isError === true
+      && parseMcpErr(bigTextRes).errorType === 'RESPONSE_TOO_LARGE'
+      && bigStreamRes.result && bigStreamRes.result.isError === true
+      && parseMcpErr(bigStreamRes).errorType === 'RESPONSE_TOO_LARGE'
+      && !JSON.stringify(bigTextRes).includes(secretTok));
+  }
+
   console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));
   process.exit(failures ? 1 : 0);
 })();

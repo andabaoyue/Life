@@ -302,6 +302,24 @@ check('append 传入非法参数不崩溃', !archive.append(null) && !archive.ap
     origAnchorRaw.length === tamperedAnchorRaw.length
     && tamWriteOk === false
     && sidecarOk === true && beforeAuditCnt === 1 && afterAuditCnt === 2);
+
+  // Batch M2 (P2-02): 历史无 epoch 归档仅归属 epoch === 0，重置后 epoch >= 1 不误命中也不静默跳过写入
+  const epDir = tmpDir();
+  const epArch = new ExperiencesArchive(epDir);
+  epArch.appendRecord('window_summary', 1, { rawSummaryText: 'legacy-no-epoch-w1' });
+  const hasE0 = epArch.hasWindowArchive(1, 0);
+  const hasNoFilter = epArch.hasWindowArchive(1);
+  const hasE1Before = epArch.hasWindowArchive(1, 1);
+  const cntBeforeE1 = epArch.count();
+  const wroteE1 = epArch.appendWindowArchive({ windowNo: 1, epoch: 1, rawSummaryText: 'new-lineage-epoch1-w1' });
+  const cntAfterE1 = epArch.count();
+  const hasE1After = epArch.hasWindowArchive(1, 1);
+  const skipDupE0 = epArch.appendWindowArchive({ windowNo: 1, epoch: 0, rawSummaryText: 'dup-e0' });
+  const cntAfterDupE0 = epArch.count();
+  check('BatchM2-P2-02: 无 epoch 历史归档仅匹配 epoch=0/无过滤，epoch=1 返回 false 并真实追加不丢弃',
+    hasE0 === true && hasNoFilter === true
+    && hasE1Before === false && wroteE1 === true && cntAfterE1 === cntBeforeE1 + 1
+    && hasE1After === true && skipDupE0 === true && cntAfterDupE0 === cntAfterE1);
 }
 
 console.log(`ASSERT total=${total} passed=${passed} failed=${failures}`);

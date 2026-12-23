@@ -1,7 +1,7 @@
 /**
  * test/v30-crash-recovery-idempotency.test.js
  *
- * Life v3.0 Batch 0（前置独立 Bugfix）专项回归测试（9 项）：
+ * Life v3.0 Batch 0（前置独立 Bugfix）专项回归测试（12 项）：
  *   src/brain-window-pipeline.js 崩溃幂等收尾分支：
  *     1) 缺失 internal_regulation_snapshot 时从归档载荷重算本窗 lastWindowTension 并补写快照（绝不沿用上一窗旧值）
  *     2) 已有 internal_regulation_snapshot 时整块跳过 updateOnWindowClose 与 append（防双算 interactionDensity 与重复写盘）
@@ -298,6 +298,72 @@ function seedCrashRecoveryState(brain, { withExistingRegSnapshot = false } = {})
         && brain.internalRegulation.interactionDensity === 6
         && brain.internalRegulation.history.length === histBefore,
       `ok=${ok}, regSnaps=${regSnaps.length}, density=${brain.internalRegulation.interactionDensity}, hist=${histBefore}->${brain.internalRegulation.history.length}`);
+  }
+
+  /* ============ 11–12. Batch M2 (P1-01): 跨 epoch 崩溃恢复隔离（正向同代匹配 + 反向旧代不误回填） ============ */
+  {
+    const dir = makeTempDir();
+    const brain = createMockBrain(dir);
+    // 先写入 epoch=0 的 W1 归档与旧代 internal_regulation_snapshot
+    brain.experiencesArchive.appendWindowArchive({
+      windowNo: 1,
+      epoch: 0,
+      turns: 2,
+      messageCount: 2,
+      rawSummaryText: '旧代 epoch=0 小结',
+      windowSynthesis: { stableUserFacts: ['旧代事实'] },
+      events: [{ eventId: 'old-e1', type: 'message', source: 'user', messageId: 'old-m1', timestamp: 1750000000000, windowNo: 1, payload: { content: '旧代对话' } }],
+      segments: [],
+      verifiedEvidence: []
+    });
+    brain.experiencesArchive.append(brain.internalRegulation.createSnapshotRecord(1));
+
+    // 模拟 memory.reset() 进入 epoch=1，新代 W1 已归档但缺少新代 internal_regulation_snapshot
+    brain.memory.data.epoch = 1;
+    brain.memory.data.windowNo = 1;
+    seedCrashRecoveryState(brain, { withExistingRegSnapshot: false });
+    const snapsBefore = brain.experiencesArchive.getByWindow(1).filter(
+      (r) => r && (r.recordType === 'internal_regulation_snapshot' || r.type === 'internal_regulation_snapshot')
+    ).length;
+
+    const ok = await brain.closeWindow({ closeReason: 'turn_limit' });
+    const snapsAfter = brain.experiencesArchive.getByWindow(1).filter(
+      (r) => r && (r.recordType === 'internal_regulation_snapshot' || r.type === 'internal_regulation_snapshot')
+    ).length;
+
+    check('11 BatchM2-P1-01 正向：跨 epoch 崩溃恢复命中同代 epoch=1 归档（零 LLM 调用）且不被旧代快照误导跳过新代快照补写',
+      ok === true && snapsBefore === 1 && snapsAfter === 2 && brain.memory.data.windowNo === 2,
+      `ok=${ok}, snaps=${snapsBefore}->${snapsAfter}, win=${brain.memory.data.windowNo}`);
+  }
+
+  {
+    const dir = makeTempDir();
+    const brain = createMockBrain(dir);
+    // 仅有 epoch=0 归档，无 epoch=1 归档；memory 处于 epoch=1 时绝不误回填旧代内容
+    brain.experiencesArchive.appendWindowArchive({
+      windowNo: 1,
+      epoch: 0,
+      turns: 2,
+      messageCount: 2,
+      rawSummaryText: '旧代 epoch=0 小结',
+      windowSynthesis: { stableUserFacts: ['旧代事实'] },
+      events: [{ eventId: 'old-e1', type: 'message', source: 'user', messageId: 'old-m1', timestamp: 1750000000000, windowNo: 1, payload: { content: '旧代对话' } }],
+      segments: [],
+      verifiedEvidence: []
+    });
+    brain.memory.data.epoch = 1;
+    brain.memory.data.windowNo = 1;
+    brain.memory.append('user', '新代第一句', { t: 1760000000000 });
+    brain.memory.append('assistant', '新代回复', { t: 1760000001000 });
+    brain.subjectState.data.windowNo = 2;
+    let llmCalled = false;
+    const origComplete = brain.api.complete;
+    brain.api.complete = async (...args) => { llmCalled = true; return origComplete(...args); };
+
+    await brain.closeWindow({ closeReason: 'turn_limit' });
+    check('12 BatchM2-P1-01 反向：仅有旧代 epoch=0 归档而当前 epoch=1 时不走旧代幂等回填（正常调 LLM 关窗）',
+      llmCalled === true,
+      `llmCalled=${llmCalled}`);
   }
 
   console.log(`\n总计：${failures === 0 ? '全部通过' : failures + ' 项失败'}`);

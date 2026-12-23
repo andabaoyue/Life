@@ -243,6 +243,10 @@ const PET_RATIO = 210 / 340;
    window resize 绝不触动立绘体型。 */
 /* 面板互斥（v1.0 用户实测）：任一满幅面板在场时先收掉其余 —— 不叠层、深底不叠染她 */
 function closeOtherOverlays(keepId) {
+  if (keepId !== 'menu') {
+    if (api && typeof api.menuClose === 'function') api.menuClose();
+    if (menu && !menu.classList.contains('hidden')) menu.classList.add('hidden');
+  }
   if (keepId !== 'wardrobe') {
     const wd = document.getElementById('wardrobe');
     if (wd && !wd.classList.contains('hidden')) toggleWardrobe(false);
@@ -859,6 +863,7 @@ window.addEventListener('keydown', (e) => {
     if (wdEl && !wdEl.classList.contains('hidden')) { toggleWardrobe(false); return; }
 
     if (panel && !panel.classList.contains('hidden')) { closePanel(); return; }
+    if (api && typeof api.menuClose === 'function') api.menuClose();
     if (menu && !menu.classList.contains('hidden')) { menu.classList.add('hidden'); return; }
     if (document.body.classList.contains('talking')) { setTalking(false); return; }
   }
@@ -873,47 +878,13 @@ function setTalking(on) {
   else if (input) input.blur();
 }
 
-/* ---------------- 右键菜单 ----------------
-   夹紧必须按菜单**实测高度**算，不能写死常数：
-   原来写 innerHeight - 220，而实测菜单高 272px（8 项），
-   差了 52px —— 底部几项（缩小/退出）跑到窗口外面，
-   透明窗口不显示也点不到，看起来就像菜单少了两项。
-   同理 left 那个 130 也是猜的。 */
-pet.addEventListener('contextmenu', (e) => {
-  e.preventDefault();
-  updateMenuI18n();
-  menu.classList.remove('hidden');           // 先显示，才量得到尺寸
-
-  const clampMenuToViewport = () => {
-    updatePinLabel();   // 菜单每次现身都同步「固定/取消」真实状态
-    const rect = menu.getBoundingClientRect();
-    const top = Math.max(0, Math.min(e.clientY, window.innerHeight - rect.height));
-    const left = Math.max(0, Math.min(e.clientX, window.innerWidth - rect.width));
-    menu.style.top = top + 'px';
-    menu.style.left = left + 'px';
-  };
-
-  // 首次布局后按真实尺寸夹紧。
-  clampMenuToViewport();
-
-  // 字体/布局完成后尺寸可能再次变化（Linux headless CI 已观测到这一类
-  // line-height 波动），再校正一次，避免“测量时 284px、最终 304px”导致
-  // 菜单底部越界。这里不写死菜单高度。
-  requestAnimationFrame(clampMenuToViewport);
-});
-
-window.addEventListener('mousedown', (e) => {
-  if (!menu.contains(e.target)) menu.classList.add('hidden');
-});
-
-menu.addEventListener('click', (e) => {
-  const act = e.target.dataset.act;
-  menu.classList.add('hidden');
+/* ---------------- 右键菜单（Electron 走独立透明 menuWin，浏览器预览兜底本地 #menu） ---------------- */
+function executeMenuAction(act) {
   if (!act) return;
   if (act === 'quit') return api && api.quit();
   if (act === 'talk') { setTalking(true); if (api && api.chatWindowOpen) api.chatWindowOpen(); return; }   // v1.0 方案二：对话入独立窗
-  
-if (act === 'wardrobe') return toggleWardrobe();   // v1.0：衣橱自设置独立，入菜单
+
+  if (act === 'wardrobe') return toggleWardrobe();   // v1.0：衣橱自设置独立，入菜单
   if (act === 'panel') return (panel && !panel.classList.contains('hidden')) ? closePanel() : openPanel();   // v1.0 toggle：再点即收
   if (act === 'research') return (researchPanel && !researchPanel.classList.contains('hidden')) ? closeResearchPanel() : openResearchPanel();   // v1.0 toggle：再点即收
   // 🔴 v1.8-b：屏幕视觉探针入口。
@@ -943,6 +914,94 @@ if (act === 'wardrobe') return toggleWardrobe();   // v1.0：衣橱自设置独�
   // 预览模式没有窗口可改，才由 grow() 自己管。
   // 两边都做的老写法会让窗口和立绘各自夹取，放大到顶时比例脱钩。
 // v1.0 用户反馈：放大/缩小菜单项退役 —— 缩放交给滚轮（她身上滚动即可）
+}
+
+if (api && typeof api.onMenuAction === 'function') {
+  api.onMenuAction((act) => executeMenuAction(act));
+}
+
+async function collectMenuLabels() {
+  const labels = {
+    talk: t('menu.talk'),
+    wardrobe: t('menu.wardrobe'),
+    panel: t('menu.panel'),
+    research: t('menu.research'),
+    vision: t('vision.menu'),
+    pin: t('menu.pin'),
+    outline: t('menu.outline'),
+    quit: t('menu.quit')
+  };
+  if (api && typeof api.pinState === 'function') {
+    try {
+      const p = await api.pinState();
+      const isPinned = (typeof p === 'boolean') ? p : !!(p && p.pinned);
+      labels.pin = isPinned ? t('menu.unpin') : t('menu.pin');
+    } catch { /* 回退默认文案 */ }
+  }
+  return labels;
+}
+
+function placeLocalMenu() {
+  if (!menu || menu.classList.contains('hidden')) return;
+  updatePinLabel();
+  const petRect = pet.getBoundingClientRect();
+  const rect = menu.getBoundingClientRect();
+  const margin = 6;
+  const gap = 10;
+
+  let left = Math.round(petRect.right + gap);
+  if (left + rect.width + margin > window.innerWidth) {
+    const leftSide = Math.round(petRect.left - gap - rect.width);
+    if (leftSide >= margin) left = leftSide;
+  }
+  left = Math.max(margin, Math.min(left, window.innerWidth - rect.width - margin));
+
+  const idealTop = Math.round(petRect.top + (petRect.height - rect.height) / 2);
+  const top = Math.max(margin, Math.min(idealTop, window.innerHeight - rect.height - margin));
+
+  menu.style.left = left + 'px';
+  menu.style.top = top + 'px';
+}
+
+pet.addEventListener('contextmenu', async (e) => {
+  e.preventDefault();
+  if (api && typeof api.menuOpen === 'function') {
+    if (menu) menu.classList.add('hidden');
+    const r = pet.getBoundingClientRect();
+    const labels = await collectMenuLabels();
+    try {
+      await api.menuOpen({
+        petRect: {
+          left: r.left,
+          top: r.top,
+          right: r.right,
+          bottom: r.bottom,
+          width: r.width,
+          height: r.height
+        },
+        labels
+      });
+    } catch { /* 菜单窗打开异常不崩主窗 */ }
+    return;
+  }
+
+  updateMenuI18n();
+  menu.classList.remove('hidden');           // 浏览器预览 / ui_test.py 兜底路径
+  placeLocalMenu();
+  requestAnimationFrame(placeLocalMenu);
+});
+
+window.addEventListener('mousedown', (e) => {
+  if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target)) {
+    menu.classList.add('hidden');
+  }
+});
+
+menu.addEventListener('click', (e) => {
+  const item = (e.target && typeof e.target.closest === 'function') ? e.target.closest('[data-act]') : null;
+  const act = (item && item.dataset && item.dataset.act) || (e.target && e.target.dataset && e.target.dataset.act);
+  menu.classList.add('hidden');
+  executeMenuAction(act);
 });
 
 function updateMenuI18n() {

@@ -307,6 +307,28 @@ check('基线隔离模式下无论施加何种输入序列，内部状态恒定�
     baseResult.divergence.internalRegulation.energyDelta === 0 &&
     baseResult.divergence.internalRegulation.arousalDelta === 0
   );
+
+  // Batch M2 (P2-01): canonicalizeConfig 必须纳入 engramConfig（值敏感、键序无关）
+  const diffEngramRes = runPathDependencyExperiment({
+    sequenceA: seqA,
+    sequenceB: seqB,
+    configA: { engramConfig: { beta: 0.08, decayRateKappa: 0.10 } },
+    configB: { engramConfig: { beta: 0.50, decayRateKappa: 0 } }
+  });
+  check('BatchM2-P2-01 正向：两路仅 engramConfig 不同时 configEqual 必须为 false（拦截超参不一致）',
+    diffEngramRes.preconditions.configEqual === false
+    && diffEngramRes.preconditions.configHashA !== diffEngramRes.preconditions.configHashB);
+
+  const sameEngramReorderedRes = runPathDependencyExperiment({
+    sequenceA: seqA,
+    sequenceB: seqB,
+    configA: { engramConfig: { beta: 0.08, decayRateKappa: 0.10 } },
+    configB: { engramConfig: { decayRateKappa: 0.10, beta: 0.08 } }
+  });
+  check('BatchM2-P2-01 反向：两路 engramConfig 键值相同仅属性顺序不同时 configEqual 为 true 且无 unknownFields',
+    sameEngramReorderedRes.preconditions.configEqual === true
+    && sameEngramReorderedRes.preconditions.configHashA === sameEngramReorderedRes.preconditions.configHashB
+    && (!sameEngramReorderedRes.preconditions.unknownFields || sameEngramReorderedRes.preconditions.unknownFields.length === 0));
 }
 
 console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));

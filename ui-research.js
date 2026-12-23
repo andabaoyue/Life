@@ -135,8 +135,8 @@
        *   画一条标着 `-10~10` 的空轴等于告诉她"有数据，值都在 0 附近" —— 那是伪造事实。 */
       if (validPointTotal === 0) {
         const empty = createSvgEl('text', {
-          x: W / 2, y: H / 2, 'text-anchor': 'middle', 'font-size': 11,
-          fill: 'rgba(200,214,240,0.5)'
+          x: W / 2, y: H / 2, 'text-anchor': 'middle', 'font-size': 12,
+          fill: '#94a3c2'
         });
         empty.textContent = (typeof t === 'function')
           ? t('research.trajectory.noData', '暂无可用数据点')
@@ -168,8 +168,9 @@
           x,
           y,
           'text-anchor': anchor,
-          'font-size': 9,
-          fill: 'rgba(200,214,240,0.68)'
+          'font-size': 10.5,
+          fill: '#94a3c2',
+          style: 'font-variant-numeric: tabular-nums'
         });
         el.textContent = text;
         svg.appendChild(el);
@@ -497,16 +498,14 @@
         const card = document.createElement('div');
         card.className = 'r-trait-card' + (currentSelectedTrait === tName ? ' selected' : '');
         card.dataset.trait = tName;
+        card.title = tName;
 
         const titleWrap = document.createElement('div');
         titleWrap.className = 'r-trait-title-wrap';
         const titleEl = document.createElement('div');
         titleEl.className = 'r-trait-name';
         titleEl.textContent = t('trait.' + tName, TRAIT_LABELS[tName] || tName);
-        const keyEl = document.createElement('div');
-        keyEl.className = 'r-trait-key';
-        keyEl.textContent = tName;
-        titleWrap.append(titleEl, keyEl);
+        titleWrap.appendChild(titleEl);
 
         const delta = info.latestDelta ?? 0;
         const deltaStr = delta > 0 ? `+${delta}` : String(delta);
@@ -531,10 +530,7 @@
         const prevSpan = document.createElement('span');
         prevSpan.className = 'r-trait-prev';
         prevSpan.textContent = t('research.state.prevShort', '前值 {prev}', { prev: info.previous ?? 0 });
-        const hintSpan = document.createElement('span');
-        hintSpan.className = 'r-trait-hint';
-        hintSpan.textContent = t('research.state.traitClickHint', '查看演化 ▸');
-        metaEl.append(prevSpan, hintSpan);
+        metaEl.appendChild(prevSpan);
 
         const barWrap = document.createElement('div');
         barWrap.className = 'r-trait-bar-wrap';
@@ -555,15 +551,7 @@
         }
         barWrap.append(barMid, barFill);
 
-        const scaleEl = document.createElement('div');
-        scaleEl.className = 'r-trait-scale';
-        for (const mark of ['-999', '0', '+999']) {
-          const m = document.createElement('span');
-          m.textContent = mark;
-          scaleEl.appendChild(m);
-        }
-
-        card.append(headEl, barWrap, scaleEl, metaEl);
+        card.append(headEl, barWrap, metaEl);
         card.addEventListener('click', () => {
           document.querySelectorAll('.r-trait-card').forEach(c => c.classList.remove('selected'));
           card.classList.add('selected');
@@ -848,8 +836,7 @@
         box.textContent = '';
         const sc = res.stateChange;
         const title = document.createElement('div');
-        title.style.color = '#70a1ff';
-        title.style.fontWeight = 'bold';
+        title.className = 'r-tree-root';
         title.textContent = t('research.prov.scTitle', 'StateChange [{id}] | Window #{win} | 特质: {trait} ({prev} → {newVal}, Δ{delta})', {
           id: sc.stateChangeId,
           win: sc.windowNo,
@@ -862,7 +849,7 @@
 
         if (!res.chain || !res.chain.length) {
           const emptyTip = document.createElement('div');
-          emptyTip.style.color = '#7d8aa8';
+          emptyTip.className = 'r-tree-empty';
           emptyTip.textContent = t('research.prov.noEvidence', '  └─ 无关联的 Evidence 记录');
           box.appendChild(emptyTip);
           return;
@@ -870,8 +857,7 @@
 
         for (const c of res.chain) {
           const evNode = document.createElement('div');
-          evNode.style.margin = '4px 0 2px 10px';
-          evNode.style.color = '#a4b6df';
+          evNode.className = 'r-tree-ev';
 
           const evBadge = document.createElement('span');
           evBadge.className = 'r-badge ' + (c.status === 'verified' ? 'badge-accepted' : 'badge-rejected');
@@ -882,13 +868,12 @@
           );
 
           const msgNode = document.createElement('div');
-          msgNode.style.margin = '2px 0 4px 24px';
-          msgNode.style.color = '#d0daf2';
+          msgNode.className = 'r-tree-msg';
           msgNode.append(
             t('research.prov.messageOriginal', '  └─ Message: [{id}] ({role}) 原文: “{content}”\n', { id: c.messageId, role: c.messageRole, content: c.messageContent }),
             (() => {
               const q = document.createElement('span');
-              q.style.color = '#8fe0a8';
+              q.className = 'r-tree-quote';
               q.textContent = t('research.prov.quoteVerified', '     引用摘录: “{quote}” (完全匹配核验证实)', { quote: c.quote });
               return q;
             })()
@@ -925,16 +910,14 @@
 
         box.textContent = '';
         const root = document.createElement('div');
-        root.style.fontWeight = 'bold';
-        root.style.color = '#f0e6ff';
+        root.className = 'r-tree-root';
         root.textContent = t('research.eoi.rootNode', 'EOI 根节点 [{type}]: {id}', { type: res.type, id });
         box.appendChild(root);
 
         if (res.observations) {
           for (const o of res.observations) {
             const obsEl = document.createElement('div');
-            obsEl.style.marginLeft = '10px';
-            obsEl.style.color = '#82cbff';
+            obsEl.className = 'r-tree-obs';
             obsEl.textContent = t('research.eoi.obsNode', '  ├─ Observation [{id}]: {content} (置信度: {conf})', { id: o.observationId, content: o.content, conf: o.confidence });
             box.appendChild(obsEl);
           }
@@ -943,8 +926,7 @@
         if (res.events) {
           for (const e of res.events) {
             const evtEl = document.createElement('div');
-            evtEl.style.marginLeft = '20px';
-            evtEl.style.color = '#8fe0a8';
+            evtEl.className = 'r-tree-evt';
             evtEl.textContent = t('research.eoi.evtNode', '  └─ Event [{id}] (type: {type}, msg: {msg}): {payload}', { id: e.eventId, type: e.type, msg: e.messageId, payload: e.payload ? (e.payload.content || '') : '' });
             box.appendChild(evtEl);
           }
@@ -1083,14 +1065,12 @@
 
               if (res.failure) {
                 const failSpan = document.createElement('div');
-                failSpan.style.color = '#ff6b81';
-                failSpan.style.marginTop = '4px';
+                failSpan.className = 'r-replay-fail';
                 failSpan.textContent = t('research.replay.fuseBlown', 'Fail-Stop 熔断: 第 {line} 行数据损坏 ({reason})，推演已冻结在第 {last} 行', { line: res.failure.line, reason: res.failure.reason, last: res.lastValidRecord });
                 card.appendChild(failSpan);
               } else {
                 const okSpan = document.createElement('div');
-                okSpan.style.color = '#2ecc71';
-                okSpan.style.marginTop = '4px';
+                okSpan.className = 'r-replay-ok';
                 okSpan.textContent = t('research.replay.certifiedOk', 'Replay 推演与当前主体状态完全一致 (Certified)');
                 card.appendChild(okSpan);
               }

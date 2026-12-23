@@ -351,9 +351,10 @@ function checkConfigDefaults() {
  * 而所有门禁仍然全绿。这里把「真实入口清单」钉死成断言。
  */
 const RUNTIME_ENTRIES = [
-  'main.js', 'preload.js', 'vision-picker-preload.js', 'index.html', 'chat.html', 'style.css',
+  'main.js', 'preload.js', 'vision-picker-preload.js', 'menu-preload.js', 'index.html', 'chat.html', 'style.css',
   // v1.8-b：全屏框选窗（独立窗口）
   'vision-picker.html', 'vision-picker.js',
+  'menu.html', 'menu.js',
   'pet.js', 'chat.js',
   'ui-i18n.js', 'ui-chat-store.js', 'ui-chat-render.js',
   'ui-provider-presets.js', 'ui-outfit-complete.js', 'ui-agent-confirm.js',

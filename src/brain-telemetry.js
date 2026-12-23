@@ -230,7 +230,7 @@ class TelemetryTracker {
         b.stats.summaryCalls = (b.stats.summaryCalls || 0) + 1;
       }
       b.stats[bucket + 'PromptTokens'] = (b.stats[bucket + 'PromptTokens'] || 0)
-        + (usage.prompt_tokens || hit + miss);
+        + (normalized.promptTokens != null ? normalized.promptTokens : (hit + miss));
       b.stats[bucket + 'OutputTokens'] = (b.stats[bucket + 'OutputTokens'] || 0) + out;
       if (costKnown) b.stats[bucket + 'Cost'] = (b.stats[bucket + 'Cost'] || 0) + c;
     } else {

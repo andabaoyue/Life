@@ -472,6 +472,8 @@ function micHint(text) {
  *    缩略图与原图互不影响，也不会额外消耗 token。
  * ============================================================ */
 
+const EMPTY_THUMB_SRC = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E";
+
 /** 刷新预览条：有图就显示，没图就收起。 */
 async function syncVisionBar() {
   if (!visionBar) return;
@@ -482,7 +484,7 @@ async function syncVisionBar() {
 
   if (!r || !r.ok || !r.pending || !r.dataUrl) {
     visionBar.classList.add('hidden');
-    if (visionThumb) visionThumb.removeAttribute('src');
+    if (visionThumb) visionThumb.src = EMPTY_THUMB_SRC;
     return;
   }
 

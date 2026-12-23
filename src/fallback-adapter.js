@@ -13,6 +13,17 @@
 const { createCircuitBreaker } = require('./circuit-breaker');
 const { providerFor } = require('./provider-policy');
 
+/**
+ * P4-02: 未冻结且可扩展时原地附加回落元信息，保留原始对象引用以维持 WeakSet runtime attestation 身份。
+ */
+function annotateFallbackResult(r, extra) {
+  if (!r || typeof r !== 'object') return r;
+  if (!Object.isFrozen(r) && Object.isExtensible(r)) {
+    return Object.assign(r, extra);
+  }
+  return { ...r, ...extra };
+}
+
 function makeLocalFallbackDeferredError(cause = null) {
   const err = new Error('LOCAL_FALLBACK_DEFERRED');
   err.code = 'LOCAL_FALLBACK_DEFERRED';
@@ -86,7 +97,7 @@ function createFallbackAdapter({
         });
       }
       if (executedProvider && r && typeof r === 'object') {
-        return { ...r, executedProvider };
+        return annotateFallbackResult(r, { executedProvider });
       }
       return r;
     } catch (fallbackErr) {
@@ -116,11 +127,10 @@ function createFallbackAdapter({
       }
       // 🔴 审计 B3：`usedLocalFallback` 与 `executedProvider` 同时标出，两类消费者各取所需。
       if ((isSecondaryLocal || executedProvider) && r && typeof r === 'object') {
-        return {
-          ...r,
+        return annotateFallbackResult(r, {
           ...(isSecondaryLocal ? { usedLocalFallback: true } : {}),
           ...(executedProvider ? { executedProvider } : {})
-        };
+        });
       }
       return r;
     } catch (fallbackErr) {

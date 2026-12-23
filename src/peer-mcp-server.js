@@ -78,10 +78,57 @@ const TOOL_DEFINITIONS = [
   }
 ];
 
+const DEFAULT_GATEWAY_TIMEOUT_MS = 60000;
+const DEFAULT_MAX_RESPONSE_BYTES = 1024 * 1024;
+
+/**
+ * 有界读取响应文本（P3-03）：优先流式 getReader() 按字节封顶；
+ * 兼容无 body.getReader() 的轻量 mock 响应对象。
+ */
+async function readBoundedText(resp, maxBytes) {
+  if (resp && resp.body && typeof resp.body.getReader === 'function') {
+    const reader = resp.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        const buf = Buffer.isBuffer(value) ? value : Buffer.from(value);
+        total += buf.length;
+        if (total > maxBytes) {
+          try { await reader.cancel(); } catch {}
+          const err = new Error(`响应体超过上限 (${maxBytes} bytes)`);
+          err.code = 'RESPONSE_TOO_LARGE';
+          throw err;
+        }
+        chunks.push(buf);
+      }
+    } finally {
+      try { if (typeof reader.releaseLock === 'function') reader.releaseLock(); } catch {}
+    }
+    return Buffer.concat(chunks).toString('utf8');
+  }
+  const text = await resp.text();
+  if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+    const err = new Error(`响应体超过上限 (${maxBytes} bytes)`);
+    err.code = 'RESPONSE_TOO_LARGE';
+    throw err;
+  }
+  return text;
+}
+
 function createPeerMcpHandler(opts = {}) {
   const urlCheck = validateLocalGatewayUrl(opts.gatewayUrl || 'http://127.0.0.1:0');
   const token = typeof opts.token === 'string' ? opts.token.trim() : '';
   const fetchImpl = typeof opts.fetchImpl === 'function' ? opts.fetchImpl : globalThis.fetch;
+  const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
+    ? Math.floor(opts.timeoutMs)
+    : DEFAULT_GATEWAY_TIMEOUT_MS;
+  const maxResponseBytes = Number.isFinite(opts.maxResponseBytes) && opts.maxResponseBytes > 0
+    ? Math.floor(opts.maxResponseBytes)
+    : DEFAULT_MAX_RESPONSE_BYTES;
 
   async function callGateway(method, apiPath, bodyObj, extraHeaders = {}) {
     if (!urlCheck.ok) {
@@ -98,14 +145,19 @@ function createPeerMcpHandler(opts = {}) {
       'Life-Peer-Version': '1.0',
       ...extraHeaders
     };
-    const reqOpts = { method, headers };
+    const reqOpts = {
+      method,
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs)
+    };
     if (bodyObj !== undefined) {
       headers['Content-Type'] = 'application/json';
       reqOpts.body = JSON.stringify(bodyObj);
     }
     try {
       const resp = await fetchImpl(urlCheck.origin + apiPath, reqOpts);
-      const text = await resp.text();
+      const text = await readBoundedText(resp, maxResponseBytes);
       let parsed = null;
       try { parsed = JSON.parse(text); } catch {}
       if (!resp.ok) {
@@ -118,9 +170,12 @@ function createPeerMcpHandler(opts = {}) {
       }
       return { ok: true, data: parsed || { raw: text } };
     } catch (e) {
+      const isTimeout = Boolean(e && (e.name === 'TimeoutError' || e.name === 'AbortError' || e.code === 'ABORT_ERR'));
+      const isTooLarge = Boolean(e && e.code === 'RESPONSE_TOO_LARGE');
+      const errorType = isTooLarge ? 'RESPONSE_TOO_LARGE' : (isTimeout ? 'GATEWAY_TIMEOUT' : 'GATEWAY_UNREACHABLE');
       return {
         ok: false,
-        errorType: 'GATEWAY_UNREACHABLE',
+        errorType,
         error: scrubTokenFromText((e && e.message) || '无法连接本地网关', token)
       };
     }

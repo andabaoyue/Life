@@ -567,6 +567,88 @@ process.on('exit', () => {
       JSON.stringify({ enabledCues, disabledCues }));
   }
 
+  /* ==================== Batch M2 (P1-02): A1 事件边界跨 epoch 隔离（26） ==================== */
+  {
+    const H = 3600000;
+    const tOld = 1750000000000;
+    const tRecent = tOld + 100 * H;
+    const tNow = tRecent + 1 * H;
+    const dirA1Ep = makeTempDir();
+    const bA1 = new Brain(dirA1Ep, {
+      ...DEFAULTS,
+      apiKey: 'sk-mock-v30-p102',
+      experimentMode: 'experimental',
+      experimentModules: {
+        ...DEFAULTS.experimentModules,
+        memoryDynamics: true,
+        engramGraph: true,
+        hippocampalIndexing: true,
+        synapticTaggingCapture: true,
+        interferenceSuppression: true,
+        sleepConsolidation: false
+      }
+    });
+    bA1.api.complete = async (messages) => {
+      const last = messages[messages.length - 1].content;
+      if (last.includes('【对话】') || last.includes('小结')) {
+        return {
+          text: JSON.stringify({
+            windowSynthesis: {
+              stableUserFacts: ['持续讨论'],
+              subjectExperiences: ['连续交流'],
+              indexCues: ['火星', '火箭', '轨道', '探测', '引力', '燃料']
+            },
+            segments: [{ range: '1-1', userGiven: ['火星'], chulanExperience: ['记录'], stateEvidence: [] }]
+          }),
+          observedModel: 'deepseek-flash',
+          usage: { prompt_tokens: 60, completion_tokens: 30 }
+        };
+      }
+      return { text: '[]', observedModel: 'deepseek-flash', usage: { prompt_tokens: 10, completion_tokens: 5 } };
+    };
+    // 归档同时存在 epoch=0 (tOld) 与 epoch=1 (tRecent) 的 W1 记录
+    bA1.experiencesArchive.appendWindowArchive({
+      windowNo: 1,
+      epoch: 0,
+      turns: 1,
+      messageCount: 1,
+      rawSummaryText: '旧代 W1',
+      windowSynthesis: { stableUserFacts: ['旧代'] },
+      events: [{ eventId: 'ep0-e1', type: 'message', source: 'user', messageId: 'ep0-m1', timestamp: tOld, windowNo: 1, payload: { content: '旧代钢琴' } }],
+      segments: [],
+      verifiedEvidence: []
+    });
+    bA1.experiencesArchive.appendWindowArchive({
+      windowNo: 1,
+      epoch: 1,
+      turns: 1,
+      messageCount: 1,
+      rawSummaryText: '新代 W1',
+      windowSynthesis: { stableUserFacts: ['新代'] },
+      events: [{ eventId: 'ep1-e1', type: 'message', source: 'user', messageId: 'ep1-m1', timestamp: tRecent, windowNo: 1, payload: { content: '新代钢琴' } }],
+      segments: [],
+      verifiedEvidence: []
+    });
+    bA1.memory.data.epoch = 1;
+    bA1.memory.data.windowNo = 2;
+    bA1.memory.data.lastRegisteredWindow = 1;
+    bA1.memory.data.lastSensitizedWindow = 1;
+    bA1.memory.data.windows.push({ windowNo: 1, text: '新代 W1', at: tRecent });
+    bA1.memory.engramManager.registerTrace({ traceId: 'w1', createdWindow: 1, sourceWindowNo: 1 });
+    bA1.memory.engramGraph.indexWindowConcepts(1, ['钢琴', '和弦', '乐谱', '节拍', '练习', '曲目']);
+    bA1.memory.append('user', '接着刚才聊火星火箭');
+    bA1.memory.append('assistant', '好，接着聊');
+    bA1.memory.data.history[0].t = tNow;
+    bA1.memory.data.history[1].t = tNow + 2000;
+    await bA1.closeWindow({ closeReason: 'turn_limit' });
+    const w1Trace = bA1.memory.engramManager.getTrace('w1');
+    const temporalEdgeCount = bA1.memory.engramGraph.getStats().edgeCount;
+    // 若误读 epoch=0 的 tOld（间隔 101h >= 24h + 概念漂移），会误判边界并施加抑制且断时间边；正确读 epoch=1 的 tRecent（间隔 1h）不应抑制且保留时间边
+    check('26 BatchM2-P1-02：A1 事件边界按同代 epoch=1 匹配上窗时间戳（不误读 epoch=0 旧时间戳触发虚假抑制或断时间边）',
+      w1Trace && w1Trace.suppressionFactor === 1.0 && temporalEdgeCount >= 1,
+      JSON.stringify({ suppression: w1Trace && w1Trace.suppressionFactor, edgeCount: temporalEdgeCount }));
+  }
+
   console.log(`\n总计：${failures === 0 ? '全部通过' : failures + ' 项失败'}`);
   process.exitCode = failures === 0 ? 0 : 1;
 })();

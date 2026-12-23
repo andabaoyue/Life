@@ -1390,8 +1390,9 @@ with sync_playwright() as p:
     # v1.0 菜单退役「记录」= 7 项（梦境归入个体观测大分区，不占菜单）
     # v1.8-b 新增「看看这个…」（屏幕视觉探针）= 7 项 → 8 项，实测 8 项 ≈ 250px
     # v2.2.3 将「体型」改由悬停滚轮切换（不再占菜单项）：9 项 → 8 项，回到 [231px, 281px]
-    check("8 项菜单高度符合跨平台字体渲染布局契约 [231px, 281px]",
-          231 <= mrect["h"] <= 281, "h=%s" % round(mrect["h"]))
+    # Batch 4 重排为 5 行两列网格（2+1+2+2+1，12px/1.35 + padding 5px + gap 4px），跨平台实算约 168–178px，契约同步演进为 [150px, 198px]
+    check("8 项菜单高度符合跨平台 5 行两列网格布局契约 [150px, 198px]",
+          150 <= mrect["h"] <= 198, "h=%s" % round(mrect["h"]))
     check("菜单下沿不出窗口", mrect["bottom"] <= mrect["vh"] + 1,
           "bottom=%s vh=%s" % (round(mrect["bottom"]), mrect["vh"]))
     check("菜单右沿不出窗口", mrect["right"] <= mrect["vw"] + 1,

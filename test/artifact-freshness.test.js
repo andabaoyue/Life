@@ -29,10 +29,22 @@ const af = require(path.join(__dirname, '..', 'tools', 'artifact-freshness.js'))
 
 const ROOT = path.join(__dirname, '..');
 
+let total = 0;
+let passed = 0;
 let failures = 0;
 function check(name, cond, detail) {
-  console.log((cond ? 'PASS  ' : 'FAIL  ') + name + (detail ? '  ' + detail : ''));
-  if (!cond) failures++;
+  total++;
+  if (cond) {
+    passed++;
+    console.log('PASS  ' + name + (detail ? '  ' + detail : ''));
+  } else {
+    failures++;
+    console.log('FAIL  ' + name + (detail ? '  ' + detail : ''));
+  }
+}
+function skip(name, reason) {
+  total++;
+  console.log('SKIP  ' + name + (reason ? '  ' + reason : ''));
 }
 
 /* ============================================================
@@ -206,16 +218,25 @@ check('⑦ discoverAsar 返回 null 或真实存在的路径',
     catch { return null; }
   })();
   const packedVersion = asarPath ? af.readArtifactVersion(asarPath) : null;
+  const strictArtifact = process.env.LIFE_STRICT_ARTIFACT === '1' || process.env.CI === 'true';
   if (!asarPath) {
-    check('⑩ 产物与工作树一致（本机无 dist/，不适用）', true, 'SKIP: 未构建');
+    skip('⑩ 产物与工作树一致（本机无 dist/，不适用）', 'SKIP: 未构建');
   } else if (!packedVersion || !srcVersion || packedVersion !== srcVersion) {
-    check('⑩ 产物与工作树一致（跨版本产物，不适用）', true,
+    skip('⑩ 产物与工作树一致（跨版本产物，不适用）',
       'SKIP: 产物 ' + (packedVersion || '未知') + ' ≠ 源码 ' + (srcVersion || '未知'));
   } else {
     const r = af.compareArtifact({ root: ROOT, readPacked: (n) => af.readAsarEntry(asarPath, n) });
-    check('⑩ 本机产物与工作树一致（dist/ 未落后于源码）',
-      r.stale.length === 0 && r.missing.length === 0,
-      'stale=' + JSON.stringify(r.stale) + ' missing=' + JSON.stringify(r.missing));
+    // P6-01: missing > 0 属白名单结构缺陷，任何模式一律硬 FAIL；
+    // 仅 stale > 0 时日常开发输出真实 SKIP（接入 docs.test.js innerSkipped 汇总），
+    // LIFE_STRICT_ARTIFACT=1 或 CI=true 时硬 FAIL。
+    if (r.missing.length === 0 && r.stale.length > 0 && !strictArtifact) {
+      skip('⑩ 本机产物落后于源码（日常模式不阻断；发布前重打 dist/ 或设 LIFE_STRICT_ARTIFACT=1）',
+        'stale=' + JSON.stringify(r.stale) + ' missing=[]');
+    } else {
+      check('⑩ 本机产物与工作树一致（dist/ 未落后于源码）',
+        r.stale.length === 0 && r.missing.length === 0,
+        'stale=' + JSON.stringify(r.stale) + ' missing=' + JSON.stringify(r.missing));
+    }
   }
 }
 
@@ -270,5 +291,6 @@ check('⑦ discoverAsar 返回 null 或真实存在的路径',
     && rAsset.stale.includes('assets/pet.png'));
 }
 
+console.log(`ASSERT total=${total} passed=${passed} failed=${failures}`);
 console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));
 process.exit(failures ? 1 : 0);

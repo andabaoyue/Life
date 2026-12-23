@@ -59,7 +59,10 @@ const RUNTIME_SOURCES = Object.freeze([
   'ui-tts-player.js',
   'vision-picker-preload.js',
   'vision-picker.html',
-  'vision-picker.js'
+  'vision-picker.js',
+  'menu-preload.js',
+  'menu.html',
+  'menu.js'
 ]);
 
 const RUNTIME_DIRS = Object.freeze(['src', 'assets']);

@@ -8,23 +8,25 @@
   <link rel="stylesheet" href="style.css">
   <style>
     /* 对话窗（v1.0 方案二）：无边框深色窗 —— 实底避透明窗 DWM 坑，标题栏系统级拖拽 */
-    /* 对话窗（深空冰蓝微光质感）：深空暗底 + 冰蓝半透微光 + 呼吸动效 */
+    /* 对话窗（夜色微光 · 伴随式轻面板）：深空实底 + 柔和冰蓝强调 */
     html, body {
       margin: 0;
       padding: 0;
       width: 100%;
       height: 100%;
-      background: #0f121d;
+      background: var(--bg-canvas, #0f121d);
       overflow: hidden;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     }
+    ::selection { background: rgba(126, 168, 255, 0.28); color: #f4f8ff; }
+    input, textarea { caret-color: var(--accent, #7ea8ff); }
     #chatPage {
       display: flex;
       flex-direction: column;
       width: 100%;
       height: 100%;
-      background: radial-gradient(circle at 50% 0%, rgba(26, 32, 54, 0.95) 0%, rgba(13, 16, 26, 0.98) 100%);
-      color: #e6ebf3;
+      background: var(--bg-canvas, #0f121d);
+      color: var(--text-primary, #e8eef8);
       /* 不加 backdrop-filter：本窗是实底（transparent:false），它糊到的只是同色底，
          视觉零收益却要付整窗合成开销（毛玻璃减负先例见 style.css 拖拽期卸毛玻璃）。 */
     }
@@ -34,47 +36,43 @@
       align-items: center;
       justify-content: space-between;
       padding: 10px 14px;
-      font-size: 13px;
-      color: #cfd6e4;
+      font-size: var(--fs-md, 14px);
+      color: var(--text-primary, #e8eef8);
       user-select: none;
-      border-bottom: 1px solid rgba(135, 175, 255, 0.12);
+      border-bottom: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.10));
       -webkit-app-region: drag;
       cursor: grab;
-      background: rgba(18, 22, 36, 0.6);
+      background: rgba(20, 22, 34, 0.92);
     }
     #chatHead:active { cursor: grabbing; }
     #chatTitle {
+      font-size: var(--fs-md, 14px);
       font-weight: 600;
-      letter-spacing: 0.04em;
-      color: #e2e8f6;
+      letter-spacing: 0.02em;
+      color: var(--text-primary, #e8eef8);
       display: flex;
       align-items: center;
-      gap: 7px;
-    }
-    #chatTitle::before {
-      content: '';
-      display: inline-block;
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: #70a1ff;
-      box-shadow: 0 0 8px #70a1ff;
     }
     .chat-head-tools { display: flex; align-items: center; gap: 6px; -webkit-app-region: no-drag; }
     .chat-tool-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
       background: none;
       border: none;
-      color: #8fa0bd;
+      color: var(--text-muted, #94a3c2);
       font-size: 13px;
       cursor: pointer;
-      padding: 3px 6px;
+      padding: 0;
       line-height: 1;
-      border-radius: 6px;
-      transition: all 0.15s ease;
+      border-radius: var(--r-sm, 6px);
+      transition: background 0.15s, color 0.15s;
     }
-    .chat-tool-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.12); }
+    .chat-tool-btn:hover { color: var(--text-primary, #e8eef8); background: rgba(255, 255, 255, 0.10); }
     #chatClose { font-size: 14px; -webkit-app-region: no-drag; }
-    #chatClose:hover { background: rgba(231, 76, 60, 0.2); color: #ff8b8b; }
+    #chatClose:hover { background: rgba(242, 163, 158, 0.16); color: var(--status-danger, #f2a39e); }
     #chatList {
       flex: 1;
       overflow-y: auto;
@@ -88,11 +86,11 @@
       transition: background 0.2s;
     }
     #chatList::-webkit-scrollbar-thumb:hover { background: rgba(140, 175, 255, 0.38); }
-    /* v1.0 用户整容：头像升至消息框上方；时间贴框下、右对齐、不出框（双方同款） */
+    /* v1.0 用户整容：头像升至消息框上方；时间贴框下、按角色对齐（双方同款） */
     .b-row {
       display: flex;
       gap: 9px;
-      margin: 6px 0;
+      margin: 10px 0;
       align-items: flex-start;
       animation: bubbleFadeIn 0.18s ease-out;
     }
@@ -108,156 +106,184 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 12px;
+      font-size: var(--fs-xs, 12px);
       font-weight: 600;
       user-select: none;
     }
     .b-ai .b-av {
-      background: linear-gradient(135deg, #2b395a 0%, #1a2238 100%);
+      background: rgba(126, 168, 255, 0.14);
       color: #cde0ff;
-      border: 1px solid rgba(140, 190, 255, 0.4);
-      box-shadow: 0 0 10px rgba(112, 161, 255, 0.2);
+      border: 1px solid rgba(126, 168, 255, 0.34);
     }
     .b-user .b-av {
-      background: linear-gradient(135deg, #24344d 0%, #162030 100%);
-      color: #bfd4f5;
-      border: 1px solid rgba(120, 160, 220, 0.28);
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text-secondary, #c6d2e8);
+      border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.10));
     }
     .b-col { max-width: 80%; display: flex; flex-direction: column; }
     .b-user { flex-direction: row-reverse; }
     .b-user .b-col { align-items: flex-end; }
     .b-text {
-      padding: 8px 12px;
-      border-radius: 14px;
-      font-size: 13px;
-      line-height: 1.58;
+      padding: 9px 13px;
+      border-radius: var(--r-lg, 14px);
+      font-size: var(--fs-base, 13px);
+      line-height: 1.62;
       white-space: pre-wrap;
       word-break: break-word;
+      overflow-wrap: anywhere;
       letter-spacing: 0.01em;
     }
     .b-ai .b-text {
-      background: rgba(28, 34, 52, 0.85);
-      color: #e4eaf6;
-      border: 1px solid rgba(135, 175, 255, 0.16);
-      box-shadow: 0 3px 12px rgba(0, 0, 0, 0.28);
+      background: rgba(26, 31, 48, 0.92);
+      color: var(--text-primary, #e8eef8);
+      border: 1px solid rgba(135, 175, 255, 0.18);
       border-top-left-radius: 4px;
     }
     .b-user .b-text {
-      background: linear-gradient(135deg, #325088 0%, #283e6b 100%);
-      color: #f0f5ff;
-      border: 1px solid rgba(150, 195, 255, 0.32);
-      box-shadow: 0 3px 14px rgba(35, 60, 110, 0.4);
+      background: #29406e;
+      color: #f4f8ff;
+      border: 1px solid rgba(135, 175, 255, 0.34);
       border-top-right-radius: 4px;
     }
-    .b-note { justify-content: center; }
+    .b-note { justify-content: center; margin: 10px 0; }
     .b-note .b-text {
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px dashed rgba(255, 255, 255, 0.12);
-      color: #8ea1cb;
-      font-size: 11.5px;
-      padding: 4px 12px;
-      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px dashed var(--border-hairline, rgba(255, 255, 255, 0.10));
+      color: var(--text-muted, #94a3c2);
+      font-size: var(--fs-xs, 12px);
+      padding: 5px 12px;
+      border-radius: var(--r-sm, 6px);
       text-align: center;
     }
     .b-bridged { opacity: .6; }
     .b-ts {
-      margin-top: 3px;
-      font-size: 10px;
-      color: #697690;
+      margin-top: 4px;
+      font-size: var(--fs-xs, 12px);
+      color: var(--text-subtle, #8c9cb8);
       letter-spacing: 0.02em;
-      text-align: right;
+      text-align: left;
+      font-variant-numeric: tabular-nums;
     }
-    .b-bedside-note { color: #8fa0b8; font-style: italic; }
+    .b-user .b-ts { text-align: right; }
+    .b-bedside-note { color: var(--text-muted, #94a3c2); }
     .b-pending .b-text { opacity: .7; }
     .b-streaming .b-text::after {
       content: '▍';
-      color: #70a1ff;
-      text-shadow: 0 0 8px rgba(112, 161, 255, 0.8);
+      color: var(--accent, #7ea8ff);
       animation: streamPulse 0.8s steps(2) infinite;
       margin-left: 2px;
     }
     @keyframes streamPulse { 50% { opacity: 0; } }
     .b-error .b-text {
-      border: 1px solid #d63031;
-      background: rgba(214, 48, 49, 0.12);
-      color: #ff7675;
+      border: 1px solid rgba(242, 163, 158, 0.42);
+      background: rgba(242, 163, 158, 0.10);
+      color: var(--status-danger, #f2a39e);
     }
     .win-divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
       text-align: center;
-      color: #6a7791;
-      font-size: 10.5px;
+      color: var(--text-subtle, #8c9cb8);
+      font-size: var(--fs-xs, 12px);
       margin: 12px 0 8px;
       letter-spacing: 0.05em;
+      font-variant-numeric: tabular-nums;
+    }
+    .win-divider::before,
+    .win-divider::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border-hairline, rgba(255, 255, 255, 0.10));
     }
     #inputBar {
       flex: none;
       display: flex;
-      gap: 9px;
-      padding: 12px 14px 8px;
-      border-top: 1px solid rgba(135, 175, 255, 0.12);
-      background: rgba(14, 17, 27, 0.85);
+      gap: 8px;
+      padding: 10px 14px 8px;
+      border-top: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.10));
+      background: rgba(16, 19, 30, 0.95);
       align-items: flex-end;
+    }
+    #inputBar .mic-btn {
+      width: 36px;
+      height: 36px;
+      margin-right: 0;
+      border-radius: var(--r-md, 10px);
     }
     #input {
       flex: 1;
       min-width: 0;
-      background: rgba(22, 27, 42, 0.75);
-      border: 1px solid rgba(135, 175, 255, 0.2);
-      border-radius: 10px;
-      padding: 9px 12px;
-      color: #f0f4fc;
-      font-size: 13px;
+      min-height: 36px;
+      background: rgba(255, 255, 255, 0.055);
+      border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.10));
+      border-radius: var(--r-md, 10px);
+      padding: 8px 12px;
+      color: var(--text-primary, #e8eef8);
+      font-size: var(--fs-base, 13px);
       outline: none;
       font-family: inherit;
       resize: none;
       line-height: 1.45;
       max-height: 100px;
       overflow-y: auto;
-      transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+      transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
     }
-    #input::placeholder { color: #697897; }
+    #input::-webkit-scrollbar { width: 4px; }
+    #input::-webkit-scrollbar-track { background: transparent; }
+    #input::-webkit-scrollbar-thumb { background: rgba(140, 175, 255, 0.18); border-radius: 4px; }
+    #input::-webkit-scrollbar-thumb:hover { background: rgba(140, 175, 255, 0.38); }
+    #input::placeholder { color: var(--text-subtle, #8c9cb8); }
     #input:focus {
-      border-color: rgba(120, 175, 255, 0.7);
-      background: rgba(25, 32, 50, 0.9);
-      box-shadow: 0 0 14px rgba(100, 160, 255, 0.22);
+      border-color: var(--accent, #7ea8ff);
+      background: rgba(255, 255, 255, 0.08);
+      box-shadow: 0 0 0 2px rgba(126, 168, 255, 0.28);
     }
     #send {
       flex: none;
       width: 38px;
       height: 36px;
-      border-radius: 10px;
-      border: 1px solid rgba(150, 195, 255, 0.3);
-      background: linear-gradient(135deg, #4865c8 0%, #364fa0 100%);
-      color: #fff;
+      border-radius: var(--r-md, 10px);
+      border: 1px solid rgba(150, 195, 255, 0.36);
+      background: #4865c8;
+      color: #f4f8ff;
       font-size: 15px;
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 2px 10px rgba(45, 70, 150, 0.35);
-      transition: all 0.2s ease;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
     }
     #send:hover {
-      background: linear-gradient(135deg, #5775de 0%, #425cb4 100%);
-      box-shadow: 0 0 14px rgba(112, 161, 255, 0.5);
-      transform: translateY(-1px);
+      background: #5775de;
+      border-color: rgba(150, 195, 255, 0.52);
     }
     #send:active { transform: translateY(1px); }
     #send:disabled {
-      opacity: .45;
+      opacity: 0.42;
       cursor: default;
       transform: none;
-      box-shadow: none;
-      background: #3a4560;
-      border-color: rgba(255, 255, 255, 0.1);
+      background: var(--bg-card, rgba(255, 255, 255, 0.055));
+      border-color: var(--border-hairline, rgba(255, 255, 255, 0.10));
+      color: var(--text-subtle, #8c9cb8);
+    }
+    .chat-tool-btn:focus-visible,
+    #send:focus-visible,
+    #visionDrop:focus-visible,
+    #inputBar .mic-btn:focus-visible {
+      outline: none;
+      box-shadow: 0 0 0 2px rgba(126, 168, 255, 0.45);
     }
     /* 提示行独立成带：贴窗底居中，与输入条留出呼吸（v1.0 用户反馈：太紧凑） */
     .chat-foot {
       flex: none;
-      padding: 4px 14px 12px;
+      padding: 4px 14px 10px;
       text-align: center;
-      font-size: 11px;
-      color: #63718c;
+      font-size: var(--fs-xs, 12px);
+      line-height: 1.4;
+      color: var(--text-subtle, #8c9cb8);
+      background: rgba(16, 19, 30, 0.95);
       margin: 0;
       word-break: keep-all;
     }
@@ -273,36 +299,46 @@
       align-items: center;
       gap: 10px;
       padding: 8px 14px;
-      border-top: 1px solid rgba(135, 175, 255, 0.12);
-      background: rgba(22, 28, 44, 0.72);
+      border-top: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.10));
+      background: rgba(20, 24, 38, 0.92);
     }
     #visionBar.hidden { display: none; }
     #visionThumb {
       width: 56px; height: 42px;
       object-fit: cover;
-      border-radius: 6px;
-      border: 1px solid rgba(135, 175, 255, 0.32);
+      border-radius: var(--r-sm, 6px);
+      border: 1px solid var(--border-accent, rgba(135, 175, 255, 0.42));
       background: rgba(0, 0, 0, .3);
       flex: none;
     }
     #visionMeta {
       flex: 1;
       min-width: 0;
-      font-size: 11.5px;
-      color: #9fb4d8;
+      font-size: var(--fs-xs, 12px);
+      color: var(--text-secondary, #c6d2e8);
       line-height: 1.45;
+      font-variant-numeric: tabular-nums;
     }
     #visionDrop {
       flex: none;
-      width: 22px; height: 22px;
-      border-radius: 50%;
-      border: 1px solid rgba(255,255,255,.16);
-      background: rgba(255,255,255,.08);
-      color: #cfd8ea;
+      width: 26px; height: 26px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--r-sm, 6px);
+      border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.10));
+      background: var(--bg-card, rgba(255, 255, 255, 0.055));
+      color: var(--text-secondary, #c6d2e8);
       font-size: 13px; line-height: 1;
+      padding: 0;
       cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
     }
-    #visionDrop:hover { background: rgba(231, 76, 60, .28); color: #ff9b9b; }
+    #visionDrop:hover {
+      background: rgba(242, 163, 158, 0.16);
+      border-color: rgba(242, 163, 158, 0.42);
+      color: var(--status-danger, #f2a39e);
+    }
   </style>
 </head>
 <body>
@@ -310,7 +346,7 @@
     <div id="chatHead">
       <span id="chatTitle">对话</span>
       <div class="chat-head-tools">
-        <button id="chatClose" class="chat-tool-btn" title="关闭 (ESC)">✕</button>
+        <button type="button" id="chatClose" class="chat-tool-btn" title="关闭 (ESC)">✕</button>
       </div>
     </div>
     <div id="chatList"></div>
@@ -319,16 +355,16 @@
          截图存进 brain 后界面上完全看不到 —— 用户无法确认"到底截到没有"。
          这条让你看见：缩略图 + 尺寸 + 可移除。发出去或点 × 后消失。 -->
     <div id="visionBar" class="hidden">
-      <img id="visionThumb" alt="">
+      <img id="visionThumb" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E" alt="">
       <span id="visionMeta">—</span>
-      <button id="visionDrop" title="移除这张图">×</button>
+      <button type="button" id="visionDrop" title="移除这张图">×</button>
     </div>
     <div id="inputBar">
       <!-- v1.7-a：语音输入按钮。默认 disabled —— 未配置 STT 服务时不可点，
            配置存在才亮起（由 chat.js 的 syncMicState 驱动）。 -->
-      <button id="micBtn" class="mic-btn" disabled title="未配置语音识别服务">🎤</button>
+      <button type="button" id="micBtn" class="mic-btn" disabled title="未配置语音识别服务">🎤</button>
       <textarea id="input" rows="1" spellcheck="false" autocomplete="off" maxlength="2000"></textarea>
-      <button id="send" title="发送">↑</button>
+      <button type="button" id="send" title="发送">↑</button>
     </div>
     <div class="hint chat-foot" id="chatHint"></div>
   </div>

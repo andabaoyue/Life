@@ -216,7 +216,8 @@ function buildFixture() {
     && ov.expectationQuota.cap === EXPECTATION_CAP
     && ov.expectationQuota.open === 1
     && ov.expectationQuota.fulfilled === 1
-    && ov.lexicon.length === 1 && ov.lexicon[0].useCount === 2
+    && ov.lexicon.length === 1 && ov.lexicon[0].reused === true
+    && !('useCount' in ov.lexicon[0]) && !('weight' in ov.lexicon[0])
     && ov.relationalAnchors.length === 2
     && !('anchorWeight' in ov.relationalAnchors[0])
     && !('sourceMessageId' in ov.relationalAnchors[0]));
@@ -329,11 +330,12 @@ function loadMutatedOverview(mutator) {
   const mutated = mutator(orig);
   if (mutated === orig) throw new Error('MUTATION_NOT_APPLIED');
   const mod = { exports: {} };
+  const localRequire = require('module').createRequire(srcPath);
   const fn = vm.runInNewContext(
     '(function(exports, require, module, __filename, __dirname) {\n' + mutated + '\n})',
     { console, process, Buffer, URL }
   );
-  fn(mod.exports, require, mod, srcPath, path.dirname(srcPath));
+  fn(mod.exports, localRequire, mod, srcPath, path.dirname(srcPath));
   return mod.exports;
 }
 
@@ -367,6 +369,43 @@ function loadMutatedOverview(mutator) {
   const ovM3 = m3.buildMemoryOverview({ brain: fakeBrain, userDataDir: dir });
   const m3LostTier = ovM3.windows.every((w) => w.tier === null);
   check('15. 变异 M3 捕获：删掉 observationSnapshot 状态映射后窗口 tier 全空并被断言检出', m3LostTier === true);
+}
+
+/* ---------- 16-17: Batch M3 & S1 (P5-01 / P5-02 / P5-03) 专项回归 ---------- */
+{
+  const uiSettingsSrc = fs.readFileSync(path.join(ROOT, 'ui-settings.js'), 'utf8');
+  const visitorFnStart = uiSettingsSrc.indexOf('function renderMemVisitors(');
+  const visitorFnEnd = uiSettingsSrc.indexOf('function renderMemActiveTab(', visitorFnStart);
+  const visitorFnBody = uiSettingsSrc.slice(visitorFnStart, visitorFnEnd);
+  const { isLexiconEntryReused } = require(path.join(ROOT, 'src', 'memory-lexicon'));
+  const { formatDisplayTime } = require(path.join(ROOT, 'ui-i18n'));
+  const formattedValid = formatDisplayTime(1796250000000);
+  const formattedInvalid = formatDisplayTime(Number('not-a-date'));
+  check('16. BatchM3/S1 (P5-01 & P5-02)：renderMemVisitors 移除未声明 lang 并走 formatDisplayTime，isLexiconEntryReused 单一真源正反精确',
+    visitorFnBody.length > 0
+    && !/\blang\s*===/.test(visitorFnBody)
+    && visitorFnBody.includes('formatDisplayTime')
+    && formattedValid.length > 0 && formattedInvalid === ''
+    && isLexiconEntryReused({ word: 'a', weight: 1.2, windowNo: 1, lastUsedWindow: 1, uses: [] }) === true
+    && isLexiconEntryReused({ word: 'b', weight: 1, windowNo: 1, lastUsedWindow: 3, uses: [] }) === true
+    && isLexiconEntryReused({ word: 'c', weight: 1, windowNo: 2, lastUsedWindow: 2, uses: [] }) === false);
+
+  const { NON_STATE_RECORD_TYPES } = require(path.join(ROOT, 'src', 'subject-state'));
+  const { ResearchQuery } = require(path.join(ROOT, 'src', 'research-query'));
+  const rqSrc = fs.readFileSync(path.join(ROOT, 'src', 'research-query.js'), 'utf8');
+  const rsSrc = fs.readFileSync(path.join(ROOT, 'src', 'research-service.js'), 'utf8');
+  const rqDir = makeTmpDir();
+  fs.writeFileSync(path.join(rqDir, 'experiences.jsonl'), [
+    JSON.stringify({ schemaVersion: 1, recordType: 'schema_reconsolidation', windowNo: 99, timestamp: 1796000000000, payload: { windowNo: 99 } }),
+    JSON.stringify({ schemaVersion: 1, recordType: 'window_summary', windowNo: 1, timestamp: 1796000001000, payload: { windowNo: 1, turns: 10, rawSummaryText: 'ok' } })
+  ].join('\n') + '\n', 'utf8');
+  const rq = new ResearchQuery(rqDir);
+  const wins = rq.getWindows();
+  check('17. BatchM3 (P5-03)：NON_STATE_RECORD_TYPES 三方同源含 schema_reconsolidation，ResearchQuery.getWindows 过滤非状态记录',
+    NON_STATE_RECORD_TYPES.has('schema_reconsolidation')
+    && rqSrc.includes('NON_STATE_RECORD_TYPES } = require(\'./subject-state\')')
+    && rsSrc.includes('NON_STATE_RECORD_TYPES } = require(\'./subject-state\')')
+    && wins.items.length === 1 && wins.items[0].windowNo === 1);
 }
 
 console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));

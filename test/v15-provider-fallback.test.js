@@ -639,6 +639,76 @@ console.log('--- v1.5-a Provider 容灾自动回落门禁 ---');
       postEmitErr && postEmitErr.name === 'TimeoutError' && secondaryCalls === 1);
   }
 
+  /* ============ 16. Batch S1 (P4-02 & P4-04): 回落保留 WeakSet 引用 + connection-test 脱敏 ============ */
+  {
+    const { createProviderRuntimeMintAuthority, isProviderRuntimeResponse } = require('../src/provider-runtime-trust');
+    const failPrimary = makeMockAdapter({
+      providerId: 'primary',
+      onComplete: async () => { const e = new Error('503'); e.retryable = true; throw e; },
+      onStream: async () => { const e = new Error('503'); e.retryable = true; throw e; }
+    });
+    const attestedComp = { text: 'comp-ok' };
+    const attestedStream = { text: 'stream-ok' };
+    const frozenComp = Object.freeze({ text: 'frozen-ok' });
+    let compCall = 0;
+    const secAttested = makeMockAdapter({
+      providerId: 'deepseek',
+      onComplete: async () => (++compCall === 1 ? attestedComp : frozenComp),
+      onStream: async () => attestedStream
+    });
+    const mint = createProviderRuntimeMintAuthority('deepseek', secAttested);
+    mint(attestedComp);
+    mint(attestedStream);
+    const fbAtt = createFallbackAdapter({
+      primary: failPrimary,
+      secondary: secAttested,
+      breaker: createCircuitBreaker({ failureThreshold: 5, cooldownMs: 30000 })
+    });
+    const rComp = await fbAtt.complete([{ role: 'user', content: 'hi' }]);
+    const rStream = await fbAtt.stream([{ role: 'user', content: 'hi' }], () => {});
+    const rFrozen = await fbAtt.complete([{ role: 'user', content: 'hi' }]);
+    check('16a. BatchS1-P4-02：回落保留可扩展对象原引用（WeakSet attestation 不丢），冻结对象平滑退回浅拷贝',
+      rComp === attestedComp && isProviderRuntimeResponse(rComp) && rComp.executedProvider === 'deepseek'
+      && rStream === attestedStream && isProviderRuntimeResponse(rStream) && rStream.executedProvider === 'deepseek'
+      && rFrozen !== frozenComp && rFrozen.text === 'frozen-ok' && rFrozen.executedProvider === 'deepseek');
+
+    const { runConnectionTest } = require('../src/connection-test');
+    const { registerProvider } = require('../src/provider-registry');
+    const { createConnection } = require('../src/connections');
+    const ctDir = fs.mkdtempSync(path.join(os.tmpdir(), 'd11-'));
+    try {
+      const leakKey = ['sk', 'proj', 'secretLeakTestKey1234567890abcd'].join('-');
+      registerProvider({
+        providerId: 'test-redact-hc',
+        adapterFactory: () => ({
+          validateConfig: () => ({ ok: true, problems: [] }),
+          healthCheck: async () => { throw new Error('upstream failed with ' + leakKey); }
+        }),
+        override: true
+      });
+      const created = createConnection(ctDir, {
+        displayName: 'RedactTest',
+        providerId: 'generic',
+        protocol: 'openai-compatible',
+        baseURL: 'https://redact.example.com/v1',
+        models: ['m1'],
+        activeModel: 'm1'
+      });
+      const storePath = path.join(ctDir, 'connections.json');
+      const storeData = JSON.parse(fs.readFileSync(storePath, 'utf8'));
+      storeData.connections[0].providerId = 'test-redact-hc';
+      storeData.connections[0].credentialOwnership = 'legacy-mapped';
+      fs.writeFileSync(storePath, JSON.stringify(storeData), 'utf8');
+      const ctRes = await runConnectionTest(ctDir, created.connection.connectionId, { fallbackSecret: leakKey });
+      check('16b. BatchS1-P4-04：connection-test 异常与原因出口经 redactSecrets 脱敏不泄漏明文密钥',
+        ctRes.ok === true && ctRes.status === 'failed' && ctRes.phase === 'healthCheck'
+        && typeof ctRes.reason === 'string' && !ctRes.reason.includes(leakKey),
+        JSON.stringify(ctRes));
+    } finally {
+      try { fs.rmSync(ctDir, { recursive: true, force: true }); } catch {}
+    }
+  }
+
   console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));
   process.exit(failures ? 1 : 0);
 })();

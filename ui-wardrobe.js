@@ -86,44 +86,79 @@
     async function refreshWardrobe() {
       const presetBox = document.getElementById('wdPresets');
       const slotBox = document.getElementById('wdSlots');
+      const nowBox = document.getElementById('wdCurrent');
       presetBox.textContent = '';
       slotBox.textContent = '';
+      if (nowBox) nowBox.textContent = '';
       if (!api) {
         slotBox.textContent = t('wd.preview');
+        const empty = document.createElement('div');
+        empty.className = 'wd-empty';
+        empty.textContent = t('wd.preview');
+        presetBox.appendChild(empty);
         return;
       }
       let st;
       try { st = await api.wardrobeState(); } catch { st = null; }
       const cat = st && st.catalog;
-      if (!cat) { slotBox.textContent = t('wd.notInit'); return; }
+      if (!cat) {
+        slotBox.textContent = t('wd.notInit');
+        const empty = document.createElement('div');
+        empty.className = 'wd-empty';
+        empty.textContent = t('wd.notInit');
+        presetBox.appendChild(empty);
+        return;
+      }
 
       setKnownWear(wearIdsFrom(cat));
 
-      const nowBox = document.getElementById('wdCurrent');
       if (nowBox) {
         nowBox.textContent = '';
+        const headRow = document.createElement('div');
+        headRow.className = 'wd-now-head';
         const head = document.createElement('span');
         head.className = 'wd-now-label';
         head.textContent = t('wd.now');
-        nowBox.appendChild(head);
+        headRow.appendChild(head);
+
+        const chipsWrap = document.createElement('div');
+        chipsWrap.className = 'wd-now-chips';
         const nameOf = {};
         for (const arr of Object.values(cat.items)) for (const i of arr) nameOf[i.id] = i.name;
+        let equippedCount = 0;
         for (const s of cat.slots) {
           const id = cat.equip[s.id];
           if (!id) continue;
+          equippedCount += 1;
           const chip = document.createElement('span');
           chip.className = 'wd-now-chip';
           chip.textContent = t('wardrobe.item.' + id, (nameOf[id] || id));
-          nowBox.appendChild(chip);
+          chipsWrap.appendChild(chip);
         }
+        if (equippedCount > 0) {
+          const countEl = document.createElement('span');
+          countEl.className = 'wd-now-count';
+          countEl.textContent = String(equippedCount);
+          headRow.appendChild(countEl);
+        } else {
+          const emptyNow = document.createElement('span');
+          emptyNow.className = 'wd-now-empty';
+          emptyNow.textContent = t('wd.emptyNow');
+          chipsWrap.appendChild(emptyNow);
+        }
+        nowBox.appendChild(headRow);
+        nowBox.appendChild(chipsWrap);
       }
 
       for (const [pid, pname] of Object.entries(cat.presets)) {
         const b = document.createElement('button');
+        b.type = 'button';
         const isWip = Array.isArray(cat.wipPresets) && cat.wipPresets.includes(pid);
+        const isOn = cat.preset === pid;
         const localizedPname = t('wardrobe.preset.' + pid, pname);
         b.textContent = isWip ? localizedPname + t('wardrobe.wipSuffix', ' (待制作)') : localizedPname;
-        b.className = 'wd-preset' + (cat.preset === pid ? ' on' : '') + (isWip ? ' wd-wip' : '');
+        b.className = 'wd-preset' + (isOn ? ' on' : '') + (isWip ? ' wd-wip' : '');
+        b.setAttribute('aria-pressed', isOn ? 'true' : 'false');
         if (isWip) {
           b.title = t('wardrobe.wipTitle', '点阵元素重构中，晚上台式机制作');
         }

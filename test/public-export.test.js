@@ -21,10 +21,10 @@ function check(name, cond, detail) {
   if (!cond) failures++;
 }
 
-/* 已知坏串：拼装而非直写（本文件会被公开，直写等于自己泄露） */
-const DEV_REPO = ['D:', ['GAME', 'LIFE'].join('\\')].join('\\');
-const PREV_PROJECT = ['D:', 'software', ['GPT', 'gptgirl-v0.9.1-optimized'].join('\\')].join('\\');
-const REAL_USER_DIR = ['C:', 'Users', ['and', 'ab'].join('')].join('\\');
+/* 已知坏串：全虚构占位夹具，且用户名保持片段拼接以通过 test/ 规则 B 自检（P6-02） */
+const DEV_REPO = ['D:', 'work', 'sample-repo'].join('\\');
+const PREV_PROJECT = ['D:', 'legacy', 'old-app-v0'].join('\\');
+const REAL_USER_DIR = ['C:', 'Users', ['dev', 'person99'].join('')].join('\\');
 
 /* ---------- 一、glob 语义 ---------- */
 check('globToRe: src/** 同时匹配一级与多级',

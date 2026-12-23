@@ -138,13 +138,43 @@ class WindowClosingPipeline {
         b.experiencesArchive.hasWindowArchive(snap.windowNo, snap.epoch) &&
         (!b.subjectState || b.subjectState.currentWindowNo > snap.windowNo)) {
       console.warn(`[Brain] 窗口 #${snap.windowNo} 已经归档且状态已前进，直接推进 Memory 关窗完成幂等收尾`);
-      const windowRecords = b.experiencesArchive.getByWindow(snap.windowNo);
-      const existing = windowRecords.find(r => r.recordType === 'window_summary' || r.recordType === 'window_archive' || r.type === 'window_archive');
-      const hasRegSnapshot = windowRecords.some(
-        (r) => r && (r.recordType === 'internal_regulation_snapshot' || r.type === 'internal_regulation_snapshot')
+      // P1-01: 按当前 epoch 倒序匹配同代最新窗口归档；internal_regulation_snapshot 本身无 epoch，限定在 existingIdx 之后至下一窗口归档前的切片内检索
+      const windowRecords = b.experiencesArchive.getByWindow(snap.windowNo) || [];
+      const isWindowArchiveRec = (r) => Boolean(
+        r && (r.recordType === 'window_summary' || r.recordType === 'window_archive' || r.type === 'window_archive')
       );
+      const getArchiveEpoch = (r) => {
+        if (!r || typeof r !== 'object') return null;
+        if (r.payload && Number.isInteger(r.payload.epoch)) return r.payload.epoch;
+        if (Number.isInteger(r.epoch)) return r.epoch;
+        return null;
+      };
+      let existingIdx = -1;
+      for (let i = windowRecords.length - 1; i >= 0; i--) {
+        const r = windowRecords[i];
+        if (!isWindowArchiveRec(r)) continue;
+        const recEpoch = getArchiveEpoch(r);
+        if (Number.isInteger(recEpoch) && recEpoch === b.memory.data.epoch) {
+          existingIdx = i;
+          break;
+        }
+      }
+      const existing = existingIdx >= 0 ? windowRecords[existingIdx] : null;
+      let hasRegSnapshot = false;
+      if (existingIdx >= 0) {
+        for (let i = existingIdx + 1; i < windowRecords.length; i++) {
+          const r = windowRecords[i];
+          if (isWindowArchiveRec(r)) break;
+          if (r && (r.recordType === 'internal_regulation_snapshot' || r.type === 'internal_regulation_snapshot')) {
+            hasRegSnapshot = true;
+            break;
+          }
+        }
+      }
       const p = (existing && existing.payload) || existing || {};
-      const sameLineage = Number.isInteger(p.epoch) && p.epoch === b.memory.data.epoch;
+      const sameLineage = existing !== null && Number.isInteger(p.epoch) && p.epoch === b.memory.data.epoch;
+      const hasPriorEpochArchive = existingIdx > 0 && windowRecords.slice(0, existingIdx).some(isWindowArchiveRec);
+      const existingTs = existing && Number.isFinite(Number(existing.timestamp)) ? Number(existing.timestamp) : null;
       if (sameLineage) {
         const stableFacts = (p.windowSynthesis && Array.isArray(p.windowSynthesis.stableUserFacts))
           ? p.windowSynthesis.stableUserFacts
@@ -205,7 +235,8 @@ class WindowClosingPipeline {
             try {
               const closeTrigger = `window_close_${snap.windowNo}`;
               const alreadyClosedInReg = Array.isArray(b.internalRegulation.history)
-                && b.internalRegulation.history.some((h) => h && h.trigger === closeTrigger);
+                && b.internalRegulation.history.some((h) => h && h.trigger === closeTrigger
+                  && (!hasPriorEpochArchive || !Number.isFinite(existingTs) || !Number.isFinite(Number(h.timestamp)) || Number(h.timestamp) >= existingTs));
               let snapshotExtra = {};
               if (!alreadyClosedInReg) {
                 const recoveryEvents = Array.isArray(p.events) ? p.events : [];
@@ -764,7 +795,19 @@ class WindowClosingPipeline {
         if (snap.windowNo > 1 && b.experiencesArchive && typeof b.experiencesArchive.getByWindow === 'function') {
           try {
             const prevRecords = b.experiencesArchive.getByWindow(snap.windowNo - 1) || [];
-            const prevWinRec = prevRecords.find((r) => r && (r.recordType === 'window_summary' || r.recordType === 'window_archive' || r.type === 'window_archive'));
+            // P1-02: 仅匹配同代上窗归档（历史无 epoch 归档仅归属 epoch === 0），防 memory.reset() 后误读旧代时间戳触发虚假 A1 边界
+            const curEpoch = Number.isInteger(snap.epoch) ? snap.epoch : null;
+            let prevWinRec = null;
+            for (let i = prevRecords.length - 1; i >= 0; i--) {
+              const r = prevRecords[i];
+              if (!r || (r.recordType !== 'window_summary' && r.recordType !== 'window_archive' && r.type !== 'window_archive')) continue;
+              const recEpoch = (r.payload && Number.isInteger(r.payload.epoch))
+                ? r.payload.epoch
+                : (Number.isInteger(r.epoch) ? r.epoch : null);
+              if (curEpoch !== null && (recEpoch === null ? curEpoch !== 0 : recEpoch !== curEpoch)) continue;
+              prevWinRec = r;
+              break;
+            }
             const prevPayload = (prevWinRec && prevWinRec.payload) || prevWinRec || {};
             const prevEvts = Array.isArray(prevPayload.events) ? prevPayload.events : [];
             for (const evt of prevEvts) {

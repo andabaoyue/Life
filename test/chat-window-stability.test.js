@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const { createWindowManager, clampChatBounds } = require(path.join(ROOT, 'src', 'main-window-ipc'));
+const { createWindowManager, clampChatBounds, computeMenuBounds } = require(path.join(ROOT, 'src', 'main-window-ipc'));
 
 let failures = 0;
 function check(name, fn) {
@@ -273,6 +273,195 @@ check('启动Life.vbs 直接拉起 electron.exe 时不使用 SW_HIDE（避免首
   const vbs = fs.readFileSync(path.join(ROOT, '启动Life.vbs'), 'utf8');
   assert(/electronExe[\s\S]*?,\s*1,\s*False/.test(vbs), 'direct electron.exe launch should use SW_SHOWNORMAL (1, False)');
   assert(/cmdExe[\s\S]*?,\s*0,\s*True/.test(vbs), 'cmd.exe npm start fallback should keep hidden console (0, True)');
+});
+
+check('panel-viewport 记忆扩窗前角落原坐标（右下角与左下角负坐标）精准复原，拖拽后失效不回弹', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deskpet-test-'));
+  try {
+    const area = { x: 0, y: 0, width: 1920, height: 1040 };
+    const handlers = new Map();
+    const listeners = new Map();
+    let pos = [1664, 720];
+    let size = [256, 320];
+    const fakeWin = {
+      isDestroyed: () => false,
+      getPosition: () => [...pos],
+      setPosition(x, y) { pos = [x, y]; },
+      getSize: () => [...size],
+      setSize(w, h) { size = [w, h]; },
+      setBounds(b) { pos = [b.x, b.y]; size = [b.width, b.height]; },
+      setResizable() {},
+      isAlwaysOnTop: () => true,
+      setAlwaysOnTop() {},
+      webContents: { send() {} }
+    };
+    const mgr = createWindowManager({
+      app: { getPath: () => dir, quit() {} },
+      appDir: ROOT,
+      BrowserWindow: function () {},
+      screen: {
+        getDisplayNearestPoint: () => ({ workArea: area }),
+        getPrimaryDisplay: () => ({ workArea: area })
+      },
+      layout: { BASE_W: 256, BASE_H: 320, anchorBottom: (y, oldH, newH) => y + oldH - newH },
+      ipcGuard: {
+        handle: (ch, fn) => handlers.set(ch, fn),
+        on: (ch, fn) => listeners.set(ch, fn)
+      },
+      motionUi: {},
+      getWin: () => fakeWin,
+      getBrain: () => null,
+      getMotion: () => null,
+      isAppQuitting: () => false,
+      syncMotionBlock() {},
+      reconfigureMotion() {}
+    });
+    mgr.registerMainWindowIpc();
+
+    const pv = handlers.get('panel-viewport');
+    const dragStart = listeners.get('drag-start');
+    const dragMove = listeners.get('drag-move');
+    const dragEnd = listeners.get('drag-end');
+
+    // 1. 右下角 (1664, 720) 且模拟 125% DPI 下 getSize 返回 257x321（±1px 偏差）扩至 560x680 再收起 → 按 intendedSize 精准复原
+    size = [257, 321];
+    pv({}, true, { w: 560, h: 680 });
+    assert.deepStrictEqual(size, [560, 680]);
+    assert.strictEqual(pos[0], 1920 - 560 - 8);
+    pv({}, false, {});
+    assert.deepStrictEqual(size, [256, 320]);
+    assert.deepStrictEqual(pos, [1664, 720]);
+
+    // 2. 左下角负坐标 (-60, 720) 扩至 560x680 再收起 → 精准复原（不被强夹到 +8）
+    pos = [-60, 720];
+    pv({}, true, { w: 560, h: 680 });
+    assert.strictEqual(pos[0], 8);
+    pv({}, false, {});
+    assert.deepStrictEqual(size, [256, 320]);
+    assert.deepStrictEqual(pos, [-60, 720]);
+
+    // 3. 扩窗期间用户主动 drag-move → preExpandPos 失效，收起不回弹旧坐标
+    pos = [1664, 720];
+    pv({}, true, { w: 560, h: 680 });
+    dragStart({});
+    dragMove({}, { dx: -200, dy: -100 });
+    dragEnd({});
+    const draggedX = pos[0];
+    pv({}, false, {});
+    assert.deepStrictEqual(size, [256, 320]);
+    assert.strictEqual(pos[0], draggedX);
+    assert.notStrictEqual(pos[0], 1664);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+check('computeMenuBounds 左右翻定位与独立 menuWin 隔离配置/白名单转发', () => {
+  const area = { x: 0, y: 0, width: 1920, height: 1040 };
+  const petRect = { left: 80, right: 176, top: 160, bottom: 320, width: 96, height: 160 };
+
+  // 1. 常规位置与左下角负 x：稳居人物右侧 +10px（扣除 8px 阴影留白）
+  const bNormal = computeMenuBounds({ x: 500, y: 600, width: 256, height: 320 }, petRect, area);
+  assert.strictEqual(bNormal.x, 500 + 176 + 10 - 8);
+  assert.strictEqual(bNormal.width, 252);
+  assert.strictEqual(bNormal.height, 196);
+
+  const bLeftCorner = computeMenuBounds({ x: -60, y: 720, width: 256, height: 320 }, petRect, area);
+  assert.strictEqual(bLeftCorner.x, -60 + 176 + 10 - 8);
+  assert(bLeftCorner.x >= 4 && bLeftCorner.y >= 4 && bLeftCorner.y + bLeftCorner.height <= 1040 - 4);
+
+  // 2. 右下角贴屏右缘：自动镜像翻至人物左侧 -10px 且不出工作区
+  const bRightCorner = computeMenuBounds({ x: 1664, y: 720, width: 256, height: 320 }, petRect, area);
+  assert.strictEqual(bRightCorner.x, 1664 + 80 - 10 - (252 - 8));
+  assert(bRightCorner.x + bRightCorner.width <= 1920 - 4);
+
+  // 3. menu-open / menu-select 白名单与独立 menuWin 隔离配置（主窗 256x320 零改动）
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deskpet-test-'));
+  try {
+    const handlers = new Map();
+    const listeners = new Map();
+    const mainSent = [];
+    const created = [];
+    let mainPos = [1664, 720];
+    let mainSize = [256, 320];
+    const fakeMainWin = {
+      isDestroyed: () => false,
+      getPosition: () => [...mainPos],
+      getSize: () => [...mainSize],
+      setPosition(x, y) { mainPos = [x, y]; },
+      setSize(w, h) { mainSize = [w, h]; },
+      setResizable() {},
+      webContents: { send: (ch, p) => mainSent.push([ch, p]) }
+    };
+    function FakeMenuBW(options) {
+      let visible = false;
+      let bounds = { x: 0, y: 0, width: options.width, height: options.height };
+      const inst = {
+        options,
+        isDestroyed: () => false,
+        isVisible: () => visible,
+        setBounds(b) { bounds = { ...bounds, ...b }; },
+        getBounds: () => ({ ...bounds }),
+        setAlwaysOnTop() {},
+        show() { visible = true; },
+        hide() { visible = false; },
+        focus() {},
+        destroy() { visible = false; },
+        loadFile() {},
+        on() {},
+        webContents: { on() {}, send() {} }
+      };
+      created.push(inst);
+      return inst;
+    }
+    const mgr = createWindowManager({
+      app: { getPath: () => dir, quit() {} },
+      appDir: ROOT,
+      BrowserWindow: FakeMenuBW,
+      screen: {
+        getDisplayNearestPoint: () => ({ workArea: area }),
+        getPrimaryDisplay: () => ({ workArea: area })
+      },
+      layout: { BASE_W: 256, BASE_H: 320, anchorBottom: (y) => y },
+      ipcGuard: {
+        handle: (ch, fn) => handlers.set(ch, fn),
+        on: (ch, fn) => listeners.set(ch, fn),
+        attachNavigationGuard() {}
+      },
+      motionUi: {},
+      getWin: () => fakeMainWin,
+      getBrain: () => null,
+      getMotion: () => null,
+      isAppQuitting: () => false,
+      syncMotionBlock() {},
+      reconfigureMotion() {}
+    });
+    mgr.registerMainWindowIpc();
+
+    const res = handlers.get('menu-open')({}, { petRect, labels: { talk: '对话' } });
+    assert.strictEqual(res.ok, true);
+    assert.deepStrictEqual(mainPos, [1664, 720]);
+    assert.deepStrictEqual(mainSize, [256, 320]);
+    assert.strictEqual(created.length, 1);
+    const mw = created[0];
+    assert.strictEqual(mw.options.transparent, true);
+    assert.strictEqual(mw.options.webPreferences.sandbox, true);
+    assert.strictEqual(mw.options.webPreferences.contextIsolation, true);
+    assert.strictEqual(mw.options.webPreferences.nodeIntegration, false);
+    assert(String(mw.options.webPreferences.preload).endsWith('menu-preload.js'));
+    assert.strictEqual(mgr.isMenuVisible(), true);
+
+    // 非白名单动作被丢弃，合法动作转发回主窗并自动隐藏菜单窗
+    listeners.get('menu-select')({}, 'evil-action');
+    assert.strictEqual(mainSent.length, 0);
+    assert.strictEqual(mgr.isMenuVisible(), false);
+
+    listeners.get('menu-select')({}, 'panel');
+    assert.deepStrictEqual(mainSent, [['menu-action', 'panel']]);
+    mgr.destroyMenuWindow();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));

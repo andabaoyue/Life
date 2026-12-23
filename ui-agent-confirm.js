@@ -245,6 +245,7 @@ function bind(el, onDecision, t, bindOpts = {}) {
     resetContentDrawer();
     el.classList.add('hidden');
     el.setAttribute('aria-hidden', 'true');
+    if (typeof el.setAttribute === 'function') el.setAttribute('data-danger-level', 'unknown');
     if (wasVisible) notifyVisibility(false);
   }
 
@@ -310,6 +311,12 @@ function bind(el, onDecision, t, bindOpts = {}) {
     };
     set('[data-agent-field="capability"]', vm.capabilityLabel);
     set('[data-agent-field="danger"]', vm.dangerLabel);
+    const dangerLevelAttr = (vm.dangerLevel === 'low' || vm.dangerLevel === 'medium' || vm.dangerLevel === 'high')
+      ? vm.dangerLevel
+      : 'unknown';
+    if (typeof el.setAttribute === 'function') el.setAttribute('data-danger-level', dangerLevelAttr);
+    const dangerEl = el.querySelector('[data-agent-field="danger"]');
+    if (dangerEl && typeof dangerEl.setAttribute === 'function') dangerEl.setAttribute('data-danger-level', dangerLevelAttr);
     set('[data-agent-field="trigger"]', vm.triggerLabel);
     set('[data-agent-field="scope"]', vm.scope);
     set('[data-agent-field="reason"]', vm.reason);

@@ -155,6 +155,10 @@ contextBridge.exposeInMainWorld('deskpet', {
   onVisionNotify: (cb) => sub('vision-notify', (e, p) => cb(p)),
   // 主窗位置（框选坐标换算用：视口坐标 + 窗口位置 = 屏幕坐标）
   windowPosition: () => ipcRenderer.invoke('window-position'),
+  // 独立轻量右键菜单窗（主窗恒定 256×320 零扩窗零漂移）
+  menuOpen: (payload) => ipcRenderer.invoke('menu-open', payload),
+  menuClose: () => ipcRenderer.send('menu-close'),
+  onMenuAction: (cb) => sub('menu-action', (e, act) => cb(act)),
 
   // Agent 治理 + 受控执行通道（D-1 建管道 / D-3 加确认 / D-4 加执行）。
   // 🔒 execute 存在，但它**不是万能钥匙**：主进程侧是三重默认关闭

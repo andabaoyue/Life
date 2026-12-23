@@ -7,7 +7,7 @@
   "description": "Life — 桌面数字生命实验平台 (Desktop Digital Being Experimental Platform)",
   "main": "main.js",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.12.0"
   },
   "repository": {
     "type": "git",
@@ -30,7 +30,8 @@
     "electron-builder": "^26.15.3"
   },
   "overrides": {
-    "tar": "8.0.5"
+    "tar": "8.0.5",
+    "plist": "5.2.2"
   },
   "author": "andabaoyue",
   "license": "PolyForm-Noncommercial-1.0.0"

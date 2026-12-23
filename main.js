@@ -158,7 +158,8 @@ const ipcGuard = createIpcGuard({ ipcMain, getMainWindow: () => win, appDir: __d
   // v1.0 方案二：独立对话窗与主窗同为应用自建受信窗（其余一律 UNTRUSTED_RENDERER）
   getTrustedWebContents: () => {
     const cw = typeof windowMgr !== 'undefined' && windowMgr ? windowMgr.getChatWin() : null;
-    const list = [win, cw];
+    const mw = typeof windowMgr !== 'undefined' && windowMgr && typeof windowMgr.getMenuWin === 'function' ? windowMgr.getMenuWin() : null;
+    const list = [win, cw, mw];
     try {
       const pw = pickerWindowMod && pickerWindowMod.getPickerWindow ? pickerWindowMod.getPickerWindow() : null;
       if (pw && !pw.isDestroyed()) list.push(pw);
@@ -303,7 +304,8 @@ function syncMotionBlock(reason = 'user-priority') {
   if (!motion) return;
   const blocked = windowMgr.isDragging() || motionUi.bubble || motionUi.talking
     || motionUi.chatBusy || motionUi.hidden || isSleeping
-    || windowMgr.isChatVisible();   // 对话窗在场 = 正在相处，闲逛退下
+    || windowMgr.isChatVisible()   // 对话窗在场 = 正在相处，闲逛退下
+    || (typeof windowMgr.isMenuVisible === 'function' && windowMgr.isMenuVisible());
   motion.setBlocked(blocked, reason);
 }
 
@@ -1015,7 +1017,8 @@ ipcGuard.handle('life-mechanisms', () => {
   const fulfilled = expectations.filter((x) => x && x.status === 'fulfilled').length;
   const broken = expectations.filter((x) => x && x.status === 'broken').length;
   const promiseFidelity = (fulfilled + broken) > 0 ? fulfilled / (fulfilled + broken) : null;   // 除零守卫
-  const reusedWords = lexicon.filter((x) => x && Array.isArray(x.uses) && x.uses.length > 0).length;
+  const { isLexiconEntryReused } = require('./src/memory-lexicon');
+  const reusedWords = lexicon.filter((x) => isLexiconEntryReused(x)).length;
   let archiveChain = 0;
   try {
     // 护栏 1：只读尾部锚点的小 JSON（append 时同步写 archiveSeq），不重读 experiences.jsonl
@@ -1815,6 +1818,7 @@ app.on('before-quit', () => {
   if (motion && typeof motion.stop === 'function') motion.stop('before-quit');
   if (proactiveTimer) { clearTimeout(proactiveTimer); proactiveTimer = null; }
   try { require('./src/vision-picker-window').destroyVisionPicker(); } catch {}
+  try { if (windowMgr && typeof windowMgr.destroyMenuWindow === 'function') windowMgr.destroyMenuWindow(); } catch {}
   if (tray) {
     try { if (typeof tray.destroy === 'function') tray.destroy(); } catch {}
     tray = null;

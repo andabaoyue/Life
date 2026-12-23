@@ -16,6 +16,7 @@
  */
 const { loadStore, validateConnection, resolveRuntimeCfg } = require('./connections');
 const { createAdapter, getProviderInfo } = require('./provider-registry');
+const { redactSecrets } = require('./redact');
 
 // 支持"安全最小认证探测"的协议（OpenAI-compatible：单次极小 max_tokens 的 chat 请求）
 const PROBE_PROTOCOLS = new Set(['openai-compatible']);
@@ -68,7 +69,7 @@ async function runConnectionTest(dir, connectionId, opts = {}) {
     const vc = adapter.validateConfig();
     if (!vc.ok) return { ok: true, status: 'failed', phase: 'validateConfig', reason: vc.problems.join('; ') };
   } catch (e) {
-    return { ok: true, status: 'unverified', phase: 'validateConfig', reason: 'ADAPTER_UNAVAILABLE: ' + e.message };
+    return { ok: true, status: 'unverified', phase: 'validateConfig', reason: 'ADAPTER_UNAVAILABLE: ' + redactSecrets(String((e && e.message) || '')) };
   }
 
   // ---- Phase 2: provider-specific healthCheck（仅当 adapter 显式声明）----
@@ -83,10 +84,10 @@ async function runConnectionTest(dir, connectionId, opts = {}) {
         return { ok: true, status: 'verified', phase: 'healthCheck', ...extra };
       }
       const reason = (h && typeof h.reason === 'string' && h.reason.trim())
-        ? h.reason.trim() : 'HEALTHCHECK_FAILED';
+        ? redactSecrets(h.reason.trim()) : 'HEALTHCHECK_FAILED';
       return { ok: true, status: 'failed', phase: 'healthCheck', reason, ...extra };
     } catch (e) {
-      return { ok: true, status: 'failed', phase: 'healthCheck', reason: 'HEALTHCHECK_FAILED: ' + e.message };
+      return { ok: true, status: 'failed', phase: 'healthCheck', reason: 'HEALTHCHECK_FAILED: ' + redactSecrets(String((e && e.message) || '')) };
     }
   }
   // healthCheck 未实现 ≠ failed：继续按协议决定是否可安全探测

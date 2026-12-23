@@ -159,6 +159,33 @@ async function testCacheBreakAttribution() {
 
 (async () => {
   await testCacheBreakAttribution();
+
+  // Batch S1 (P1-03): TelemetryTracker.track() 摘要桶优先消费 normalized.promptTokens
+  {
+    const { TelemetryTracker } = require('../src/brain-telemetry');
+    const fakeBrain = {
+      cfg: { provider: 'anthropic-compat', model: 'claude-compat', price: { hit: 0, miss: 0, out: 0 } },
+      api: { cfg: { provider: 'anthropic-compat', model: 'claude-compat' } },
+      memory: { data: { windowNo: 1 } },
+      stats: { requests: 0, hit: 0, miss: 0, out: 0, cost: 0, history: [], summaryCalls: 0, summaryPromptTokens: 0, summaryOutputTokens: 0 },
+      saveStats() {},
+      appendTelemetry() {},
+      telemetryLog: { append() {} }
+    };
+    const tracker = new TelemetryTracker(fakeBrain);
+    // 1) prompt_tokens=0 但携带缓存拆分：旧口径 (0 || hit+miss) 会误记 100；新口径 normalized.promptTokens != null 诚实取 0
+    tracker.track({ prompt_tokens: 0, prompt_cache_hit_tokens: 50, prompt_cache_miss_tokens: 50, completion_tokens: 10 }, true, 'summary', 'deepseek');
+    const afterZero = fakeBrain.stats.summaryPromptTokens;
+    // 2) 非法负值 prompt_tokens=-10：旧口径直接误加 -10；新口径经 normalizeUsage 拒负值并由 DeepSeek 推导 hit+miss=50
+    tracker.track({ prompt_tokens: -10, prompt_cache_hit_tokens: 30, prompt_cache_miss_tokens: 20, completion_tokens: 10 }, true, 'summary', 'deepseek');
+    const afterNeg = fakeBrain.stats.summaryPromptTokens;
+    // 3) 正常 DeepSeek 缓存拆分：零回归
+    tracker.track({ prompt_tokens: 500, prompt_cache_hit_tokens: 300, prompt_cache_miss_tokens: 200, completion_tokens: 40 }, true, 'summary', 'deepseek');
+    check('BatchS1-P1-03: 摘要桶 PromptTokens 严格对齐 normalized.promptTokens（0 值不回退、非法负值经归一化推导且正常口径零回归）',
+      afterZero === 0 && afterNeg === 50 && fakeBrain.stats.summaryPromptTokens === 550 && fakeBrain.stats.summaryOutputTokens === 60,
+      `afterZero=${afterZero}, afterNeg=${afterNeg}, prompt=${fakeBrain.stats.summaryPromptTokens}, out=${fakeBrain.stats.summaryOutputTokens}`);
+  }
+
   console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));
   process.exit(failures ? 1 : 0);
 })();

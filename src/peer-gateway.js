@@ -673,11 +673,17 @@ function createPeerGateway(opts = {}) {
 
     let sseStarted = false;
     const ctrl = new AbortController();
-    req.on('close', () => {
+    // P3-01: Node 16+ 读完 POST body 后 req 已触发 close，必须监听响应流 res 的 close 才能捕获客户端中途断连
+    const onClientAbort = () => {
       if (!res.writableEnded) {
         try { ctrl.abort(); } catch {}
       }
-    });
+    };
+    if (res.destroyed && !res.writableEnded) {
+      onClientAbort();
+    } else {
+      res.once('close', onClientAbort);
+    }
 
     try {
       const result = await serialQueue.enqueue(async () => {
@@ -707,15 +713,20 @@ function createPeerGateway(opts = {}) {
         return out || { ok: true, reply: '' };
       });
 
-      const visitRes = visitorStore.recordVisit(authPeer.peerId, {
-        now: Date.now(),
-        windowNo: getWindowNo()
-      });
-      const updatedPeer = visitRes && visitRes.ok ? visitRes.peer : latestPeer;
+      // P3-02: 仅 onMessage 成功返回（ok !== false）时才记来访次数与写入 24h 幂等缓存，避免非抛错失败毒化幂等键
+      const isOk = Boolean(result && result.ok !== false);
+      let updatedPeer = latestPeer;
+      if (isOk) {
+        const visitRes = visitorStore.recordVisit(authPeer.peerId, {
+          now: Date.now(),
+          windowNo: getWindowNo()
+        });
+        if (visitRes && visitRes.ok) updatedPeer = visitRes.peer;
+      }
       const isSlept = Boolean(result && result.slept === true);
       const responsePayload = isSlept
         ? {
-            ok: result.ok !== false,
+            ok: isOk,
             slept: true,
             deferred: result.deferred !== false,
             status: result.status || 'sleeping_bedside',
@@ -729,7 +740,7 @@ function createPeerGateway(opts = {}) {
             }
           }
         : {
-            ok: result.ok !== false,
+            ok: isOk,
             reply: typeof result.reply === 'string' ? result.reply : '',
             peer: {
               peerId: updatedPeer.peerId,
@@ -740,7 +751,11 @@ function createPeerGateway(opts = {}) {
           };
 
       if (idemSlotKey) {
-        idempotencyCache.complete(idemSlotKey, responsePayload);
+        if (isOk) {
+          idempotencyCache.complete(idemSlotKey, responsePayload);
+        } else {
+          idempotencyCache.abort(idemSlotKey);
+        }
       }
 
       if (wantSse) {
@@ -769,6 +784,10 @@ function createPeerGateway(opts = {}) {
         ok: false,
         errorType: isQueueFull ? 'QUEUE_FULL' : 'GATEWAY_ERROR'
       });
+    } finally {
+      if (typeof res.removeListener === 'function') {
+        res.removeListener('close', onClientAbort);
+      }
     }
   });
 

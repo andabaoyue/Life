@@ -84,6 +84,7 @@
     let compassBirthAt = null;
     let connItems = [];
     let connSelectedId = null;
+    let connActiveId = null;
     let pendingDetect = null;
     let pendingQuickDetect = null;
     let currentTtsProvider = 'openai';
@@ -482,10 +483,14 @@
 
             const citeWrap = document.createElement('div');
             citeWrap.className = 'r-ledger-cite';
-            if (Array.isArray(x.uses) && x.uses.length > 0) {
+            const isReused = Number(x.weight) > 1
+              || (Number.isFinite(Number(x.lastUsedWindow)) && Number.isFinite(Number(x.windowNo)) && Number(x.lastUsedWindow) > Number(x.windowNo));
+            if (isReused) {
               const reused = document.createElement('span');
               reused.className = 'r-chip-muted';
-              reused.textContent = t('research.lexicon.reusedChip', '复用 {n} 次', { n: x.uses.length });
+              reused.textContent = (Number.isFinite(Number(x.lastUsedWindow)) && Number.isFinite(Number(x.windowNo)) && Number(x.lastUsedWindow) > Number(x.windowNo))
+                ? t('research.lexicon.reusedWinBadge', '已复用 · #{w}', { w: x.lastUsedWindow })
+                : t('research.lexicon.reusedBadge', '已复用');
               citeWrap.appendChild(reused);
             }
             const cite = document.createElement('span');
@@ -593,23 +598,47 @@
     async function refreshSttPanel() {
       if (!api || !api.stt || typeof api.stt.getConfig !== 'function') return;
       const statusEl = document.getElementById('sttStatus');
+      const badgeEl = document.getElementById('sttKeyBadge');
+      const clearBtn = document.getElementById('sttClearKey');
       let r = null;
       try { r = await api.stt.getConfig(); } catch (e) { r = null; }
       if (!r || !r.ok) {
-        if (statusEl) statusEl.textContent = t('stt.statusNone', '未配置');
+        if (statusEl) {
+          statusEl.classList.remove('is-warn');
+          statusEl.textContent = t('stt.statusNone', '未配置');
+        }
+        if (badgeEl) {
+          badgeEl.className = 'conn-key-badge';
+          badgeEl.textContent = t('conn.card.keyNone', '未配 Key');
+        }
+        if (clearBtn) clearBtn.disabled = true;
         return;
       }
       const el = (id) => document.getElementById(id);
       if (el('sttUrl')) el('sttUrl').value = r.endpoint || '';
       if (el('sttModel')) el('sttModel').value = r.model || '';
       if (el('sttLang')) el('sttLang').value = r.lang || '';
-      if (el('sttKey')) el('sttKey').value = '';
+      const keyEl = el('sttKey');
+      if (keyEl) {
+        keyEl.value = '';
+        keyEl.placeholder = r.hasKey ? t('conn.keyReplacePlaceholder', '留空保持原 Key；输入新值将替换原凭据') : t('conn.keyPlaceholder', '仅写入，不回显');
+      }
+      if (badgeEl) {
+        badgeEl.className = 'conn-key-badge';
+        if (r.hasKey) {
+          badgeEl.classList.add(r.encrypted ? 'is-ok' : 'is-warn');
+          badgeEl.textContent = r.encrypted ? t('conn.card.keyEnc', 'Key 已加密') : t('conn.card.keyPlain', 'Key 明文');
+        } else {
+          badgeEl.textContent = t('conn.card.keyNone', '未配 Key');
+        }
+      }
+      if (clearBtn) clearBtn.disabled = !r.hasKey;
 
       if (statusEl) {
         if (!r.hasKey) statusEl.textContent = t('stt.statusNone', '未配置');
         else if (r.encrypted) statusEl.textContent = t('stt.statusReadyEnc', '已配置（加密）');
         else statusEl.textContent = t('stt.statusReadyPlain', '已配置（明文降级）');
-        statusEl.style.color = r.hasKey && !r.encrypted ? '#e09f3e' : '';
+        statusEl.classList.toggle('is-warn', Boolean(r.hasKey && !r.encrypted));
       }
     }
 
@@ -664,32 +693,48 @@
       }
     }
 
+    let ttsHasKey = false;
+
     function syncTtsModeVisibility() {
       const modeEl = document.getElementById('ttsMode');
       const mode = modeEl ? modeEl.value : 'off';
       const apiBox = document.getElementById('ttsApiFields');
       const browserBox = document.getElementById('ttsBrowserFields');
-      if (apiBox) apiBox.style.display = (mode === 'cloud' || mode === 'local') ? '' : 'none';
+      if (apiBox) apiBox.classList.toggle('hidden', !(mode === 'cloud' || mode === 'local'));
       if (browserBox) {
-        browserBox.style.display = (mode === 'browser') ? '' : 'none';
+        browserBox.classList.toggle('hidden', mode !== 'browser');
         if (mode === 'browser') {
           const voiceSel = document.getElementById('ttsBrowserVoice');
           populateBrowserVoices(voiceSel ? voiceSel.value : '');
         }
       }
+      const previewBtn = document.getElementById('ttsPreview');
+      if (previewBtn) previewBtn.disabled = (mode === 'off');
+      const clearBtn = document.getElementById('ttsClearKey');
+      if (clearBtn) clearBtn.disabled = (!ttsHasKey || mode === 'off' || mode === 'browser');
     }
 
     async function refreshTtsPanel() {
       if (!api || !api.tts || typeof api.tts.getConfig !== 'function') return;
       const statusEl = document.getElementById('ttsStatus');
+      const badgeEl = document.getElementById('ttsKeyBadge');
       let r = null;
       try { r = await api.tts.getConfig(); } catch { r = null; }
       if (!r || !r.ok) {
-        if (statusEl) statusEl.textContent = t('tts.statusOff', '未启用');
+        ttsHasKey = false;
+        if (statusEl) {
+          statusEl.classList.remove('is-warn');
+          statusEl.textContent = t('tts.statusOff', '未启用');
+        }
+        if (badgeEl) {
+          badgeEl.className = 'conn-key-badge';
+          badgeEl.textContent = t('conn.card.keyNone', '未配 Key');
+        }
         syncTtsModeVisibility();
         return;
       }
       const el = (id) => document.getElementById(id);
+      ttsHasKey = Boolean(r.hasKey);
       currentTtsProvider = r.provider === 'bailian' ? 'bailian' : 'openai';
       if (el('ttsMode')) el('ttsMode').value = r.mode || 'off';
       if (el('ttsAutoSpeak')) el('ttsAutoSpeak').checked = r.autoSpeak !== false;
@@ -698,7 +743,20 @@
       if (el('ttsVoice')) el('ttsVoice').value = r.voice || '';
       if (el('ttsSpeed')) el('ttsSpeed').value = String(r.speed ?? 1.0);
       if (el('ttsFormat')) el('ttsFormat').value = r.responseFormat || 'mp3';
-      if (el('ttsKey')) el('ttsKey').value = '';
+      const keyEl = el('ttsKey');
+      if (keyEl) {
+        keyEl.value = '';
+        keyEl.placeholder = r.hasKey ? t('conn.keyReplacePlaceholder', '留空保持原 Key；输入新值将替换原凭据') : t('conn.keyPlaceholder', '仅写入，不回显');
+      }
+      if (badgeEl) {
+        badgeEl.className = 'conn-key-badge';
+        if (r.hasKey) {
+          badgeEl.classList.add(r.encrypted ? 'is-ok' : 'is-warn');
+          badgeEl.textContent = r.encrypted ? t('conn.card.keyEnc', 'Key 已加密') : t('conn.card.keyPlain', 'Key 明文');
+        } else {
+          badgeEl.textContent = t('conn.card.keyNone', '未配 Key');
+        }
+      }
       if (el('ttsBrowserRate')) el('ttsBrowserRate').value = String(r.browserRate ?? 1.0);
       if (el('ttsBrowserPitch')) el('ttsBrowserPitch').value = String(r.browserPitch ?? 1.0);
       populateBrowserVoices(r.browserVoice || '');
@@ -706,24 +764,20 @@
       syncTtsModeVisibility();
 
       if (statusEl) {
-        statusEl.style.color = '';
+        statusEl.classList.remove('is-warn');
         if (r.mode === 'off') {
           statusEl.textContent = t('tts.statusOff', '未启用');
         } else if (r.mode === 'browser') {
           const hasSynth = typeof window !== 'undefined' && 'speechSynthesis' in window;
-          statusEl.textContent = hasSynth
-            ? t('tts.statusBrowser', '浏览器内置语音已就绪')
-            : t('tts.statusBrowserMissing', '未检测到浏览器语音引擎');
+          statusEl.textContent = hasSynth ? t('tts.statusBrowser', '浏览器内置语音已就绪') : t('tts.statusBrowserMissing', '未检测到浏览器语音引擎');
         } else if (r.mode === 'local') {
-          statusEl.textContent = (r.endpoint && r.model)
-            ? t('tts.statusReadyLocal', '本地部署已就绪（无需密钥）')
-            : t('tts.statusNone', '未配置');
+          statusEl.textContent = (r.endpoint && r.model) ? t('tts.statusReadyLocal', '本地部署已就绪（无需密钥）') : t('tts.statusNone', '未配置');
         } else {
           if (!r.hasKey || !r.endpoint || !r.model || !r.voice) statusEl.textContent = t('tts.statusNone', '未配置');
           else if (r.encrypted) statusEl.textContent = t('tts.statusReadyEnc', '已配置（加密）');
           else {
             statusEl.textContent = t('tts.statusReadyPlain', '已配置（明文降级）');
-            statusEl.style.color = '#e09f3e';
+            statusEl.classList.add('is-warn');
           }
         }
       }
@@ -767,6 +821,7 @@
       setText('secTimezone', 'sec.timezone');
       setText('secDanger', 'sec.danger');
       setText('wardrobeTitle', 'sec.wardrobe');
+      setText('wdPresetsTitle', 'wd.presetsTitle');
       setText('wdHint', 'wd.hint');
       setText('wdSuggestBtn', 'wardrobe.applyComplete');
       setText('wdCloseHint', 'panel.closeHint');
@@ -781,8 +836,10 @@
 
       setText('connQuickTitle', 'conn.quick');
       setText('keySave', 'conn.quickSave');
+      setText('keyQuickChannelNote', 'conn.quickChannelNote');
       setText('connAdvTitle', 'conn.advanced');
       setText('connListLabel', 'conn.list');
+      setText('connStartNew', 'conn.card.newDraft');
       setText('connListHint', 'conn.listHint');
       setText('connNameLabel', 'conn.name');
       setText('optAnthropicNative', 'conn.anthropicNative');
@@ -849,6 +906,7 @@
       setText('panelCloseHint', 'panel.closeHint');
       setText('connDelete', 'conn.delete');
       setText('resetSelf', 'danger.resetSelf');
+      setText('dangerResetDesc', 'danger.resetDesc');
 
       updateMenuI18n();
 
@@ -1090,18 +1148,46 @@
       });
     }
 
+    let memWindowTierFilter = 'all';
+
     function renderMemWindows(box, data) {
       const list = Array.isArray(data.windows) ? data.windows : [];
       const ts = data.traceSummary || { ACTIVE: 0, FADING: 0, DORMANT: 0 };
       if (data.windowNo > 0 || (ts.ACTIVE + ts.FADING + ts.DORMANT) > 0) {
         const bar = document.createElement('div');
         bar.className = 'mem-summary-bar';
-        bar.textContent = fmtTpl(t('mem.summaryBar'), {
+        const line = document.createElement('div');
+        line.textContent = fmtTpl(t('mem.summaryBar'), {
           w: data.windowNo || 1,
           a: ts.ACTIVE || 0,
           f: ts.FADING || 0,
           d: ts.DORMANT || 0
         });
+        bar.appendChild(line);
+
+        if (list.length > 0) {
+          const filters = document.createElement('div');
+          filters.className = 'mem-tier-filters';
+          const opts = [
+            { key: 'all', label: t('mem.filter.all', '全部') + ' (' + list.length + ')' },
+            { key: 'ACTIVE', label: t('mem.tier.ACTIVE') + ' (' + (ts.ACTIVE || 0) + ')' },
+            { key: 'FADING', label: t('mem.tier.FADING') + ' (' + (ts.FADING || 0) + ')' },
+            { key: 'DORMANT', label: t('mem.tier.DORMANT') + ' (' + (ts.DORMANT || 0) + ')' }
+          ];
+          opts.forEach((opt) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'mem-tier-btn' + (memWindowTierFilter === opt.key ? ' active' : '');
+            btn.setAttribute('data-mem-tier', opt.key);
+            btn.textContent = opt.label;
+            btn.addEventListener('click', () => {
+              memWindowTierFilter = opt.key;
+              renderMemActiveTab();
+            });
+            filters.appendChild(btn);
+          });
+          bar.appendChild(filters);
+        }
         box.appendChild(bar);
       }
       if (!list.length) {
@@ -1111,58 +1197,124 @@
         box.appendChild(p);
         return;
       }
-      let lastGroup = null, groupBody = null;
-      list.forEach((m) => {
-        const g = m.windowNo || (String(m.label).match(/窗口\s*#(\d+)/) || [])[1] || '';
-        if (g !== lastGroup) {
-          const card = document.createElement('div');
-          card.className = 'fgroup';
-          const head = document.createElement('div');
-          head.className = 'fg-title';
-          head.textContent = g ? (t('mem.window') + ' #' + g) : t('mem.other');
-          groupBody = document.createElement('div');
-          card.append(head, groupBody);
-          box.appendChild(card);
-          lastGroup = g;
-        }
-        const row = document.createElement('div');
-        row.className = 'mem';
+      const filtered = memWindowTierFilter === 'all'
+        ? list
+        : list.filter((m) => m.tier === memWindowTierFilter);
+      if (!filtered.length) {
+        const p = document.createElement('div');
+        p.className = 'empty';
+        p.textContent = t('mem.filter.empty', '该层级下暂无窗口记忆');
+        box.appendChild(p);
+        return;
+      }
 
-        const rowHead = document.createElement('div');
-        rowHead.className = 'mem-row-head';
-        const tag = document.createElement('span');
-        tag.className = 'tag';
-        tag.textContent = String(m.label || '').replace(/^窗口\s*#/, t('mem.window') + ' #');
-        rowHead.appendChild(tag);
-        if (m.tier === 'ACTIVE' || m.tier === 'FADING' || m.tier === 'DORMANT') {
-          rowHead.appendChild(makeMemBadge(
-            t('mem.tier.' + m.tier),
-            'tier-' + m.tier.toLowerCase()
+      const groups = [];
+      let curGroup = null;
+      filtered.forEach((m) => {
+        const g = m.windowNo || (String(m.label).match(/窗口\s*#(\d+)/) || [])[1] || '';
+        if (!curGroup || curGroup.key !== g) {
+          curGroup = { key: g, winNum: Number(g) || 0, items: [] };
+          groups.push(curGroup);
+        }
+        curGroup.items.push(m);
+      });
+
+      const recentSet = new Set();
+      if (memWindowTierFilter !== 'all' && groups.length <= 3) {
+        groups.forEach((gr) => recentSet.add(gr.key));
+      } else {
+        const byNum = groups.slice().sort((a, b) => b.winNum - a.winNum);
+        byNum.slice(0, 2).forEach((gr) => recentSet.add(gr.key));
+      }
+
+      groups.forEach((gr) => {
+        const card = document.createElement('details');
+        card.className = 'fgroup mem-win-card';
+        if (recentSet.has(gr.key)) card.open = true;
+
+        const first = gr.items[0] || {};
+        const groupTitle = gr.key ? (t('mem.window') + ' #' + gr.key) : t('mem.other');
+        const summary = document.createElement('summary');
+        summary.className = 'mem-win-summary';
+
+        const top = document.createElement('div');
+        top.className = 'mem-win-summary-top';
+        const titleEl = document.createElement('span');
+        titleEl.className = 'mem-win-title';
+        titleEl.textContent = groupTitle;
+        top.appendChild(titleEl);
+        if (first.tier === 'ACTIVE' || first.tier === 'FADING' || first.tier === 'DORMANT') {
+          top.appendChild(makeMemBadge(
+            t('mem.tier.' + first.tier),
+            'tier-' + first.tier.toLowerCase()
           ));
         }
+        summary.appendChild(top);
 
-        const body = document.createElement('div');
-        body.className = 'mem-body';
-        const segs = splitMemorySegments(m.text);
-        const pushSeg = (cls, headText, items) => {
-          if (!items.length) return;
-          const seg = document.createElement('div');
-          seg.className = 'mem-seg ' + cls;
-          const h = document.createElement('div');
-          h.className = 'seg-head';
-          h.textContent = headText;
-          const b = document.createElement('div');
-          b.className = 'seg-body';
-          b.textContent = items.join('\n');
-          seg.append(h, b);
-          body.appendChild(seg);
-        };
-        pushSeg('her', t('mem.her'), segs.her);
-        pushSeg('you', t('mem.you'), segs.you);
-        pushSeg('other', t('mem.other'), segs.other);
+        const previewLine = String(first.text || '')
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .find((s) => s.length > 0) || '';
+        if (previewLine) {
+          const prev = document.createElement('div');
+          prev.className = 'mem-win-preview';
+          prev.textContent = previewLine;
+          summary.appendChild(prev);
+        }
 
-        row.append(rowHead, body);
-        groupBody.appendChild(row);
+        const groupBody = document.createElement('div');
+        groupBody.className = 'mem-win-body';
+
+        gr.items.forEach((m) => {
+          const row = document.createElement('div');
+          row.className = 'mem';
+
+          const normLabel = String(m.label || '').replace(/^窗口\s*#/, t('mem.window') + ' #').trim();
+          const showSubHead = (normLabel && normLabel !== groupTitle) || (m !== first && (m.tier === 'ACTIVE' || m.tier === 'FADING' || m.tier === 'DORMANT'));
+          if (showSubHead) {
+            const rowHead = document.createElement('div');
+            rowHead.className = 'mem-row-head';
+            if (normLabel && normLabel !== groupTitle) {
+              const tag = document.createElement('span');
+              tag.className = 'tag';
+              tag.textContent = normLabel;
+              rowHead.appendChild(tag);
+            }
+            if (m !== first && (m.tier === 'ACTIVE' || m.tier === 'FADING' || m.tier === 'DORMANT')) {
+              rowHead.appendChild(makeMemBadge(
+                t('mem.tier.' + m.tier),
+                'tier-' + m.tier.toLowerCase()
+              ));
+            }
+            row.appendChild(rowHead);
+          }
+
+          const body = document.createElement('div');
+          body.className = 'mem-body';
+          const segs = splitMemorySegments(m.text);
+          const pushSeg = (cls, headText, items) => {
+            if (!items.length) return;
+            const seg = document.createElement('div');
+            seg.className = 'mem-seg ' + cls;
+            const h = document.createElement('div');
+            h.className = 'seg-head';
+            h.textContent = headText;
+            const b = document.createElement('div');
+            b.className = 'seg-body';
+            b.textContent = items.join('\n');
+            seg.append(h, b);
+            body.appendChild(seg);
+          };
+          pushSeg('her', t('mem.her'), segs.her);
+          pushSeg('you', t('mem.you'), segs.you);
+          pushSeg('other', t('mem.other'), segs.other);
+
+          row.appendChild(body);
+          groupBody.appendChild(row);
+        });
+
+        card.append(summary, groupBody);
+        box.appendChild(card);
       });
     }
 
@@ -1179,9 +1331,10 @@
       stages.forEach((stageKey) => {
         const items = schemas.filter((s) => s.stage === stageKey);
         if (!items.length) return;
-        const card = document.createElement('div');
-        card.className = 'fgroup';
-        const head = document.createElement('div');
+        const folded = stageKey === 'superseded' || stageKey === 'expired';
+        const card = document.createElement(folded ? 'details' : 'div');
+        card.className = folded ? 'fgroup mem-fold-group' : 'fgroup';
+        const head = document.createElement(folded ? 'summary' : 'div');
         head.className = 'fg-title';
         head.textContent = t('mem.schema.stage.' + stageKey) + ' (' + items.length + ')';
         card.appendChild(head);
@@ -1190,7 +1343,6 @@
           row.className = 'mem';
           const rh = document.createElement('div');
           rh.className = 'mem-row-head';
-          rh.appendChild(makeMemBadge(t('mem.schema.stage.' + stageKey), 'stage-' + stageKey));
           const domainKey = 'mem.schema.domain.' + s.domain;
           rh.appendChild(makeMemBadge(t(domainKey, s.domain)));
           const txt = document.createElement('div');
@@ -1232,19 +1384,26 @@
           const row = document.createElement('div');
           row.className = 'mem';
           const rh = document.createElement('div');
-          rh.className = 'mem-row-head';
+          rh.className = 'mem-item-head';
           rh.appendChild(makeMemBadge(t('mem.exp.status.' + x.status, x.status), 'status-' + x.status));
-          rh.appendChild(makeMemBadge(t('mem.exp.source.' + x.source, x.source)));
-          rh.appendChild(makeMemBadge(t('mem.exp.kind.' + x.kind, x.kind)));
-          if (x.windowNo != null) rh.appendChild(makeMemBadge(t('mem.window') + ' #' + x.windowNo));
+          if (x.windowNo != null) {
+            const winEl = document.createElement('span');
+            winEl.className = 'mem-item-win';
+            winEl.textContent = t('mem.window') + ' #' + x.windowNo;
+            rh.appendChild(winEl);
+          }
           const txt = document.createElement('div');
           txt.className = 'mem-text';
           txt.textContent = x.text;
           row.append(rh, txt);
-          if (x.outcome && x.outcome.note) {
+          const metaParts = [];
+          if (x.source) metaParts.push(t('mem.exp.source.' + x.source, x.source));
+          if (x.kind) metaParts.push(t('mem.exp.kind.' + x.kind, x.kind));
+          if (x.outcome && x.outcome.note) metaParts.push(x.outcome.note);
+          if (metaParts.length) {
             const meta = document.createElement('div');
             meta.className = 'mem-meta';
-            meta.textContent = x.outcome.note;
+            meta.textContent = metaParts.join(' · ');
             row.appendChild(meta);
           }
           expCard.appendChild(row);
@@ -1269,13 +1428,16 @@
           const row = document.createElement('div');
           row.className = 'mem';
           const rh = document.createElement('div');
-          rh.className = 'mem-row-head';
-          const tag = document.createElement('span');
-          tag.className = 'tag';
-          tag.textContent = x.word;
-          rh.appendChild(tag);
-          rh.appendChild(makeMemBadge(t('mem.lex.kind.' + x.kind, x.kind)));
-          if (x.status) rh.appendChild(makeMemBadge(t('mem.tier.' + x.status, x.status), 'tier-' + String(x.status).toLowerCase()));
+          rh.className = 'mem-item-head';
+          const wordEl = document.createElement('span');
+          wordEl.className = 'mem-item-title';
+          wordEl.textContent = x.word;
+          rh.appendChild(wordEl);
+          const rightBadges = document.createElement('div');
+          rightBadges.className = 'mem-item-badges';
+          rightBadges.appendChild(makeMemBadge(t('mem.lex.kind.' + x.kind, x.kind)));
+          if (x.status) rightBadges.appendChild(makeMemBadge(t('mem.tier.' + x.status, x.status), 'tier-' + String(x.status).toLowerCase()));
+          rh.appendChild(rightBadges);
           row.appendChild(rh);
           if (x.gloss) {
             const txt = document.createElement('div');
@@ -1285,7 +1447,12 @@
           }
           const parts = [];
           if (x.windowNo != null) parts.push(t('mem.window') + ' #' + x.windowNo);
-          if (x.useCount > 0) parts.push(fmtTpl(t('mem.lex.uses'), { n: x.useCount }));
+          if (x.reused === true) {
+            parts.push(t('mem.lex.reused', '已复用'));
+            if (x.lastUsedWindow != null && x.windowNo != null && x.lastUsedWindow > x.windowNo) {
+              parts.push(fmtTpl(t('mem.lex.lastWin', '最近于 #{w}'), { w: x.lastUsedWindow }));
+            }
+          }
           if (parts.length) {
             const meta = document.createElement('div');
             meta.className = 'mem-meta';
@@ -1313,14 +1480,14 @@
         anchors.forEach((a) => {
           const row = document.createElement('div');
           row.className = 'mem';
-          const rh = document.createElement('div');
-          rh.className = 'mem-row-head';
           if (a.kind === 'nickname') {
+            const rh = document.createElement('div');
+            rh.className = 'mem-item-head';
+            const titleEl = document.createElement('span');
+            titleEl.className = 'mem-item-title';
+            titleEl.textContent = a.label;
+            rh.appendChild(titleEl);
             rh.appendChild(makeMemBadge(t('mem.anchor.nickname')));
-            const tag = document.createElement('span');
-            tag.className = 'tag';
-            tag.textContent = a.label;
-            rh.appendChild(tag);
             row.appendChild(rh);
             if (a.gloss) {
               const txt = document.createElement('div');
@@ -1335,12 +1502,22 @@
               row.appendChild(meta);
             }
           } else {
-            rh.appendChild(makeMemBadge(t('mem.anchor.reciprocity')));
-            rh.appendChild(makeMemBadge(
+            const rh = document.createElement('div');
+            rh.className = 'mem-item-head';
+            const leftBadges = document.createElement('div');
+            leftBadges.className = 'mem-item-badges';
+            leftBadges.appendChild(makeMemBadge(t('mem.anchor.reciprocity')));
+            leftBadges.appendChild(makeMemBadge(
               t('mem.exp.status.' + a.outcomeStatus, a.outcomeStatus),
               'status-' + a.outcomeStatus
             ));
-            if (a.resolvedWindowNo != null) rh.appendChild(makeMemBadge(t('mem.window') + ' #' + a.resolvedWindowNo));
+            rh.appendChild(leftBadges);
+            if (a.resolvedWindowNo != null) {
+              const winEl = document.createElement('span');
+              winEl.className = 'mem-item-win';
+              winEl.textContent = t('mem.window') + ' #' + a.resolvedWindowNo;
+              rh.appendChild(winEl);
+            }
             const txt = document.createElement('div');
             txt.className = 'mem-text';
             txt.textContent = a.text;
@@ -1371,15 +1548,19 @@
         const row = document.createElement('div');
         row.className = 'mem';
         const rh = document.createElement('div');
-        rh.className = 'mem-row-head';
-        const tag = document.createElement('span');
-        tag.className = 'tag';
-        tag.textContent = v.displayName || v.peerId;
-        rh.appendChild(tag);
-        rh.appendChild(makeMemBadge(t('mem.visitor.kind.' + v.actorKind, v.actorKind)));
-        rh.appendChild(makeMemBadge(t('mem.visitor.fam.' + v.familiarity, v.familiarity)));
+        rh.className = 'mem-item-head';
+        const nameEl = document.createElement('span');
+        nameEl.className = 'mem-item-title';
+        nameEl.textContent = v.displayName || v.peerId;
+        rh.appendChild(nameEl);
         rh.appendChild(makeMemBadge(t('mem.visitor.status.' + v.status, v.status), 'status-' + v.status));
         row.appendChild(rh);
+
+        const sub = document.createElement('div');
+        sub.className = 'mem-sub-badges';
+        sub.appendChild(makeMemBadge(t('mem.visitor.fam.' + v.familiarity, v.familiarity)));
+        sub.appendChild(makeMemBadge(t('mem.visitor.kind.' + v.actorKind, v.actorKind)));
+        row.appendChild(sub);
 
         if (v.roleHint) {
           const txt = document.createElement('div');
@@ -1388,17 +1569,22 @@
           row.appendChild(txt);
         }
 
-        const parts = [
-          v.peerId,
-          fmtTpl(t('mem.visitor.meta'), { n: v.interactionCount || 0 })
-        ];
+        const parts = [fmtTpl(t('mem.visitor.meta'), { n: v.interactionCount || 0 })];
         if (v.lastSeenWindow != null) parts.push(fmtTpl(t('mem.visitor.lastWin'), { w: v.lastSeenWindow }));
         if (v.lastSeenAt) {
           try {
-            parts.push(fmtTpl(t('mem.visitor.lastAt'), {
-              t: new Date(v.lastSeenAt).toLocaleString(lang === 'en' ? 'en-US' : 'zh-CN', { hour12: false })
-            }));
+            const ts = typeof v.lastSeenAt === 'number' ? v.lastSeenAt : new Date(v.lastSeenAt).getTime();
+            if (Number.isFinite(ts)) {
+              const formatted = (typeof formatDisplayTime === 'function' ? formatDisplayTime(ts) : '')
+                || new Date(ts).toLocaleString(typeof UI_LOCALE === 'string' && UI_LOCALE.startsWith('en') ? 'en-US' : 'zh-CN', { hour12: false });
+              if (formatted) {
+                parts.push(fmtTpl(t('mem.visitor.lastAt'), { t: formatted }));
+              }
+            }
           } catch { /* ignore invalid date */ }
+        }
+        if (v.displayName && v.peerId && v.displayName !== v.peerId) {
+          parts.push('(' + v.peerId + ')');
         }
         const meta = document.createElement('div');
         meta.className = 'mem-meta';
@@ -1469,21 +1655,22 @@
       const row = document.createElement('div');
       row.className = 'mem';
 
-      const head = document.createElement('div');
-      head.className = 'row';
+      const st = ticket && ticket.state;
+      const badgeCls = st === 'paused' ? 'status-open' : (st === 'ended' ? 'status-moot' : 'status-active');
 
-      const tag = document.createElement('span');
-      tag.className = 'tag';
-      tag.textContent = ticketStateTagText(ticket && ticket.state);
+      const head = document.createElement('div');
+      head.className = 'mem-item-head';
 
       const titleEl = document.createElement('span');
+      titleEl.className = 'mem-item-title';
       titleEl.textContent = String((ticket && ticket.title) || '');
-      head.append(tag, titleEl);
+
+      head.append(titleEl, makeMemBadge(ticketStateTagText(st), badgeCls));
       row.appendChild(head);
 
       if (ticket && ticket.note) {
         const noteEl = document.createElement('div');
-        noteEl.className = 'hint';
+        noteEl.className = 'mem-meta';
         noteEl.textContent = String(ticket.note);
         row.appendChild(noteEl);
       }
@@ -1493,7 +1680,7 @@
 
     function collapsedTicketGroup(endedTickets) {
       const details = document.createElement('details');
-      details.className = 'fgroup';
+      details.className = 'fgroup mem-fold-group';
       const summary = document.createElement('summary');
       summary.className = 'fg-title';
       summary.textContent = t('tickets.endedGroup', { n: endedTickets.length });
@@ -1654,6 +1841,54 @@
       if (el) el.textContent = text;
     }
 
+    function syncConnEditorDecor(c) {
+      const modeEl = document.getElementById('connEditorMode');
+      if (modeEl) {
+        if (c) modeEl.textContent = t('conn.editor.editingPrefix', '正在编辑：') + (c.displayName || c.connectionId);
+        else modeEl.textContent = t('conn.editor.creating', '新建连接');
+      }
+      const badgeEl = document.getElementById('connKeyBadge');
+      if (badgeEl) {
+        badgeEl.className = 'conn-key-badge';
+        if (c && c.hasCredential) {
+          badgeEl.classList.add(c.keyEncrypted ? 'is-ok' : 'is-warn');
+          badgeEl.textContent = c.keyEncrypted ? t('conn.card.keyEnc', 'Key 已加密') : t('conn.card.keyPlain', 'Key 明文');
+        } else {
+          badgeEl.textContent = t('conn.card.keyNone', '未配 Key');
+        }
+      }
+      const keyInputEl = document.getElementById('connKey');
+      if (keyInputEl) {
+        keyInputEl.placeholder = (c && c.hasCredential)
+          ? t('conn.keyReplacePlaceholder', '留空保持原 Key；输入新值将替换原凭据')
+          : t('conn.keyPlaceholder', '仅写入，不回显');
+      }
+      const dangerTarget = document.getElementById('dangerConnTarget');
+      if (dangerTarget) {
+        dangerTarget.textContent = c ? (t('conn.dangerTargetPrefix', '当前选中连接：') + (c.displayName || c.connectionId)) : '';
+      }
+      const cardsBox = document.getElementById('connCards');
+      if (cardsBox) {
+        for (const card of cardsBox.querySelectorAll('.conn-card')) {
+          card.classList.toggle('is-selected', Boolean(c) && card.dataset.connId === c.connectionId);
+        }
+      }
+      const isEdit = Boolean(c);
+      const saveBtn = document.getElementById('connSave');
+      const newBtn = document.getElementById('connNew');
+      const actBtn = document.getElementById('connActivate');
+      if (saveBtn) {
+        saveBtn.disabled = !isEdit;
+        saveBtn.classList.toggle('btn-primary', isEdit);
+        saveBtn.classList.toggle('btn-ghost', !isEdit);
+      }
+      if (newBtn) {
+        newBtn.classList.toggle('btn-primary', !isEdit);
+        newBtn.classList.toggle('btn-ghost', isEdit);
+      }
+      if (actBtn) actBtn.disabled = !isEdit;
+    }
+
     function fillConnEditor(connectionId) {
       const c = connItems.find((x) => x.connectionId === connectionId);
       if (!c) return;
@@ -1676,6 +1911,137 @@
       }
       connSay(t('conn.credentialPrefix', '凭据：') + (c.hasCredential ? (c.keyEncrypted ? t('conn.encrypted', '已加密存储') : t('conn.plain', '明文降级存储')) : t('conn.unconfigured', '未配置')) +
         t('conn.testStatusPrefix', '；测试状态：') + ((c.testState && c.testState.status) || 'unverified'));
+      if (typeof syncConnEditorDecor === 'function') syncConnEditorDecor(c);
+    }
+
+    async function activateConnectionById(id) {
+      if (!api || !api.connections || !id) return;
+      const r = await api.connections.activate(id);
+      if (!r || r.ok === false) return connSay(t('conn.switchFailedPrefix', '切换失败（保持原连接）：') + ((r && r.error) || t('conn.unknownErr', '未知错误')));
+      connSelectedId = id;
+      connSay(r.swapped ? t('conn.switched', '已切换到该连接') : t('conn.alreadyActive', '该连接已是当前活动连接'));
+      await refreshConnections();
+      refreshStats();
+    }
+
+    async function deleteConnectionById(id) {
+      if (!api || !api.connections || !id) return;
+      if (id === connActiveId) {
+        return connSay(t('conn.card.deleteActiveBlocked', '当前使用中的连接请先切换后再删除'));
+      }
+      const target = connItems.find((x) => x.connectionId === id);
+      const targetName = target ? (target.displayName || id) : id;
+      const ok = window.confirm('[' + targetName + '] ' + t('conn.deleteConfirm', '此操作将删除该 Connection，并在该凭据属于 exclusive credential 时删除对应凭据（legacy-mapped 凭据只删除 Connection，不删除 legacy 凭据）。确定继续吗？'));
+      if (!ok) return;
+      const r = await api.connections.delete(id, true);
+      if (!r || r.ok === false) return connSay(t('conn.deleteFailedPrefix', '删除失败：') + ((r && r.error) || t('conn.unknownErr', '未知错误')));
+      if (connSelectedId === id) connSelectedId = null;
+      connSay(r.credentialDeleted ? t('conn.deletedExclusive', '连接及其独占凭据已删除') : t('conn.deletedKeepCred', '连接已删除（凭据保留：{note}）', { note: r.credentialNote || t('chat.wearUnexecuted', '未删除') }));
+      await refreshConnections();
+      refreshStats();
+    }
+
+    function renderConnCards() {
+      const box = document.getElementById('connCards');
+      if (!box) return;
+      box.textContent = '';
+      if (!connItems.length) {
+        const empty = document.createElement('div');
+        empty.className = 'hint';
+        empty.textContent = t('conn.none', '尚无连接');
+        box.appendChild(empty);
+        return;
+      }
+      for (const c of connItems) {
+        const isActive = c.connectionId === connActiveId;
+        const isSelected = c.connectionId === connSelectedId;
+        const card = document.createElement('div');
+        card.className = 'conn-card' + (isActive ? ' is-active' : '') + (isSelected ? ' is-selected' : '');
+        card.dataset.connId = c.connectionId;
+
+        const top = document.createElement('div');
+        top.className = 'conn-card-top';
+        const nameEl = document.createElement('div');
+        nameEl.className = 'conn-card-name';
+        nameEl.textContent = c.displayName || c.connectionId;
+        top.appendChild(nameEl);
+        if (isActive) {
+          const actBadge = document.createElement('span');
+          actBadge.className = 'conn-pill is-active';
+          actBadge.textContent = t('conn.card.active', '使用中');
+          top.appendChild(actBadge);
+        }
+        card.appendChild(top);
+
+        const meta = document.createElement('div');
+        meta.className = 'conn-card-meta';
+        meta.textContent = (c.providerId || 'custom') + (c.activeModel ? ' · ' + c.activeModel : '');
+        card.appendChild(meta);
+
+        const badges = document.createElement('div');
+        badges.className = 'conn-card-badges';
+        const keyPill = document.createElement('span');
+        if (c.hasCredential) {
+          keyPill.className = 'conn-pill ' + (c.keyEncrypted ? 'is-ok' : 'is-warn');
+          keyPill.textContent = c.keyEncrypted ? t('conn.card.keyEnc', 'Key 已加密') : t('conn.card.keyPlain', 'Key 明文');
+        } else {
+          keyPill.className = 'conn-pill is-muted';
+          keyPill.textContent = t('conn.card.keyNone', '未配 Key');
+        }
+        badges.appendChild(keyPill);
+
+        const testStatus = (c.testState && c.testState.status) || 'unverified';
+        const testPill = document.createElement('span');
+        if (testStatus === 'verified') {
+          testPill.className = 'conn-pill is-ok';
+          testPill.textContent = t('conn.card.verified', '已验证');
+        } else if (testStatus === 'failed') {
+          testPill.className = 'conn-pill is-danger';
+          testPill.textContent = t('conn.card.failed', '验证失败');
+        } else {
+          testPill.className = 'conn-pill is-muted';
+          testPill.textContent = t('conn.card.unverified', '未验证');
+        }
+        badges.appendChild(testPill);
+        card.appendChild(badges);
+
+        const actions = document.createElement('div');
+        actions.className = 'conn-card-actions';
+        if (!isActive) {
+          const btnAct = document.createElement('button');
+          btnAct.type = 'button';
+          btnAct.className = 'btn-ghost';
+          btnAct.textContent = t('conn.activate', '设为当前');
+          btnAct.addEventListener('click', () => activateConnectionById(c.connectionId));
+          actions.appendChild(btnAct);
+        }
+        const btnEdit = document.createElement('button');
+        btnEdit.type = 'button';
+        btnEdit.className = 'btn-ghost';
+        btnEdit.textContent = t('conn.card.edit', '编辑');
+        btnEdit.addEventListener('click', () => {
+          const selEl = document.getElementById('connList');
+          if (selEl) selEl.value = c.connectionId;
+          fillConnEditor(c.connectionId);
+          const ed = document.getElementById('connEditorGroup');
+          if (ed && typeof ed.scrollIntoView === 'function') ed.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+        actions.appendChild(btnEdit);
+
+        const btnDel = document.createElement('button');
+        btnDel.type = 'button';
+        btnDel.className = 'conn-act-del';
+        btnDel.textContent = t('conn.card.delete', '删除');
+        if (isActive) {
+          btnDel.disabled = true;
+          btnDel.title = t('conn.card.deleteActiveBlocked', '当前使用中的连接请先切换后再删除');
+        } else {
+          btnDel.addEventListener('click', () => deleteConnectionById(c.connectionId));
+        }
+        actions.appendChild(btnDel);
+        card.appendChild(actions);
+        box.appendChild(card);
+      }
     }
 
     async function refreshConnections() {
@@ -1683,6 +2049,7 @@
       const r = await api.connections.list();
       if (!r || r.ok === false) return connSay(t('conn.listReadFailed', '连接列表读取失败：') + ((r && r.error) || t('conn.unknownErr', '未知错误')));
       connItems = Array.isArray(r.items) ? r.items : [];
+      connActiveId = r.activeConnectionId || null;
       const sel = document.getElementById('connList');
       sel.textContent = '';
       for (const c of connItems) {
@@ -1698,8 +2065,12 @@
         const pick = connItems.some((c) => c.connectionId === connSelectedId) ? connSelectedId
           : (connItems.some((c) => c.connectionId === r.activeConnectionId) ? r.activeConnectionId : connItems[0].connectionId);
         sel.value = pick;
+        renderConnCards();
         fillConnEditor(pick);
       } else {
+        connSelectedId = null;
+        renderConnCards();
+        syncConnEditorDecor(null);
         connSay(t('conn.none', '尚无连接'));
       }
     }
@@ -1716,11 +2087,30 @@
 
     document.getElementById('connList').addEventListener('change', (e) => fillConnEditor(e.target.value));
 
+    const connStartNewBtn = document.getElementById('connStartNew');
+    if (connStartNewBtn) {
+      connStartNewBtn.addEventListener('click', () => {
+        connSelectedId = null;
+        document.getElementById('connName').value = '';
+        document.getElementById('connUrl').value = '';
+        document.getElementById('connModel').value = '';
+        document.getElementById('connKey').value = '';
+        if (connPresetSelect) connPresetSelect.value = 'custom';
+        const ph = document.getElementById('presetHint');
+        if (ph) ph.textContent = '';
+        connSay('');
+        syncConnEditorDecor(null);
+        const nameEl = document.getElementById('connName');
+        if (nameEl) nameEl.focus();
+      });
+    }
+
     document.getElementById('connNew').addEventListener('click', async () => {
       if (!api || !api.connections) return;
       const key = document.getElementById('connKey').value;
       const r = await api.connections.create({ ...connEditorFields(), credential: key || undefined });
       if (!r || r.ok === false) return connSay(t('conn.createFailedPrefix', '新建失败：') + ((r && r.error) || t('conn.unknownErr', '未知错误')));
+      if (r.connectionId) connSelectedId = r.connectionId;
       document.getElementById('connKey').value = '';
       connSay(t('conn.created', '已新建连接（credential 仅写入，不回显）'));
       await refreshConnections();
@@ -1759,7 +2149,7 @@
         f.baseURL !== String(cur.baseURL || '').trim() ||
         f.model !== String(cur.activeModel || '').trim();
       if (dirty) {
-        return connSay(t('conn.testNeedSave', '表单有未保存改动，请先点击「💾 保存修改」或「＋ 新建连接」后再测试'));
+        return connSay(t('conn.testNeedSave', '表单有未保存改动，请先点击「保存修改」或「＋ 新建连接」后再测试'));
       }
       connSay(t('conn.testing', '测试中…（可能发起一次极小计费请求）'));
       const r = await api.connections.test(connSelectedId);
@@ -1821,13 +2211,7 @@
     }
 
     async function doDeleteConnection() {
-      if (!api || !api.connections || !connSelectedId) return;
-      const ok = window.confirm(t('conn.deleteConfirm', '此操作将删除该 Connection，并在该凭据属于 exclusive credential 时删除对应凭据（legacy-mapped 凭据只删除 Connection，不删除 legacy 凭据）。确定继续吗？'));
-      if (!ok) return;
-      const r = await api.connections.delete(connSelectedId, true);
-      if (!r || r.ok === false) return connSay(t('conn.deleteFailedPrefix', '删除失败：') + ((r && r.error) || t('conn.unknownErr', '未知错误')));
-      connSay(r.credentialDeleted ? t('conn.deletedExclusive', '连接及其独占凭据已删除') : t('conn.deletedKeepCred', '连接已删除（凭据保留：{note}）', { note: r.credentialNote || t('chat.wearUnexecuted', '未删除') }));
-      await refreshConnections();
+      await deleteConnectionById(connSelectedId);
     }
     armDangerButton(document.getElementById('connDelete'), doDeleteConnection);
 
@@ -1891,7 +2275,7 @@
               previewStatusState = 'playing';
               const st = document.getElementById('ttsStatus');
               if (st) {
-                st.style.color = '';
+                st.classList.remove('is-warn');
                 st.textContent = t('tts.previewing', '正在试听…');
               }
             }
@@ -1901,7 +2285,7 @@
               previewStatusState = 'idle';
               const st = document.getElementById('ttsStatus');
               if (st) {
-                st.style.color = '';
+                st.classList.remove('is-warn');
                 st.textContent = t('tts.previewDone', '试听完成');
               }
             }
@@ -1910,7 +2294,7 @@
             previewStatusState = 'error';
             const st = document.getElementById('ttsStatus');
             if (st) {
-              st.style.color = '#e09f3e';
+              st.classList.add('is-warn');
               st.textContent = t('tts.previewFailed', '试听失败') + ' (' + errType + ')';
             }
           }
@@ -1978,7 +2362,7 @@
       if (!ok || !previewPlayer) return;
       previewStatusState = 'playing';
       if (statusEl) {
-        statusEl.style.color = '';
+        statusEl.classList.remove('is-warn');
         statusEl.textContent = t('tts.previewing', '正在试听…');
       }
       previewPlayer.speakPreview(t('tts.previewSample', '你好呀，我是初澜。这段声音来自本地试听，不会写入记忆。'), patch);
@@ -2050,7 +2434,7 @@
           else if (api && api.tts && typeof api.tts.stop === 'function') api.tts.stop('preview_stop');
           const st = document.getElementById('ttsStatus');
           if (st) {
-            st.style.color = '';
+            st.classList.remove('is-warn');
             st.textContent = t('tts.previewStopped', '已停止试听');
           }
         });
@@ -2077,6 +2461,7 @@
         pendingQuickDetect = null;
       }
       refreshStats();
+      await refreshConnections();
       say(t('say.nowCanTalk', '好啦，现在能跟我说话了~'));
     });
 
@@ -2099,6 +2484,7 @@
       syncMotionPriority();
       syncPanelViewport();
       refreshStats();
+      refreshConnections();
       refreshMem();
       refreshTickets();
       const refreshWardrobeFn = getRefreshWardrobe();
@@ -2123,6 +2509,7 @@
         renderProviderPanel();
         const chatTitleEl = document.getElementById('chatTitle');
         if (chatTitleEl) chatTitleEl.textContent = t('chat.title');
+        refreshConnections();
         refreshMem();
         refreshTickets();
         const refreshWardrobeFn = getRefreshWardrobe();

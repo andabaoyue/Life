@@ -13,14 +13,21 @@
 
     <!-- 衣橱（v1.0 自设置独立、改名「衣橱」）：设置同级满幅面板 -->
     <div id="wardrobe" class="hidden">
-      <div class="p-title" id="wardrobeTitle">衣橱</div>
-      <div id="wdCurrent" class="wd-current"></div>
-      <div id="wdPresets" class="wd-presets"></div>
-      <!-- 智能成套建议条（v1.0 UX-02b）：只建议不强制 -->
-      <div id="wdSuggest" class="hint hidden"><span id="wdSuggestText"></span><button id="wdSuggestBtn">一键成套</button></div>
-      <div id="wdSlots" class="wd-slots"></div>
-      <div class="hint" id="wdHint">换装只换外观，不影响性格和说话方式</div>
-      <div class="hint panel-hint" id="wdCloseHint">按 ESC 或右键空白处即可关闭</div>
+      <div class="wd-head">
+        <div class="p-title wd-title" id="wardrobeTitle">衣橱</div>
+      </div>
+      <div class="wd-body">
+        <div id="wdCurrent" class="wd-current"></div>
+        <div class="wd-section-label" id="wdPresetsTitle">整套搭配</div>
+        <div id="wdPresets" class="wd-presets"></div>
+        <!-- 智能成套建议条（v1.0 UX-02b）：只建议不强制 -->
+        <div id="wdSuggest" class="hint hidden"><span id="wdSuggestText"></span><button id="wdSuggestBtn">一键成套</button></div>
+        <div id="wdSlots" class="wd-slots"></div>
+      </div>
+      <div class="wd-foot">
+        <div class="hint wd-hint" id="wdHint">换装只换外观，不影响性格和说话方式</div>
+        <div class="hint panel-hint wd-close-hint" id="wdCloseHint">按 ESC 或右键空白处即可关闭</div>
+      </div>
     </div>
 
     <!-- Agent 用户确认卡片（v1.0 D-3 第四道闸门）：
@@ -28,8 +35,10 @@
          凭空弹出的确认框会被用户当系统弹窗闭眼点【授权】，那道闸门就白设了。
          数据字段用 data-agent-field 标记，由 ui-agent-confirm.js 填充。 -->
     <div id="agentConfirm" class="hidden" role="dialog" aria-hidden="true" aria-label="操作确认">
-      <div class="ac-title" data-agent-field="capability">—</div>
-      <div class="ac-danger" data-agent-field="danger">—</div>
+      <div class="ac-head">
+        <div class="ac-title" data-agent-field="capability">—</div>
+        <div class="ac-danger" data-agent-field="danger">—</div>
+      </div>
       <div class="ac-row"><span class="ac-key" id="acLabelTrigger">触发</span><span class="ac-val" data-agent-field="trigger">—</span></div>
       <div class="ac-row"><span class="ac-key" id="acLabelScope">目标</span><span class="ac-val" data-agent-field="scope">—</span></div>
       <div class="ac-row"><span class="ac-key" id="acLabelReason">理由</span><span class="ac-val" data-agent-field="reason">—</span></div>
@@ -64,30 +73,27 @@
         <div class="panel-content">
           <!-- ① 连接与模型 -->
           <div class="psec on" data-sec="conn">
-            <!-- 快速连接（v1.0 方案 A：分组卡 + 两列栅格，分组要狠） -->
-            <div class="fgroup">
-              <div class="fg-title" id="connQuickTitle">快速连接</div>
-              <div class="fg-row">
-                <div class="fg-cell"><label>API Key</label>
-                  <div class="row">
-                    <input id="keyInput" type="password" placeholder="sk-..." spellcheck="false">
-                  </div>
-                </div>
-                <div class="fg-cell fg-btn-cell"><label>&nbsp;</label>
-                  <div class="row"><button id="keySave" class="btn-primary">保存</button></div>
-                </div>
+            <!-- 已保存的连接卡片列表（可见管理：使用中 / 凭据态 / 切换 / 编辑 / 删除） -->
+            <div class="conn-section-flat">
+              <div class="conn-list-head">
+                <div class="fg-title" id="connListLabel">已保存的连接</div>
+                <button type="button" id="connStartNew" class="btn-ghost conn-new-draft-btn">＋ 新建</button>
               </div>
-              <div class="hint" id="keyState">未配置 Key — 填一下才能对话</div>
-              <div class="hint" id="keyDetectHint"></div>
+              <div id="connCards" class="conn-cards">—</div>
+              <select id="connList" class="hidden" aria-hidden="true"></select>
+              <span class="hint hidden" id="connActive"></span>
+              <div class="hint hidden" id="connListHint">选中一条可查看 / 修改它。要新增连接，请先填好下方表单，再点「＋ 新建连接」。</div>
             </div>
 
             <!-- 连接（0.9.8 Z3：Provider Identity 与 Protocol 为两个独立字段，不猜品牌） -->
-            <div class="fgroup">
-              <div class="fg-title" id="connAdvTitle">高级</div>
+            <div class="fgroup" id="connEditorGroup">
+              <div class="conn-editor-head">
+                <div class="fg-title" id="connAdvTitle">高级</div>
+                <span id="connEditorMode" class="conn-mode-pill"></span>
+              </div>
               <div class="fg-row">
-                <div class="fg-cell"><label id="connListLabel">已保存的连接</label>
-                  <div class="row"><select id="connList"></select></div>
-                  <div class="hint" id="connListHint">选中一条可查看 / 修改它。要新增连接，请先填好下方表单，再点「＋ 新建连接」。</div>
+                <div class="fg-cell"><label id="connNameLabel">连接名称</label>
+                  <div class="row"><input id="connName" type="text" placeholder="给它起个名（比如：家用 / 公司）" spellcheck="false"></div>
                 </div>
                 <!-- 服务商预设（v1.0 笔 7 / UX-01）：一键填充，绝不覆写已手填内容 -->
                 <div class="fg-cell"><label id="presetLabel">服务商预设</label>
@@ -115,9 +121,14 @@
                   </div>
                 </div>
               </div>
-              <div class="row"><span class="hint" id="connActive"></span><div class="hint" id="presetHint"></div></div>
-              <label id="connNameLabel">连接名称</label>
-              <div class="row"><input id="connName" type="text" placeholder="给它起个名（比如：家用 / 公司）" spellcheck="false"></div>
+              <div class="hint" id="presetHint"></div>
+              <div class="conn-key-label-row">
+                <label for="connKey">API Key</label>
+                <span id="connKeyBadge" class="conn-key-badge"></span>
+              </div>
+              <div class="row"><input id="connKey" type="password" placeholder="仅写入，不回显" spellcheck="false"></div>
+              <label>Model</label>
+              <div class="row"><input id="connModel" type="text" placeholder="手填 model ID" spellcheck="false"></div>
               <div class="fg-row">
                 <div class="fg-cell"><label>Provider Identity</label>
                   <div class="row">
@@ -137,25 +148,34 @@
                   </div>
                 </div>
               </div>
-            
-              <div class="fg-row">
-                <div class="fg-cell"><label>API Key</label>
-                  <div class="row"><input id="connKey" type="password" placeholder="仅写入，不回显" spellcheck="false"></div>
-                </div>
-                <div class="fg-cell"><label>Endpoint</label>
-                  <div class="row"><input id="connUrl" type="text" placeholder="https://..." spellcheck="false"></div>
-                </div>
-              </div>
-              <label>Model</label>
-              <div class="row"><input id="connModel" type="text" placeholder="手填 model ID" spellcheck="false"></div>
-              <div class="row btns">
+              <label>Endpoint</label>
+              <div class="row"><input id="connUrl" type="text" placeholder="https://..." spellcheck="false"></div>
+              <div class="row btns conn-editor-btns">
+                <button id="connSave" class="btn-primary">保存修改</button>
                 <button id="connNew" class="btn-ghost">＋ 新建连接</button>
-                <button id="connSave" class="btn-primary">💾 保存修改</button>
                 <button id="connTest" class="btn-ghost">测试连接</button>
                 <button id="connActivate" class="btn-ghost">设为当前</button>
               </div>
               <div class="hint" id="connState">—</div>
-              <div class="row btns"><button id="openCfg" class="btn-ghost">打开配置文件</button></div>
+              <div class="conn-cfg-foot"><button id="openCfg" class="btn-ghost">打开配置文件</button></div>
+            </div>
+
+            <!-- 快速连接（紧凑保留可见：守住 ui_test.py is_visible("#keyInput")，仅写默认快速通道） -->
+            <div class="fgroup">
+              <div class="fg-title" id="connQuickTitle">快速连接</div>
+              <div class="fg-row">
+                <div class="fg-cell"><label>API Key</label>
+                  <div class="row">
+                    <input id="keyInput" type="password" placeholder="sk-..." spellcheck="false">
+                  </div>
+                </div>
+                <div class="fg-cell fg-btn-cell"><label>&nbsp;</label>
+                  <div class="row"><button id="keySave" class="btn-primary">保存</button></div>
+                </div>
+              </div>
+              <div class="hint" id="keyState">未配置 Key — 填一下才能对话</div>
+              <div class="hint" id="keyDetectHint"></div>
+              <div class="hint" id="keyQuickChannelNote">仅写入默认快速通道；多连接管理请使用上方列表。</div>
             </div>
 
             <!-- 用量（拍板：排在连接区最下面） -->
@@ -187,7 +207,7 @@
           <div class="psec" data-sec="timezone">
             <!-- 国际化与物理时空（v1.0 笔 6 / UX-05）：时区创世锁定，只读展示 -->
             <div class="p-title" id="i18nTitle">国际化与物理时空</div>
-            <div class="row"><span id="langLabel">界面语言</span>
+            <div class="row tz-lang-row"><label id="langLabel" for="langSelect">界面语言</label>
               <select id="langSelect"><option value="zh-CN">简体中文</option><option value="en">English</option></select></div>
             <!-- 时空罗盘（v1.0 拍板 c）：她的物理坐标系 -->
             <div class="fgroup">
@@ -196,14 +216,14 @@
               <div class="tz-row"><span class="tz-k" id="tzKZone">创世时区</span><span class="tz-v" id="tzZone">—</span></div>
               <div class="tz-row"><span class="tz-k" id="tzKUptime">陪伴时长</span><span class="tz-v" id="tzUptime">—</span></div>
               <div class="tz-row"><span class="tz-k" id="tzKSync">时空同步</span><span class="tz-v" id="tzSync">—</span></div>
+              <div class="hint tz-note" id="tzNote">创世已锚定，不可修改</div>
             </div>
-            <div class="hint" id="tzNote">创世已锚定，不可修改</div>
 
             <!-- Agent 数据沙盒（UX-SEC-01 第一层：常驻与首启感知） -->
             <div class="fgroup" id="sandboxFgroup">
               <div class="fg-title" id="sandboxTitle">Agent 数据沙盒</div>
-              <div class="tz-row"><span class="tz-k" id="sandboxPathLabel">沙盒路径</span><span class="tz-v" id="sandboxPath" style="word-break: break-all; font-size: 11px;">—</span></div>
-              <div class="hint" id="sandboxWarning" style="color: #e09f3e; margin-top: 6px;">沙盒内文件一律视为可被 Agent 覆写，请勿存放重要或不可替代的数据。</div>
+              <div class="tz-row"><span class="tz-k" id="sandboxPathLabel">沙盒路径</span><span class="tz-v sandbox-path" id="sandboxPath">—</span></div>
+              <div class="hint sandbox-warning" id="sandboxWarning">沙盒内文件一律视为可被 Agent 覆写，请勿存放重要或不可替代的数据。</div>
             </div>
           </div>
 
@@ -216,9 +236,9 @@
           <div class="psec" data-sec="voice">
             <div class="fgroup" id="sttFgroup">
               <div class="fg-title" id="sttTitle">语音识别（可选）</div>
-              <div class="hint" id="sttHint" style="color: #8ea1cb; margin-bottom: 10px;">DeepSeek 不提供语音识别，需另配 Whisper 兼容服务。填入任意 Whisper 兼容端点即可启用麦克风。</div>
+              <div class="hint voice-hint" id="sttHint">DeepSeek 不提供语音识别，需另配 Whisper 兼容服务。填入任意 Whisper 兼容端点即可启用麦克风。</div>
+              <label id="sttPresetLabel" for="sttPreset">服务商预设</label>
               <div class="row">
-                <label id="sttPresetLabel">服务商预设</label>
                 <select id="sttPreset">
                   <option value="">— 请选择 —</option>
                   <option value="siliconflow">硅基流动（国内直连 · 有免费额度）</option>
@@ -227,39 +247,46 @@
                   <option value="local">自定义 / 本地 whisper.cpp</option>
                 </select>
               </div>
+              <label id="sttUrlLabel" for="sttUrl">接口地址</label>
               <div class="row">
-                <label id="sttUrlLabel">接口地址</label>
                 <input id="sttUrl" type="text" placeholder="https://.../v1/audio/transcriptions" spellcheck="false">
               </div>
-              <div class="row">
-                <label id="sttModelLabel">模型</label>
-                <input id="sttModel" type="text" placeholder="whisper-1" spellcheck="false">
+              <div class="fg-row">
+                <div class="fg-cell">
+                  <label id="sttModelLabel" for="sttModel">模型</label>
+                  <div class="row"><input id="sttModel" type="text" placeholder="whisper-1" spellcheck="false"></div>
+                </div>
+                <div class="fg-cell">
+                  <label id="sttLangLabel" for="sttLang">语言</label>
+                  <div class="row">
+                    <select id="sttLang">
+                      <option value="">自动判定</option>
+                      <option value="zh">中文</option>
+                      <option value="en">English</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div class="conn-key-label-row">
+                <label id="sttKeyLabel" for="sttKey">密钥（仅写入，不回显）</label>
+                <span id="sttKeyBadge" class="conn-key-badge"></span>
               </div>
               <div class="row">
-                <label id="sttKeyLabel">密钥（仅写入，不回显）</label>
                 <input id="sttKey" type="password" placeholder="仅写入，不回显；与对话 Key 相互独立" spellcheck="false">
               </div>
-              <div class="row">
-                <label id="sttLangLabel">语言</label>
-                <select id="sttLang">
-                  <option value="">自动判定</option>
-                  <option value="zh">中文</option>
-                  <option value="en">English</option>
-                </select>
-              </div>
-              <div class="row btns">
-                <button id="sttSave" class="btn">保存</button>
-                <button id="sttClearKey" class="btn">清除密钥</button>
+              <div class="row btns voice-btns">
+                <button id="sttSave" class="btn-primary">保存</button>
+                <button id="sttClearKey" class="btn-danger">清除密钥</button>
               </div>
               <div class="hint" id="sttStatus">未配置</div>
             </div>
 
             <!-- v2.2.3-a：声音输出（TTS，支持关闭 / 云端 / 本地 / 浏览器内置） -->
-            <div class="fgroup" id="ttsFgroup" style="margin-top: 12px;">
+            <div class="fgroup" id="ttsFgroup">
               <div class="fg-title" id="ttsTitle">声音输出（可选）</div>
-              <div class="hint" id="ttsHint" style="color: #8ea1cb; margin-bottom: 10px;">支持云端 API、本地部署（GPT-SoVITS / CosyVoice / Kokoro，可免密钥）或浏览器内置语音。</div>
+              <div class="hint voice-hint" id="ttsHint">支持云端 API、本地部署（GPT-SoVITS / CosyVoice / Kokoro，可免密钥）或浏览器内置语音。</div>
+              <label id="ttsModeLabel" for="ttsMode">输出模式</label>
               <div class="row">
-                <label id="ttsModeLabel">输出模式</label>
                 <select id="ttsMode">
                   <option value="off">关闭</option>
                   <option value="cloud">云端 API</option>
@@ -267,13 +294,13 @@
                   <option value="browser">浏览器内置语音</option>
                 </select>
               </div>
-              <div class="row">
-                <label id="ttsAutoSpeakLabel">回复自动朗读</label>
-                <input id="ttsAutoSpeak" type="checkbox" checked style="width: auto; flex: 0 0 auto;">
+              <div class="voice-toggle-row">
+                <label id="ttsAutoSpeakLabel" for="ttsAutoSpeak">回复自动朗读</label>
+                <input id="ttsAutoSpeak" type="checkbox" checked>
               </div>
               <div id="ttsApiFields">
+                <label id="ttsPresetLabel" for="ttsPreset">服务商预设</label>
                 <div class="row">
-                  <label id="ttsPresetLabel">服务商预设</label>
                   <select id="ttsPreset">
                     <option value="">— 请选择 —</option>
                     <option value="bailian">阿里云百炼（CosyVoice）</option>
@@ -284,57 +311,68 @@
                     <option value="local-cosyvoice">本地 CosyVoice（免密钥）</option>
                   </select>
                 </div>
+                <label id="ttsUrlLabel" for="ttsUrl">接口地址</label>
                 <div class="row">
-                  <label id="ttsUrlLabel">接口地址</label>
                   <input id="ttsUrl" type="text" placeholder="https://.../v1/audio/speech 或 http://127.0.0.1:.../v1/audio/speech" spellcheck="false">
                 </div>
-                <div class="row">
-                  <label id="ttsModelLabel">模型</label>
-                  <input id="ttsModel" type="text" placeholder="tts-1 / kokoro" spellcheck="false">
+                <div class="fg-row">
+                  <div class="fg-cell">
+                    <label id="ttsModelLabel" for="ttsModel">模型</label>
+                    <div class="row"><input id="ttsModel" type="text" placeholder="tts-1 / kokoro" spellcheck="false"></div>
+                  </div>
+                  <div class="fg-cell">
+                    <label id="ttsVoiceLabel" for="ttsVoice">音色</label>
+                    <div class="row"><input id="ttsVoice" type="text" placeholder="云端必填，本地可留空" spellcheck="false"></div>
+                  </div>
+                </div>
+                <div class="conn-key-label-row">
+                  <label id="ttsKeyLabel" for="ttsKey">密钥（仅写入，不回显）</label>
+                  <span id="ttsKeyBadge" class="conn-key-badge"></span>
                 </div>
                 <div class="row">
-                  <label id="ttsVoiceLabel">音色</label>
-                  <input id="ttsVoice" type="text" placeholder="云端必填，本地可留空" spellcheck="false">
-                </div>
-                <div class="row">
-                  <label id="ttsKeyLabel">密钥（仅写入，不回显）</label>
                   <input id="ttsKey" type="password" placeholder="云端必填；本地 127.0.0.1 允许留空" spellcheck="false">
                 </div>
-                <div class="row">
-                  <label id="ttsSpeedLabel">语速（0.25–4.0）</label>
-                  <input id="ttsSpeed" type="number" min="0.25" max="4" step="0.05" value="1.0">
-                </div>
-                <div class="row">
-                  <label id="ttsFormatLabel">音频格式</label>
-                  <select id="ttsFormat">
-                    <option value="mp3">mp3</option>
-                    <option value="wav">wav</option>
-                    <option value="opus">opus</option>
-                    <option value="aac">aac</option>
-                    <option value="flac">flac</option>
-                  </select>
+                <div class="fg-row">
+                  <div class="fg-cell">
+                    <label id="ttsSpeedLabel" for="ttsSpeed">语速（0.25–4.0）</label>
+                    <div class="row"><input id="ttsSpeed" class="num-input" type="number" min="0.25" max="4" step="0.05" value="1.0"></div>
+                  </div>
+                  <div class="fg-cell">
+                    <label id="ttsFormatLabel" for="ttsFormat">音频格式</label>
+                    <div class="row">
+                      <select id="ttsFormat">
+                        <option value="mp3">mp3</option>
+                        <option value="wav">wav</option>
+                        <option value="opus">opus</option>
+                        <option value="aac">aac</option>
+                        <option value="flac">flac</option>
+                      </select>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <div id="ttsBrowserFields" style="display: none;">
+              <div id="ttsBrowserFields" class="hidden">
+                <label id="ttsBrowserVoiceLabel" for="ttsBrowserVoice">系统音色</label>
                 <div class="row">
-                  <label id="ttsBrowserVoiceLabel">系统音色</label>
                   <select id="ttsBrowserVoice"></select>
                 </div>
-                <div class="row">
-                  <label id="ttsBrowserRateLabel">朗读语速</label>
-                  <input id="ttsBrowserRate" type="number" min="0.5" max="2.5" step="0.05" value="1.0">
+                <div class="fg-row">
+                  <div class="fg-cell">
+                    <label id="ttsBrowserRateLabel" for="ttsBrowserRate">朗读语速</label>
+                    <div class="row"><input id="ttsBrowserRate" class="num-input" type="number" min="0.5" max="2.5" step="0.05" value="1.0"></div>
+                  </div>
+                  <div class="fg-cell">
+                    <label id="ttsBrowserPitchLabel" for="ttsBrowserPitch">音高</label>
+                    <div class="row"><input id="ttsBrowserPitch" class="num-input" type="number" min="0.2" max="2" step="0.05" value="1.0"></div>
+                  </div>
                 </div>
-                <div class="row">
-                  <label id="ttsBrowserPitchLabel">音高</label>
-                  <input id="ttsBrowserPitch" type="number" min="0.2" max="2" step="0.05" value="1.0">
-                </div>
-                <div class="hint" id="ttsBrowserNote" style="color: #8ea1cb;">仅走本机浏览器声卡，将来接实体机器人喇叭需切换为云端或本地流。</div>
+                <div class="hint voice-hint" id="ttsBrowserNote">仅走本机浏览器声卡，将来接实体机器人喇叭需切换为云端或本地流。</div>
               </div>
-              <div class="row btns">
-                <button id="ttsSave" class="btn">保存</button>
-                <button id="ttsPreview" class="btn">试听</button>
-                <button id="ttsStopPreview" class="btn">停止</button>
-                <button id="ttsClearKey" class="btn">清除密钥</button>
+              <div class="row btns voice-btns">
+                <button id="ttsSave" class="btn-primary">保存</button>
+                <button id="ttsPreview" class="btn-ghost">试听</button>
+                <button id="ttsStopPreview" class="btn-ghost">停止</button>
+                <button id="ttsClearKey" class="btn-danger">清除密钥</button>
               </div>
               <div class="hint" id="ttsStatus">未启用</div>
             </div>
@@ -343,15 +381,19 @@
           <!-- ④ 危险区（操作不可逆，与常规操作彻底隔离） -->
           <div class="psec danger-zone" data-sec="danger">
             <div class="hint danger-hint" id="dangerHint">以下操作不可逆，请确认后再动手</div>
-            <div class="row btns">
+            <div class="danger-item">
+              <div class="hint" id="dangerConnTarget"></div>
               <button id="connDelete" class="btn-danger">删除当前连接</button>
+            </div>
+            <div class="danger-item">
+              <div class="hint" id="dangerResetDesc">清空初澜出生以来的成长档案，并将其视为一次新的出生。</div>
               <button id="resetSelf" class="btn-danger">重置成长档案</button>
             </div>
           </div>
         </div>
       </div>
       <div class="hint panel-hint" id="panelCloseHint">按 ESC 或右键空白处即可关闭</div>
-      <div class="panel-brand-note" style="text-align: center; font-size: 10px; color: #505868; padding: 4px 0 6px; user-select: none;">Life — Chulan · © 2026 andabaoyue</div>
+      <div class="panel-brand-note">Life — Chulan · © 2026 andabaoyue</div>
     </div>
 
 
@@ -402,11 +444,11 @@
           <div id="rSubPaneSubject" class="r-subpane">
             <div class="r-section-title" id="rStateTitle">初澜主体状态 (Trait Bounds: [-999, 999])</div>
             <div id="rTraitsList" class="r-traits-grid"></div>
-            <div class="r-section-title" style="margin-top: 8px;" id="rLexiconTitle">她的词汇（只读）</div>
+            <div class="r-section-title" id="rLexiconTitle">她的词汇（只读）</div>
             <div id="rLexiconList" class="r-table-container">—</div>
-            <div class="r-section-title" style="margin-top: 8px;" id="rExpectTitle">预期账本（只读）</div>
+            <div class="r-section-title" id="rExpectTitle">预期账本（只读）</div>
             <div id="rExpectList" class="r-table-container">—</div>
-            <div class="r-section-title" style="margin-top: 8px;" id="rHistoryTitle">特质跃迁与演化历史</div>
+            <div class="r-section-title" id="rHistoryTitle">特质跃迁与演化历史</div>
             <div id="rTraitHistory" class="r-table-container">—</div>
           </div>
 
@@ -472,7 +514,7 @@
             <div id="rEoiResult" class="r-tree-view">Interpretation → Observation → Event → Message 结构追溯</div>
           </div>
           <div id="rSubPaneRejected" class="r-subpane hidden">
-            <div id="rRejectedList" class="r-table-container">—</div>
+            <div id="rRejectedList" class="r-ev-list">—</div>
           </div>
         </div>
 
@@ -519,7 +561,7 @@
               <button id="rExpFullBundle" class="r-btn-action">完整实验包 (Bundle)</button>
             </div>
           </div>
-          <div class="fgroup">
+          <div class="r-export-preview-block">
             <div class="r-preview-head">
               <span id="rExportMeta" class="r-preview-meta">尚未生成</span>
               <span class="r-preview-ops"><button id="rExportCopy" class="r-btn-sm">复制内容</button>

@@ -6,7 +6,7 @@
  *   2. A4②：Brain.ask() 入口快照 requestWindowNo 防中途关窗漂移（4 项）
  *   3. A4③：readBodyCapped truncate 分支按字符截断不切坏中文多字节（1 项）
  *   4. A4④：Brain.refreshConfig() 路由变化重建 Adapter/熔断器与在飞延后（5 项）
- *   5. 8.8：.github/workflows/ci.yml Actions 全量钉死 40 位 SHA 且双 Job 一致（2 项）
+ *   5. 8.8：.github/workflows/ci.yml Actions 全量钉死 40 位 SHA 且三 Job 一致（2 项）
  */
 
 'use strict';
@@ -348,19 +348,19 @@ process.on('exit', () => {
     && freshStateBeforeFail.state === 'closed' && freshStateBeforeFail.consecutiveFailures === 0,
     `oldOpen=${oldBreakerWasOpen}, fresh=${freshStateBeforeFail.state}/${freshStateBeforeFail.consecutiveFailures}`);
 
-  /* ============ 五、8.8 CI Actions 升级至 Node 24 SHA 与双 Job 一致性（2 项） ============ */
+  /* ============ 五、8.8 CI Actions 升级至 Node 24 SHA 与三 Job 一致性（2 项） ============ */
   const ciText = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
   const usesLines = ciText.split(/\r?\n/).filter((l) => /\buses:\s*/.test(l));
-  const allShaPinned = usesLines.length === 5 && usesLines.every((l) => /uses:\s*actions\/[a-z-]+@[0-9a-f]{40}\s*#\s*v7\.\d+\.\d+/.test(l));
-  check('15 8.8 ci.yml 全部 5 处 Action 引用均钉死 40 位 SHA 且为 Node 24 主版本线 (# v7.x)',
+  const allShaPinned = usesLines.length === 7 && usesLines.every((l) => /uses:\s*actions\/[a-z-]+@[0-9a-f]{40}\s*#\s*v7\.\d+\.\d+/.test(l));
+  check('15 8.8 ci.yml 全部 7 处 Action 引用均钉死 40 位 SHA 且为 Node 24 主版本线 (# v7.x)',
     allShaPinned,
     `count=${usesLines.length}`);
 
   const checkoutMatches = [...ciText.matchAll(/uses:\s*(actions\/checkout@[0-9a-f]{40})/g)].map((m) => m[1]);
   const nodeMatches = [...ciText.matchAll(/uses:\s*(actions\/setup-node@[0-9a-f]{40})/g)].map((m) => m[1]);
-  check('16 8.8 test 与 package-closure 两个 job 的 checkout 与 setup-node SHA 严格一致',
-    checkoutMatches.length === 2 && checkoutMatches[0] === checkoutMatches[1]
-    && nodeMatches.length === 2 && nodeMatches[0] === nodeMatches[1],
+  check('16 8.8 test、audit 与 package-closure 三个 job 的 checkout 与 setup-node SHA 严格一致',
+    checkoutMatches.length === 3 && new Set(checkoutMatches).size === 1
+    && nodeMatches.length === 3 && new Set(nodeMatches).size === 1,
     `checkout=${checkoutMatches.length}, setup-node=${nodeMatches.length}`);
 
   console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));

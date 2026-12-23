@@ -10,6 +10,56 @@ const CHAT_MIN_W = 320;
 const CHAT_MIN_H = 360;
 const CHAT_MAX_W = 640;
 const CHAT_MAX_H = 680;
+const MENU_WIN_W = 252;
+const MENU_WIN_H = 196;
+const MENU_GAP = 10;
+const MENU_MARGIN = 4;
+const MENU_SHADOW_PAD = 8;
+const MENU_ACTIONS = new Set(['talk', 'wardrobe', 'panel', 'research', 'vision', 'pin', 'outline', 'quit']);
+
+/**
+ * 纯函数：根据主窗屏幕位置、人物在主窗内包围盒与当前显示器工作区，
+ * 计算独立右键菜单窗（menuWin）的屏幕包围盒。
+ * - 默认优先贴在初澜右侧 +10px（扣除 menu.html 8px 透明阴影边距）；
+ * - 右侧空间不足且左侧放得下时，自动镜像翻至初澜左侧 -10px；
+ * - 垂直居中对齐初澜躯干并安全钳位进工作区。
+ */
+function computeMenuBounds(winBounds, petRect, area, menuSize) {
+  const safeArea = (area && Number.isFinite(area.width) && Number.isFinite(area.height))
+    ? area
+    : { x: 0, y: 0, width: 1920, height: 1080 };
+  const ax = Number.isFinite(safeArea.x) ? safeArea.x : 0;
+  const ay = Number.isFinite(safeArea.y) ? safeArea.y : 0;
+  const aw = Math.max(MENU_WIN_W + MENU_MARGIN * 2, Math.round(safeArea.width));
+  const ah = Math.max(MENU_WIN_H + MENU_MARGIN * 2, Math.round(safeArea.height));
+
+  const menuW = (menuSize && Number.isFinite(menuSize.width) && menuSize.width > 0) ? Math.round(menuSize.width) : MENU_WIN_W;
+  const menuH = (menuSize && Number.isFinite(menuSize.height) && menuSize.height > 0) ? Math.round(menuSize.height) : MENU_WIN_H;
+
+  const wx = (winBounds && Number.isFinite(winBounds.x)) ? winBounds.x : ax;
+  const wy = (winBounds && Number.isFinite(winBounds.y)) ? winBounds.y : ay;
+  const pr = (petRect && typeof petRect === 'object') ? petRect : {};
+  const pLeft = Number.isFinite(pr.left) ? pr.left : 80;
+  const pRight = Number.isFinite(pr.right) ? pr.right : 176;
+  const pTop = Number.isFinite(pr.top) ? pr.top : 160;
+  const pHeight = Number.isFinite(pr.height) ? pr.height : 160;
+
+  const petScreenLeft = wx + pLeft;
+  const petScreenRight = wx + pRight;
+  const petScreenTop = wy + pTop;
+
+  const rightX = Math.round(petScreenRight + MENU_GAP - MENU_SHADOW_PAD);
+  const leftX = Math.round(petScreenLeft - MENU_GAP - (menuW - MENU_SHADOW_PAD));
+  let x = rightX;
+  if (x + menuW > ax + aw - MENU_MARGIN && leftX >= ax + MENU_MARGIN) {
+    x = leftX;
+  }
+  x = Math.max(ax + MENU_MARGIN, Math.min(x, Math.max(ax + MENU_MARGIN, ax + aw - menuW - MENU_MARGIN)));
+
+  const idealY = Math.round(petScreenTop + (pHeight - menuH) / 2);
+  const y = Math.max(ay + MENU_MARGIN, Math.min(idealY, Math.max(ay + MENU_MARGIN, ay + ah - menuH - MENU_MARGIN)));
+  return { x, y, width: menuW, height: menuH };
+}
 
 /**
  * 将对话窗几何限制在当前显示器工作区内，防止旧记忆（chat-window.json）
@@ -47,10 +97,14 @@ function createWindowManager(ctx) {
 
   let dragging = false;
   let intendedSize = { w: layout.BASE_W, h: layout.BASE_H };
+  let preExpandPos = null;
   let chatWin = null;
   let chatWinBounds = null;
   let chatWinUnhealthy = false;
   let _chatBoundsSaveTimer = null;
+  let menuWin = null;
+  let menuWinReady = false;
+  let pendingMenuRender = null;
 
   function togglePinState() {
     const win = getWin();
@@ -66,6 +120,97 @@ function createWindowManager(ctx) {
     targetWin.setSize(w, h);
     if (typeof targetWin.setResizable === 'function') targetWin.setResizable(false);
     intendedSize = { w, h };
+  }
+
+  function setSafeWindowBounds(targetWin, x, y, w, h) {
+    if (!targetWin || targetWin.isDestroyed()) return;
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    if (typeof targetWin.setResizable === 'function') targetWin.setResizable(true);
+    if (typeof targetWin.setBounds === 'function') {
+      targetWin.setBounds({ x: rx, y: ry, width: w, height: h });
+    } else {
+      if (typeof targetWin.setPosition === 'function') targetWin.setPosition(rx, ry);
+      if (typeof targetWin.setSize === 'function') targetWin.setSize(w, h);
+    }
+    if (typeof targetWin.setResizable === 'function') targetWin.setResizable(false);
+    intendedSize = { w, h };
+  }
+
+  function hideMenuWindow() {
+    if (!menuWin || menuWin.isDestroyed()) return;
+    const wasVisible = typeof menuWin.isVisible === 'function' ? menuWin.isVisible() : true;
+    try { if (typeof menuWin.hide === 'function') menuWin.hide(); } catch {}
+    if (wasVisible) syncMotionBlock('menu-close');
+  }
+
+  function destroyMenuWindow() {
+    if (!menuWin) return;
+    const w = menuWin;
+    menuWin = null;
+    menuWinReady = false;
+    pendingMenuRender = null;
+    try { if (!w.isDestroyed() && typeof w.destroy === 'function') w.destroy(); } catch {}
+  }
+
+  function ensureMenuWindow() {
+    if (menuWin && !menuWin.isDestroyed()) return menuWin;
+    menuWinReady = false;
+    const appDir = ctx.appDir || path.join(__dirname, '..');
+    const mw = new BrowserWindow({
+      width: MENU_WIN_W,
+      height: MENU_WIN_H,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      hasShadow: false,
+      show: false,
+      focusable: true,
+      webPreferences: {
+        preload: path.join(appDir, 'menu-preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true
+      }
+    });
+    if (typeof mw.setAlwaysOnTop === 'function') mw.setAlwaysOnTop(true, 'screen-saver');
+    if (ipcGuard && typeof ipcGuard.attachNavigationGuard === 'function' && mw.webContents) {
+      ipcGuard.attachNavigationGuard(mw.webContents);
+    }
+    if (typeof mw.on === 'function') {
+      mw.on('blur', () => hideMenuWindow());
+      mw.on('closed', () => {
+        if (menuWin === mw) {
+          menuWin = null;
+          menuWinReady = false;
+          pendingMenuRender = null;
+        }
+      });
+    }
+    if (mw.webContents && typeof mw.webContents.on === 'function') {
+      mw.webContents.on('before-input-event', (event, input) => {
+        if (input && input.type === 'keyDown' && input.key === 'Escape') {
+          if (event && typeof event.preventDefault === 'function') event.preventDefault();
+          hideMenuWindow();
+        }
+      });
+      mw.webContents.on('did-finish-load', () => {
+        menuWinReady = true;
+        if (pendingMenuRender && mw && !mw.isDestroyed() && mw.webContents && typeof mw.webContents.send === 'function') {
+          mw.webContents.send('menu-render', pendingMenuRender);
+          pendingMenuRender = null;
+        }
+      });
+    }
+    if (typeof mw.loadFile === 'function') mw.loadFile(path.join(appDir, 'menu.html'));
+    menuWin = mw;
+    return mw;
   }
 
   function setPinnedBounds(x, y) {
@@ -300,6 +445,7 @@ function createWindowManager(ctx) {
       const [x, y] = win.getPosition();
       const tx = Math.round(x + p.dx), ty = Math.round(y + p.dy);
       setPinnedBounds(tx, ty);
+      preExpandPos = null;
       reconfigureMotion();
     });
 
@@ -378,19 +524,68 @@ function createWindowManager(ctx) {
       const th = Math.min(760, Math.max(400, Math.round(safeOpt.h) || PANEL_H));
       const target = open ? { w: tw, h: th } : { w: layout.BASE_W, h: layout.BASE_H };
       const [w, h] = win.getSize();
-      if (w === target.w && h === target.h) return { ok: true, w, h, changed: false };
+      if (intendedSize.w === target.w && intendedSize.h === target.h) {
+        return { ok: true, w: intendedSize.w, h: intendedSize.h, changed: false };
+      }
       const [x, y] = win.getPosition();
-      let targetY = layout.anchorBottom(y, h, target.h);
-      const area = getWorkArea(x, y);
-      if (targetY < area.y) targetY = area.y;
-      let targetX = x;
-      if (targetX + target.w > area.x + area.width - 8) targetX = area.x + area.width - target.w - 8;
-      if (targetX < area.x + 8) targetX = area.x + 8;
-      win.setPosition(targetX, targetY);
-      setSafeWindowSize(win, target.w, target.h);
+      if (open && intendedSize.w === layout.BASE_W && intendedSize.h === layout.BASE_H) {
+        preExpandPos = { x, y };
+      }
+      let targetX, targetY;
+      if (!open && preExpandPos) {
+        targetX = preExpandPos.x;
+        targetY = preExpandPos.y;
+        preExpandPos = null;
+      } else {
+        targetY = layout.anchorBottom(y, h, target.h);
+        const area = getWorkArea(x, y);
+        if (targetY < area.y) targetY = area.y;
+        targetX = x;
+        if (targetX + target.w > area.x + area.width - 8) targetX = area.x + area.width - target.w - 8;
+        if (targetX < area.x + 8) targetX = area.x + 8;
+      }
+      setSafeWindowBounds(win, targetX, targetY, target.w, target.h);
       reconfigureMotion();
       syncMotionBlock('resize');
       return { ok: true, w: target.w, h: target.h, changed: true };
+    });
+
+    ipcGuard.handle('menu-open', (e, payload = {}) => {
+      const win = getWin();
+      if (!win || win.isDestroyed()) return { ok: false, error: 'NO_WINDOW' };
+      const p = safeObj(payload);
+      const pos = typeof win.getPosition === 'function' ? win.getPosition() : [0, 0];
+      const sz = typeof win.getSize === 'function' ? win.getSize() : [layout.BASE_W, layout.BASE_H];
+      const winBounds = { x: pos[0] || 0, y: pos[1] || 0, width: sz[0] || layout.BASE_W, height: sz[1] || layout.BASE_H };
+      const area = getWorkArea(winBounds.x, winBounds.y);
+      const bounds = computeMenuBounds(winBounds, p.petRect, area, { width: MENU_WIN_W, height: MENU_WIN_H });
+      const mw = ensureMenuWindow();
+      const renderPayload = { labels: safeObj(p.labels) };
+      if (menuWinReady && mw.webContents && typeof mw.webContents.send === 'function') {
+        mw.webContents.send('menu-render', renderPayload);
+      } else {
+        pendingMenuRender = renderPayload;
+      }
+      if (typeof mw.setBounds === 'function') mw.setBounds(bounds);
+      if (typeof mw.setAlwaysOnTop === 'function') mw.setAlwaysOnTop(true, 'screen-saver');
+      if (typeof mw.show === 'function') mw.show();
+      if (typeof mw.focus === 'function') mw.focus();
+      syncMotionBlock('menu-open');
+      return { ok: true, bounds };
+    });
+
+    ipcGuard.on('menu-close', () => {
+      hideMenuWindow();
+    });
+
+    ipcGuard.on('menu-select', (e, rawAct) => {
+      const act = typeof rawAct === 'string' ? rawAct.trim() : '';
+      hideMenuWindow();
+      if (!MENU_ACTIONS.has(act)) return;
+      const win = getWin();
+      if (win && !win.isDestroyed() && win.webContents && typeof win.webContents.send === 'function') {
+        win.webContents.send('menu-action', act);
+      }
     });
 
     ipcGuard.on('quit-app', () => {
@@ -411,6 +606,7 @@ function createWindowManager(ctx) {
     registerMainWindowIpc,
     togglePinState,
     setSafeWindowSize,
+    setSafeWindowBounds,
     setPinnedBounds,
     getWorkArea,
     loadChatBounds,
@@ -418,6 +614,7 @@ function createWindowManager(ctx) {
     saveChatBounds,
     chatBirthPosition,
     clampChatBounds,
+    computeMenuBounds,
     createChatWindow,
     presentChatWindow,
     hideChatWindow,
@@ -427,7 +624,11 @@ function createWindowManager(ctx) {
     isDragging: () => dragging,
     getChatWin: () => chatWin,
     isChatVisible: () => !!(chatWin && !chatWin.isDestroyed() && chatWin.isVisible()),
+    getMenuWin: () => menuWin,
+    isMenuVisible: () => !!(menuWin && !menuWin.isDestroyed() && menuWin.isVisible()),
+    hideMenuWindow,
+    destroyMenuWindow,
   };
 }
 
-module.exports = { createWindowManager, clampChatBounds };
+module.exports = { createWindowManager, clampChatBounds, computeMenuBounds };

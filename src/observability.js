@@ -31,6 +31,8 @@
  * 中途任何时刻套件都是绿的。等新渲染层验证通过后，再在后续小版本删旧字段。
  */
 
+const { isLexiconEntryReused } = require('./memory-lexicon');
+
 /**
  * 分组顺序 = UI 上从上到下的展示顺序。
  * 加新 group 就在这里加一行；不在这里的 group 会排在最后（不丢数据，只是位置靠后）。
@@ -315,12 +317,7 @@ const OBSERVABILITY_SPECS = Object.freeze([
          *   两个判据都指向同一批词，用或连起来是为了兼容旧档里只写了一边的条目。
          * ⚠️ 不新增写入路径：面板只报"词表自己维护的事实"，绝不为了一个数字去改词表语义。
          */
-        reusedWords: lexicon.filter((x) => x && (
-          Number(x.weight) > 1
-          || (Number.isFinite(Number(x.lastUsedWindow))
-            && Number.isFinite(Number(x.windowNo))
-            && Number(x.lastUsedWindow) > Number(x.windowNo))
-        )).length
+        reusedWords: lexicon.filter((x) => isLexiconEntryReused(x)).length
       };
     })
   },

@@ -31,8 +31,8 @@
 
 ### 1.1 ✅ `v3.0` 类脑记忆架构二期 + 首轮参数校准（已于 2026-12-22 落地）
 - **实测落地摘要**：经用户拍板在 6–7 窗有效样本基础上提前解锁，拆两批独立验收落地：
-  - **Batch 0**：修复 `src/brain-window-pipeline.js` 崩溃恢复分支的幂等双算风险、张力遗漏与 `internal_regulation_snapshot` 漏归档（`test/v30-crash-recovery-idempotency.test.js`，9 项）；
-  - **Batch 1**：落地 A1 纯消息 `t` 口径事件边界分割、A3 有界工程启发 `slowTrace`、B1 对数阻尼与 `0.08 / 0.10` 双端同源校准（含热切与冷启动防旧快照覆写）、B2 睡眠新旧双 pass 分名额零建边（`test/v30-memory-phase2.test.js`，25 项）；按实测裁剪 B3 / B2 Pass A 建边 / 多版本情绪标签，M1–M5 既有常量保持不动。
+  - **Batch 0**：修复 `src/brain-window-pipeline.js` 崩溃恢复分支的幂等双算风险、张力遗漏与 `internal_regulation_snapshot` 漏归档（`test/v30-crash-recovery-idempotency.test.js`，12 项）；
+  - **Batch 1**：落地 A1 纯消息 `t` 口径事件边界分割、A3 有界工程启发 `slowTrace`、B1 对数阻尼与 `0.08 / 0.10` 双端同源校准（含热切与冷启动防旧快照覆写）、B2 睡眠新旧双 pass 分名额零建边（`test/v30-memory-phase2.test.js`，26 项）；按实测裁剪 B3 / B2 Pass A 建边 / 多版本情绪标签，M1–M5 既有常量保持不动。
 - **私库详案**：`docs/agent/plans/PLAN-v3.0-memory-phase2.md`、`docs/agent/plans/PLAN-v3.0-execution.md`。
 
 ### 1.2 🎯 `v3.1` 多主体交互记忆归属 + 记忆层源监控（当前焦点，`v3.x` Phase 1：先建免疫系统）

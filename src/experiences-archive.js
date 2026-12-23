@@ -614,7 +614,8 @@ class ExperiencesArchive {
         const recEpoch = (r.payload && typeof r.payload.epoch === 'number' && Number.isFinite(r.payload.epoch))
           ? r.payload.epoch
           : (typeof r.epoch === 'number' && Number.isFinite(r.epoch) ? r.epoch : null);
-        if (recEpoch !== null && recEpoch !== epoch) return false;
+        // P2-02: 历史无 epoch 归档（recEpoch === null）仅归属初始代 epoch === 0，重置后 epoch >= 1 不可误命中
+        if (recEpoch === null ? epoch !== 0 : recEpoch !== epoch) return false;
       }
 
       // 若声明了 recordType 但 payload 为 null 或非对象，属于半截/损坏记录，不能作为有效完成态

@@ -115,8 +115,20 @@ function refreshLexiconDynamics(mem, activeItems = [], windowNo) {
   return mem.data.lexicon;
 }
 
+/**
+ * P5-02 单一真源：判定词库条目是否曾被真实复用（对齐 observability.js C3 口径，不读已废弃的 uses 数组）。
+ */
+function isLexiconEntryReused(x) {
+  if (!x || typeof x !== 'object') return false;
+  return Number(x.weight) > 1
+    || (Number.isFinite(Number(x.lastUsedWindow))
+      && Number.isFinite(Number(x.windowNo))
+      && Number(x.lastUsedWindow) > Number(x.windowNo));
+}
+
 module.exports = {
   isLexiconWordMentioned,
+  isLexiconEntryReused,
   addLexicon,
   refreshLexiconDynamics,
 };

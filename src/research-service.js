@@ -22,30 +22,12 @@ const {
   exportFullResearchBundle,
   writeExportFileToDir
 } = require('./research-export');
-const { SubjectState, DEFAULT_TRAITS, ALLOWED_TRAITS } = require('./subject-state');
+const { SubjectState, DEFAULT_TRAITS, ALLOWED_TRAITS, NON_STATE_RECORD_TYPES } = require('./subject-state');
 const { normalizeArchiveRecord } = require('./experience-schema');
 const { symmetricRound } = require('./state-change');
 const { validateArchiveRecord, ArchiveIntegrityService, isLegacyAdaptedRecord } = require('./archive-integrity');
 
 const REPLAY_CHUNK_SIZE = 500;
-
-const NON_STATE_RECORD_TYPES = new Set([
-  'recovery_event',
-  'diagnostic',
-  'replay_report',
-  'internal_log',
-  'audit_log',
-  'self_note',
-  // v0.9.9 P1-d: 账本淘汰条目是模型叙事产物，不参与状态轨迹
-  'self_ledger_evicted',
-  // v0.9.9 P2-1d: 与 subject-state.js 的 NON_STATE 统一收敛 —— 程序/模型生成产物
-  // 一律不参与状态轨迹，否则梦境、内部稳态快照等会被当成主体状态证据计入。
-  'self_projection',
-  'subject_dream',
-  'memory_dynamics_snapshot',
-  'internal_regulation_snapshot',
-  'schema_reconsolidation'
-]);
 
 function calcFileSha256(filePath) {
   if (!fs.existsSync(filePath)) return '';

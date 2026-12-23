@@ -346,6 +346,10 @@ function canonicalizeConfig(cfg = {}, options = {}) {
   if (cfg.dreamConfig && typeof cfg.dreamConfig === 'object') {
     clean.dreamConfig = normalizeState(cfg.dreamConfig);
   }
+  // P2-01: engramConfig 已列入 RECOGNIZED_CONFIG_FIELDS 且实际参与轨迹衰减，必须纳入配置规范哈希
+  if (cfg.engramConfig && typeof cfg.engramConfig === 'object') {
+    clean.engramConfig = normalizeState(cfg.engramConfig);
+  }
 
   const canonical = canonicalStringify(clean);
   return options.detailed ? { canonical, unknownFields: unknownFields.sort() } : canonical;

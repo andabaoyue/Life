@@ -15,6 +15,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { isLexiconEntryReused } = require('./memory-lexicon');
 
 const VISITORS_FILE = 'visitors.json';
 const EXPECTATION_CAP = 10;
@@ -195,7 +196,7 @@ function projectLexiconItem(x) {
     windowNo: Number.isFinite(x.windowNo) ? x.windowNo : null,
     lastUsedWindow: Number.isFinite(x.lastUsedWindow) ? x.lastUsedWindow : null,
     status,
-    useCount: Array.isArray(x.uses) ? x.uses.length : 0
+    reused: isLexiconEntryReused(x)
   };
 }
 

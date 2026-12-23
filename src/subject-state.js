@@ -8,6 +8,23 @@ const { normalizeArchiveRecord, checkMessageReference, checkQuoteInMessage, PRIO
 
 const SCHEMA_VERSION = 1;
 
+// P5-03: 非状态归档类型单一真源（由 subject-state / research-query / research-service 同源共用，杜绝四方清单漂移）
+const NON_STATE_RECORD_TYPES = new Set([
+  'recovery_event',
+  'diagnostic',
+  'replay_report',
+  'internal_log',
+  'audit_log',
+  'self_note',
+  'self_projection',
+  'self_ledger_evicted',
+  'subject_dream',
+  'memory_dynamics_snapshot',
+  // v0.9.9 P2-1d 收尾：与研究层两处清单统一，四方 100% 一致
+  'internal_regulation_snapshot',
+  'schema_reconsolidation'
+]);
+
 /**
  * v1.0（用户 2026-10-07 拍板）：formatPerception 的「值得一报」阈值。
  *
@@ -673,25 +690,10 @@ class SubjectState {
         hasPendingRecovery = Boolean(latestPending && latestAction !== 'state_rebuilt_from_replay');
       }
 
-      const NON_STATE = new Set([
-        'recovery_event',
-        'diagnostic',
-        'replay_report',
-        'internal_log',
-        'audit_log',
-        'self_note',
-        'self_projection',
-        'self_ledger_evicted',
-        'subject_dream',
-        'memory_dynamics_snapshot',
-        // v0.9.9 P2-1d 收尾：与研究层两处清单统一，四方 100% 一致
-        'internal_regulation_snapshot',
-        'schema_reconsolidation'
-      ]);
       let maxArchiveWindow = 0;
       for (const r of records) {
         const recType = r.recordType || r.type;
-        if (NON_STATE.has(recType)) continue;
+        if (NON_STATE_RECORD_TYPES.has(recType)) continue;
         const wNo = (typeof r.windowNo === 'number' && !Number.isNaN(r.windowNo))
           ? r.windowNo
           : ((r.payload && typeof r.payload.windowNo === 'number' && !Number.isNaN(r.payload.windowNo))
@@ -1225,22 +1227,6 @@ class SubjectState {
     const replayStatus = (integrityReport && integrityReport.replayStatus) || (options.corruptRecords > 0 ? 'partial' : 'complete');
     const corruptCount = (integrityReport && integrityReport.corruptLines) ?? (options.corruptRecords ?? (options.diagnostics ? options.diagnostics.skippedCount : 0));
 
-    const NON_STATE_RECORD_TYPES = new Set([
-      'recovery_event',
-      'diagnostic',
-      'replay_report',
-      'internal_log',
-      'audit_log',
-      'self_note',
-      'self_projection',
-      'self_ledger_evicted',
-      'subject_dream',
-      'memory_dynamics_snapshot',
-      // v0.9.9 P2-1d 收尾：与研究层两处清单统一，四方 100% 一致
-      'internal_regulation_snapshot',
-      'schema_reconsolidation'
-    ]);
-
     // 标准化并按 archiveSeq（优先）或时间戳升序排序 (v0.9.6 P0-05)
     const normalized = [];
     let hasArchiveSeq = false;
@@ -1601,4 +1587,4 @@ function deepEqualCanonical(a, b) {
   return false;
 }
 
-module.exports = { SubjectState, DEFAULT_TRAITS, ALLOWED_TRAITS, normalizeQuote, canonicalizeStateChange };
+module.exports = { SubjectState, DEFAULT_TRAITS, ALLOWED_TRAITS, NON_STATE_RECORD_TYPES, normalizeQuote, canonicalizeStateChange };
