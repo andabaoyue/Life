@@ -5,10 +5,31 @@
 
 ---
 
-## [Unreleased] - 2026-12-22
+## [Unreleased] - 2026-12-23
 
-> **覆盖 2026-12-03 19:47 ~ 2026-12-22 实质提交**（含 `v2.2.3-c`、Phase 0A、以及 `v3.0` 前置崩溃恢复修复与记忆二期校准）。
+> **覆盖 2026-12-03 19:47 ~ 2026-12-23 实质提交**（含 `v2.2.3-c`、Phase 0A、`v3.0` 前置崩溃恢复修复与记忆二期校准，以及全站 UI craft-floor 精修、`menuWin` 独立右键浮窗与依赖审计恢复绿）。
 > 这一段的提交前缀在 `v2.2.3`、`v2.2.3-c`、`v2.2.2`、`proactive` 与 `v3.0` 之间演进，如实记录；包版本号仍为 `2.2.2`（三段 SemVer 铁律不变）。
+
+### 🎨 全站 UI craft-floor 精修与独立右键浮窗 `menuWin`（2026-12-22 ~ 2026-12-23）
+
+- **设计基线与全站表面（`78363ba` / `71a530f`）**：新增 `docs/DESIGN.md`，确立「夜色微光·伴随式轻面板」Token 与 WCAG 对比度基线；`style.css` 顶部收口 `:root` 语义变量，清除 `index.html` 6 处行内字号与低对比样式；生效层功能辅助字号统一至 12px，去除非功能性霓虹发光改为边框高亮与 2px 焦点环；对话窗、设置、记忆总览与确认卡补齐折行、等宽数字、键盘焦点环及风险主次层级。
+- **设置页（`d2d8500` / `decd6b3` / `05c37be` / `b077806`）**：连接管理重构为可见卡片列表与新建/编辑双态编辑器（禁止直接删除使用中连接，补齐 16 组双语词条）；只读记忆总览新增层级筛选与旧窗折叠；STT/TTS 语音表单改为垂直栈 + 紧凑两列栅格，补齐凭据状态徽章与主次按钮分层；修复危险区武装态红底白字被压住的历史 Bug，并补齐 `danger.resetDesc` 等双语词条。
+- **个体观测（`a0deb24` / `8174d73`）**：一二级导航分离为下划线工作台导航与胶囊分段条；主体状态 8 维特质卡精简为紧凑 3 层；遥测与轨迹去嵌套边框并提升轨迹 SVG 空态/坐标轴刻度清晰度；窗口、溯源、Replay 与导出区去内联样式，改用高对比语义类。
+- **衣橱、对话窗与确认卡片（`f03f34e` / `fce0f38` / `3cbfb9f`）**：衣橱面板补齐基线样式，「现在穿着」去卡片化，整套搭配改为自适应多列网格与纯 CSS 选中圆点；独立对话窗移除装饰性光点、冗余渐变与彩色投影，统一消费语义变量；确认卡片增加低/中/高/未定级风险语义色，桌宠短气泡统一为双壁纸可读表面与冰蓝流式光标，框选遮罩对齐语义色与等宽数字。
+- **右键菜单 → 独立透明浮窗 `menuWin`（`c76b446` / `9a7855f`）**：先改为人物右侧固定锚位与两列网格排版；随后拆为独立最小权限菜单窗（`menu.html` / `menu.js` / `menu-preload.js`）与 `computeMenuBounds` 纯函数定位（默认贴靠初澜右侧 10px、贴屏右缘自动左翻），主窗恒定 256×320，零扩窗、零瞬移、零透明大框拦截；撤除菜单临时扩窗与反向偏移 hack，加固 `panel-viewport` 按 `intendedSize` 早退、预扩位置记录与原子 `setBounds`，消除大面板在 125%/150% DPI 角落的开关漂移；同步发布闭包白名单与 `chat-window-stability` 定位/隔离单测。
+
+### 🛡️ 依赖审计恢复绿与 CI `audit` 独立 job（2026-12-23）
+
+- **`plist@5.2.2` override（`dffd918`）**：`package.json` 的 `overrides` 追加 `plist@5.2.2`（沿用 `tar@8.0.5` 先例），消除构建链 `GHSA-rwwr-mcmf-whxp` 的 high 级阻断；`engines.node` 抬至 `>=22.12.0`（`plist@5.x` 为纯 ESM，需 Node 22.12+ 默认开启的 `require(esm)`）。lockfile 仅三处变化：`plist` 3.1.0→5.2.2、`@xmldom/xmldom` 0.8.15→0.9.12、移除 `base64-js`。
+- **CI 拆分独立 `audit` job（`dffd918`）**：`npm audit --audit-level=high` 从 `test` job 移出为并行 job（无需 `npm ci`），仍按 high 阻断整条流水线（SEC-07 不变），但不再因上游公告库变动跳过 `test` 与 `package-closure`。剩余 **7 条 moderate** 均来自构建链（minimatch/semver 传递链），不进入发布产物；`v2222221-brain-routing-hardening.test.js` 与 `docs/TEST-INVENTORY.md` 同步更新为 7 处 Action、三 Job 一致。
+- **云端闭环**：双库云端 Run `#51264496345` / `#51266182218` 的 `audit` / `test` / `package-closure` 全部 success；全量套件 `executed=179` 通过（1 项环境不适用跳过），ASAR `PASS 8 / FAIL 0`，`artifact-freshness checked=202 stale=0 missing=0`。
+
+### 🧹 `v3.0` 全量审核缺陷收口（Batch M1/M2/M3/S1）（2026-12-22）
+
+- **Batch M1（访客网关与 MCP）**：改用 `res.once('close')` 捕获断连取消；非 ok 响应不计来访且释放幂等槽；MCP 强制 `redirect:'error'`、60s 超时与 1MB 有界读取。
+- **Batch M2（跨 epoch 与实验审计）**：修复无 epoch 旧档阻塞新代写入、崩溃幂等与 A1 上窗跨代串读；`path-dependency` 配置哈希纳入 `engramConfig`。
+- **Batch M3（UI / 研究层 / 隐私卫生）**：修复 `renderMemVisitors` 未声明 `lang`，改走 `formatDisplayTime`；三方统一复用 `subject-state` 导出的 `NON_STATE_RECORD_TYPES`；清理 public-export 测试夹具中的本机路径与用户名。
+- **Batch S1（遥测 / 词库 / 回落 / 门禁）**：摘要桶 `PromptTokens` 对齐 `normalized.promptTokens`；导出 `isLexiconEntryReused` 移除死字段 `uses` 伪计数；fallback 保留 WeakSet 运行时证明引用；`connection-test` 全出口脱敏；`artifact-freshness` 改为日常 SKIP / 严格模式 FAIL 双模并同步文档与测试三账。
 
 ### 🧠 `v3.0` 类脑记忆二期校准（A1 / A3 / B1 / B2）与崩溃恢复幂等修复（2026-12-22）
 
