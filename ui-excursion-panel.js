@@ -96,10 +96,12 @@
     const confirmApproveBtn = q('#excConfirmApprove');
     const confirmRejectBtn = q('#excConfirmReject');
     const handbackBoxEl = q('#excHandbackBox');
+    const handbackTitleEl = q('#excHandbackTitle');
     const handbackTextEl = q('#excHandbackText');
     const wbFilesEl = q('#excWbFiles');
     const openWbBtn = q('#excOpenWbBtn');
     const dismissHbBtn = q('#excDismissHbBtn');
+    const logsTitleEl = q('#excLogsTitle');
     const logsListEl = q('#excLogsList');
 
     let activeConfirm = null;
@@ -107,11 +109,27 @@
     let currentExcursionId = null;
     let cachedLimits = { maxSteps: 8, maxTokens: 15000 };
     let stepCount = 0;
+    let tokensUsed = 0;
 
     function setProgress(st) {
       const p = formatExcursionProgress(st, cachedLimits, tr);
       if (progressTextEl) progressTextEl.textContent = p.label;
       if (progressBarEl) progressBarEl.style.width = `${p.percent}%`;
+    }
+
+    function applyTexts() {
+      if (rootEl && typeof rootEl.setAttribute === 'function') {
+        rootEl.setAttribute('aria-label', tr('excursion.title', '外勤工作台'));
+      }
+      if (goalInputEl) goalInputEl.placeholder = tr('excursion.goal.placeholder', '输入本次外勤查阅或整理目标…');
+      if (startBtn) startBtn.textContent = tr('excursion.start', '出发');
+      if (stopBtn) stopBtn.textContent = tr('excursion.stop', '立刻收尾回来');
+      if (handbackTitleEl) handbackTitleEl.textContent = tr('excursion.handback.title', '归来手记');
+      if (openWbBtn) openWbBtn.textContent = tr('excursion.handback.openWb', '打开暂存目录');
+      if (dismissHbBtn) dismissHbBtn.textContent = tr('excursion.handback.dismiss', '仅留档不打扰');
+      if (logsTitleEl) logsTitleEl.textContent = tr('excursion.logs.title', '历史外勤档案');
+      setProgress({ stepCount, tokensUsed });
+      if (activeConfirm) renderConfirm(activeConfirm);
     }
 
     function renderConfirm(req) {
@@ -209,7 +227,9 @@
             statusTextEl.textContent = tr('excursion.status.idle', '外勤工作台就绪');
           }
         }
-        setProgress(st.active || { stepCount: 0, tokensUsed: 0 });
+        stepCount = st.active && Number.isFinite(st.active.stepCount) ? st.active.stepCount : 0;
+        tokensUsed = st.active && Number.isFinite(st.active.tokensUsed) ? st.active.tokensUsed : 0;
+        setProgress({ stepCount, tokensUsed });
         renderHandback(st.pendingHandback || null);
         await refreshLogs();
       } catch {}
@@ -220,6 +240,7 @@
       if (ev.type === 'excursion_started') {
         currentExcursionId = ev.excursionId || null;
         stepCount = 0;
+        tokensUsed = 0;
         clearEl(stepsListEl);
         renderConfirm(null);
         if (startBtn) startBtn.disabled = true;
@@ -228,12 +249,16 @@
         setProgress({ stepCount: 0, tokensUsed: 0 });
       } else if (ev.type === 'excursion_step') {
         stepCount = Number.isFinite(ev.step) ? ev.step : (stepCount + 1);
+        if (Number.isFinite(ev.tokensUsed)) tokensUsed = ev.tokensUsed;
         appendStep(ev);
-        setProgress({ stepCount, tokensUsed: 0 });
+        setProgress({ stepCount, tokensUsed });
       } else if (ev.type === 'awaiting_confirmation') {
         renderConfirm(ev);
       } else if (ev.type === 'excursion_completed') {
         renderConfirm(null);
+        if (Number.isFinite(ev.stepCount)) stepCount = ev.stepCount;
+        if (Number.isFinite(ev.tokensUsed)) tokensUsed = ev.tokensUsed;
+        setProgress({ stepCount, tokensUsed });
         if (startBtn) startBtn.disabled = false;
         if (stopBtn) stopBtn.classList.add('hidden');
         if (statusTextEl) statusTextEl.textContent = tr('excursion.status.done', '外勤已收尾');
@@ -313,8 +338,11 @@
       api.excursion.onEvent(handleEvent);
     }
 
+    applyTexts();
+
     return {
       refresh,
+      applyTexts,
       handleEvent,
       isOpen: () => !rootEl.classList.contains('hidden')
     };

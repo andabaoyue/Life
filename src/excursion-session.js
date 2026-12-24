@@ -760,6 +760,7 @@ class ExcursionManager {
             type: 'excursion_step',
             excursionId,
             step: state.stepCount,
+            tokensUsed: state.tokensUsed,
             tool: tc.name,
             ok: Boolean(toolResult && toolResult.ok),
             code: (toolResult && toolResult.code) || 'OK'
@@ -832,7 +833,14 @@ class ExcursionManager {
       if (this.userDataDir) {
         saveExcursionLog(this.userDataDir, logRecord);
       }
-      this._emit({ type: 'excursion_completed', excursionId, stopReason, handback });
+      this._emit({
+        type: 'excursion_completed',
+        excursionId,
+        stopReason,
+        stepCount: state.stepCount,
+        tokensUsed: state.tokensUsed,
+        handback
+      });
 
       return {
         ok: true,

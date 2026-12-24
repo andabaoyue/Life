@@ -252,13 +252,17 @@ function makeFakeWindowManager(userDataDir, winMod = { createWindowManager }) {
       const finalRes = await startPromise;
 
       const eventTypes = chatEvents.map((x) => x.ev && x.ev.type);
+      const stepEv = chatEvents.map((x) => x.ev).find((e) => e && e.type === 'excursion_step');
+      const doneEv = chatEvents.map((x) => x.ev).find((e) => e && e.type === 'excursion_completed');
       check(
-        '5. 事件独占路由：started/awaiting_confirmation/step/completed 全推 chatWin，mainWin 收到 0 条',
+        '5. 事件独占路由：started/awaiting_confirmation/step/completed 全推 chatWin（含实时 tokensUsed），mainWin 收到 0 条',
         mainEvents.length === 0 && Boolean(fakeMainWin) &&
         eventTypes.includes('excursion_started') &&
         eventTypes.includes('awaiting_confirmation') &&
         eventTypes.includes('excursion_step') &&
-        eventTypes.includes('excursion_completed')
+        eventTypes.includes('excursion_completed') &&
+        stepEv && Number.isFinite(stepEv.tokensUsed) &&
+        doneEv && Number.isFinite(doneEv.tokensUsed)
       );
       check(
         '6. excursion:confirm 强校验与审批闭环：拒带空格 decision、拒错配 excursionId/proposalId，合法批准后续跑成功',
@@ -360,6 +364,8 @@ function makeFakeWindowManager(userDataDir, winMod = { createWindowManager }) {
       check(
         '10. 渲染纯逻辑与安全静态守卫：零 innerHTML、ViewModel 恒显触发者、chat.html 严 CSP 默认 hidden、pet.js 防御、main.js 接线正确',
         !/\.innerHTML\b/.test(panelSrc) &&
+        panelSrc.includes('applyTexts') &&
+        panelSrc.includes('ev.tokensUsed') &&
         vmObj.triggerText.includes('owner') && vmObj.targetText === 'bili.post' &&
         prog.percent === 25 && line.includes('local_list') &&
         chatHtml.includes("script-src 'self'") &&

@@ -66,10 +66,16 @@ let streamText = '';
 let chatError = null;
 let chatNotice = null;   // v2.0 客观物理事实行（信箱留置等），第三人称、不代拟
 let busy = false;
+let excursionCtrl = null;
 
 function applyTexts() {
   if (chatTitle) chatTitle.textContent = t('chat.title');
   if (chatClose) chatClose.title = t('chat.closeTitle');   // 关闭按钮提示也走双表（HTML 里的中文只是默认值）
+  const excToggleBtn = document.getElementById('excursionToggle');
+  if (excToggleBtn) excToggleBtn.title = t('excursion.toggle', '外勤工作台');
+  if (excursionCtrl && typeof excursionCtrl.applyTexts === 'function') {
+    excursionCtrl.applyTexts();
+  }
   if (chatHint) chatHint.textContent = t('panel.closeHint');   // 只留关闭提示（「拖到舒服的位置」是卡片时代措辞，已随卡片退役）
   if (input) input.placeholder = t('chat.placeholder');
   if (sendBtn) sendBtn.title = t('chat.send', '发送');
@@ -832,7 +838,6 @@ syncMicState();
 // v3.x Phase 3B：外勤工作台可折叠侧边栏接线（默认折叠，点击按钮显式展开）
 const excursionToggle = document.getElementById('excursionToggle');
 const excursionSidebar = document.getElementById('excursionSidebar');
-let excursionCtrl = null;
 if (excursionSidebar && window.ExcursionPanel && typeof window.ExcursionPanel.createExcursionSidebarController === 'function') {
   excursionCtrl = window.ExcursionPanel.createExcursionSidebarController({
     root: excursionSidebar,
