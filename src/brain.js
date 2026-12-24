@@ -23,6 +23,7 @@ const { TelemetryTracker } = require('./brain-telemetry');
 const { AutonomousDraftService } = require('./brain-autonomous-draft');
 const { WindowClosingPipeline, summarySegmentPlan } = require('./brain-window-pipeline');
 const { resolveCalibratedDynamicsConfig } = require('./memory-dynamics');
+const { OWNER_PARTICIPANT, normalizeParticipantKey } = require('./memory-participant');
 
 const SUMMARY_SYS =
   '你是对话记忆整理助手。请对当前窗口的对话进行「5×20 分段归档 + 窗口综合（Window Synthesis）」结构化总结。'
@@ -224,6 +225,7 @@ class Brain {
       engramGraph: isBaselineCfg ? false : this.cfg.experimentModules?.engramGraph,
       epistemicForaging: isBaselineCfg ? false : this.cfg.experimentModules?.epistemicForaging,
       relationalAnchor: isBaselineCfg ? false : this.cfg.experimentModules?.relationalAnchor,
+      transactiveMemory: isBaselineCfg ? false : this.cfg.experimentModules?.transactiveMemory,
       // 🔴 丙（2026-10-07）：把「渐褪」的两个参数透传给记忆动力学。
       //   为什么需要：默认 0.60 的门限恰好等于初始强度(0.50+0.10) ——
       //   过 1 个窗口必跌破 ⇒ 除最新一段外**全部**被截成断句碎片，没有梯度。
@@ -297,6 +299,9 @@ class Brain {
     }
     if (typeof this.memory.setInterferenceSuppressionEnabled === 'function') {
       this.memory.setInterferenceSuppressionEnabled(Boolean(this.currentWindowSnapshot.modules?.interferenceSuppression));
+    }
+    if (typeof this.memory.setTransactiveMemoryEnabled === 'function') {
+      this.memory.setTransactiveMemoryEnabled(Boolean(this.currentWindowSnapshot.modules?.transactiveMemory));
     }
 
     this.dreamHistory = [];
@@ -1827,8 +1832,18 @@ class Brain {
     //   访客轮自带 [来信·名字] 前缀、主动搭话轮不涉及谁在说话，都不注入。
     //   挂这里（而非 formatMessageForModel）是为了不碰历史字节，护前缀缓存。
     const speakerSwitchNote = (!isVisitor && !proactive) ? this._buildSpeakerSwitchNote() : '';
+    // v3.1 Batch 2：按当前发言人瞬时投影专属记忆（护前缀缓存、零跨主体泄露；主动搭话面向桌边相处者固定为 'owner'）
+    const activeParticipant = proactive
+      ? OWNER_PARTICIPANT
+      : (isVisitor
+        ? normalizeParticipantKey('visitor:' + (visitorSender && visitorSender.peerId ? visitorSender.peerId : ''), { allowShared: false })
+        : OWNER_PARTICIPANT);
+    const participantMemoryNote = (this.memory && typeof this.memory.formatParticipantTailContext === 'function')
+      ? this.memory.formatParticipantTailContext(activeParticipant)
+      : '';
     const dynamicBody = [
       currentSelf,
+      participantMemoryNote,
       involuntarySnippet,
       assocCueSnippet,
       perceptionSnippet,
@@ -1878,6 +1893,27 @@ class Brain {
       : '';
     const historyText = proactive ? proactivePayload : userText;
 
+    // v3.1 Batch 3：只读探测当轮是否携带视觉切片或沙盒外部读入（绝不提前消费 _visionPick / _pendingSandboxRead，
+    // 严格遵守 takeVisionPick() 顺序铁律；纯布尔元标不进 formatMessageForModel，零破前缀缓存）。
+    let turnHadVision = false;
+    if (!isVisitor && !proactive && this._visionPick && this._visionPick.dataUrl) {
+      try {
+        const visionProbe = require('./vision');
+        turnHadVision = Boolean(visionProbe && visionProbe.modelSupportsVision(this.cfg && this.cfg.model));
+      } catch {
+        turnHadVision = false;
+      }
+    }
+    const turnHadSandboxRead = Boolean(
+      !isVisitor && !proactive && this._pendingSandboxRead && typeof this._pendingSandboxRead.content === 'string'
+    );
+    const turnChannelMeta = (turnHadVision || turnHadSandboxRead)
+      ? {
+          ...(turnHadVision ? { hadVision: true } : {}),
+          ...(turnHadSandboxRead ? { hadSandboxRead: true } : {})
+        }
+      : null;
+
     if (proactive) {
       // 主动搭话以 synthetic 纯净消息进入 history，让后续轮次复用「主动触发 + 模型回复」前缀。
       // synthetic=true 在关窗小结时以“程序触发”标注，不会被当成用户事实。
@@ -1885,6 +1921,8 @@ class Brain {
         { synthetic: true, source: 'proactive' });
     } else if (isVisitor) {
       this.memory.append('user', historyText, { sender: visitorSender });
+    } else if (turnChannelMeta) {
+      this.memory.append('user', historyText, turnChannelMeta);
     } else {
       this.memory.append('user', historyText);
     }
@@ -2062,8 +2100,13 @@ class Brain {
       }
     }
     const wearNote = wearNotes.join('；') || null;
-    this.memory.append('assistant', (clean || text)
-      + (wearNote ? '\n[系统] 换装执行结果：' + wearNote : ''));
+    if (turnChannelMeta) {
+      this.memory.append('assistant', (clean || text)
+        + (wearNote ? '\n[系统] 换装执行结果：' + wearNote : ''), turnChannelMeta);
+    } else {
+      this.memory.append('assistant', (clean || text)
+        + (wearNote ? '\n[系统] 换装执行结果：' + wearNote : ''));
+    }
     if (isVisitor) {
       this._recordPendingVisitorVisit(visitorSender);
     }

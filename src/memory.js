@@ -12,6 +12,12 @@ const lexiconStore = require('./memory-lexicon');
 const expectationsStore = require('./memory-expectations');
 const relationalAnchorStore = require('./memory-relational-anchor');
 const schemaStore = require('./memory-schemas');
+const {
+  SHARED_PARTICIPANT,
+  normalizeParticipantKey,
+  legacyParticipantFor,
+  hasAnyParticipantMetadata
+} = require('./memory-participant');
 
 const SCHEMA_VERSION = 1;
 const SELF_NOTE_DYNAMICS_DEFAULTS = selfNotesStore.SELF_NOTE_DYNAMICS_DEFAULTS;
@@ -274,6 +280,10 @@ class Memory {
     this.interferenceSuppressionEnabled = opts.interferenceSuppression !== undefined
       ? Boolean(opts.interferenceSuppression)
       : (opts.experimentModules ? Boolean(opts.experimentModules.interferenceSuppression) : false);
+    // v3.1：多主体交互记忆归属与分桶配额开关（未传开关且未传 experimentModules 时默认 false，保既有单测）
+    this.transactiveMemoryEnabled = opts.transactiveMemory !== undefined
+      ? Boolean(opts.transactiveMemory)
+      : (opts.experimentModules ? Boolean(opts.experimentModules.transactiveMemory) : false);
     this.engramGraph = (this.memoryDynamicsEnabled && this.engramGraphEnabled)
       ? new EngramGraph(this.dir, { enabled: true })
       : null;
@@ -424,6 +434,12 @@ class Memory {
     return this.isInterferenceSuppressionActive;
   }
 
+  /** v3.1：跨窗热切多主体交互记忆归属与分桶配额开关（停用时不销毁已落盘 participant 元数据） */
+  setTransactiveMemoryEnabled(enabled) {
+    this.transactiveMemoryEnabled = Boolean(enabled);
+    return this.transactiveMemoryEnabled;
+  }
+
   load() {
     let raw;
     try {
@@ -494,8 +510,16 @@ class Memory {
       // v1.0 兼容平移：旧档案缺字段 → 空表；脏数据 → 归一为数组（绝不静默丢历史）
       this.data.lexicon = Array.isArray(this.data.lexicon) ? this.data.lexicon : [];
       this.data.expectations = Array.isArray(this.data.expectations) ? this.data.expectations : [];
-      this.data.relationalAnchors = relationalAnchorStore.normalizeRelationalAnchors(this.data.relationalAnchors);
-      this.data.schemas = schemaStore.normalizeSchemas(this.data.schemas);
+      const anchorTransactive = this.transactiveMemoryEnabled
+        || hasAnyParticipantMetadata(this.data.relationalAnchors, { allowShared: false });
+      this.data.relationalAnchors = relationalAnchorStore.normalizeRelationalAnchors(
+        this.data.relationalAnchors,
+        { transactiveMemory: anchorTransactive }
+      );
+      this.data.schemas = schemaStore.normalizeSchemas(
+        this.data.schemas,
+        { transactiveMemory: this.transactiveMemoryEnabled }
+      );
       this.data.lastSensitizedWindow = Number.isFinite(this.data.lastSensitizedWindow) ? this.data.lastSensitizedWindow : 0;
       this.data.lastAssociativeCueWindow = Number.isFinite(this.data.lastAssociativeCueWindow) ? this.data.lastAssociativeCueWindow : 0;
       this.data.lastRegisteredWindow = Number.isFinite(this.data.lastRegisteredWindow) ? this.data.lastRegisteredWindow : 0;
@@ -1406,8 +1430,11 @@ class Memory {
       }
     }
     // v2.2.2.2.2 M3：CLS 语义图式层（仅注入经 >= 2 窗同化验证的 ACTIVE 图式，位于 windows 之后、deepHorizon 之前，维护穿着块末尾不变式）
+    // v3.1 Batch 2：transactiveMemory 开启态下 systemText() 仅留 participant === 'shared'（Top-4）护前缀缓存且防跨主体泄露
     if (this.semanticSchemasEnabled) {
-      const schemaBlock = schemaStore.formatSchemasBlock(this.data.schemas);
+      const schemaBlock = this.transactiveMemoryEnabled
+        ? schemaStore.formatSchemasBlock(this.data.schemas, { participantFilter: SHARED_PARTICIPANT, maxItems: 4 })
+        : schemaStore.formatSchemasBlock(this.data.schemas);
       if (schemaBlock) s += '\n\n' + schemaBlock;
     }
     // v0.9.9 Batch 2: 底座深处经历地平线 —— 钉子1：必须在 activeWindows 守卫之外
@@ -1421,24 +1448,30 @@ class Memory {
         + cur.map(x => '- ' + x.q).join('\n');
     }
     // v1.0 §4.7 #3 语言连续性：自创词按需回响（预算克制 Top 5，只供用不代写）
+    // v3.1 Batch 2：transactiveMemory 开启态下 systemText() 仅留 participant === 'shared'（Top-3），专属称呼/暗号走当轮 dynamicBody
     const lex = (Array.isArray(this.data.lexicon) ? this.data.lexicon : [])
-      .filter((x) => x && x.status === 'ACTIVE')
+      .filter((x) => x && x.status === 'ACTIVE'
+        && (!this.transactiveMemoryEnabled || legacyParticipantFor('lexicon', x) === SHARED_PARTICIPANT))
       .sort((a, b) => (Number(b.weight) || 0) - (Number(a.weight) || 0))
-      .slice(0, 5);
+      .slice(0, this.transactiveMemoryEnabled ? 3 : 5);
     if (lex.length) {
       s += '\n\n【你曾用过的词】初澜自创的词汇与隐喻，仅供你在合适语境中自然复用，绝不强求：\n'
         + lex.map((x) => '- ' + x.word + (x.gloss ? '：' + x.gloss : '')).join('\n');
     }
     // v1.0 §4.7 #4 时间矢量：open 预期进心智视野（预算克制最新 3 条，绝不做定时提醒）
-    const exps = (Array.isArray(this.data.expectations) ? this.data.expectations : [])
-      .filter((x) => x && x.status === 'open')
-      .slice(-3);
-    if (exps.length) {
-      s += '\n\n【当前指向未来的约定与预期】心智知晓即可，说不说由你自主决定，绝不做定时提醒：\n'
-        + exps.map((x) => '- ' + x.text + (x.dueHint ? '（' + x.dueHint + '）' : '')).join('\n');
+    // v3.1 Batch 2：transactiveMemory 开启态下 expectations 全归具体参与者，整块迁至当轮尾部 dynamicBody（systemText 零残留）
+    if (!this.transactiveMemoryEnabled) {
+      const exps = (Array.isArray(this.data.expectations) ? this.data.expectations : [])
+        .filter((x) => x && x.status === 'open')
+        .slice(-3);
+      if (exps.length) {
+        s += '\n\n【当前指向未来的约定与预期】心智知晓即可，说不说由你自主决定，绝不做定时提醒：\n'
+          + exps.map((x) => '- ' + x.text + (x.dueHint ? '（' + x.dueHint + '）' : '')).join('\n');
+      }
     }
     // v2.2.2: 互惠关系锚定 —— 仅在关窗结算刷新，严格位于 expectations 与 dreamFragments/wardrobe 之间，维持「穿着块是 system 结尾」不变式
-    if (this.relationalAnchorEnabled) {
+    // v3.1 Batch 2：transactiveMemory 开启态下 relationalAnchors 按当前发言人投进当轮尾部 dynamicBody
+    if (this.relationalAnchorEnabled && !this.transactiveMemoryEnabled) {
       const anchorBlock = relationalAnchorStore.formatRelationalAnchorsBlock(this.data.relationalAnchors);
       if (anchorBlock) s += '\n\n' + anchorBlock;
     }
@@ -1457,6 +1490,71 @@ class Memory {
     // 不然模型只能凭想象回答自己穿了什么，就成了编造。
     if (this.wardrobe) s += '\n\n' + this.wardrobe;
     return s;
+  }
+
+  /**
+   * v3.1 Batch 2：按当前发言人瞬时投影专属记忆（供 brain.js 拼入当轮尾部 dynamicBody）。
+   *
+   * 铁律：
+   * 1. 纯只读、零写盘、绝不写入 this.data.history；
+   * 2. transactiveMemoryEnabled !== true 时恒返回 ''；
+   * 3. activeParticipant 必须为合法具体参与者（'owner' 或 'visitor:<validPeerId>'），
+   *    非法、缺失或 'shared' 一律 fail-closed 返回 ''（绝不降级成 'owner' 防跨主体泄露）；
+   * 4. 单轮硬顶：专属图式 <= 4 + 专属 open 预期 <= 3 + 专属关系锚点 <= 5 + 专属词库 <= 3；
+   * 5. 严守 D-008：绝不输出 participant 内部键、epistemicOrigin、权重或内部 ID。
+   */
+  formatParticipantTailContext(activeParticipant) {
+    if (!this.transactiveMemoryEnabled) return '';
+    const target = normalizeParticipantKey(activeParticipant, { allowShared: false });
+    if (!target) return '';
+
+    const parts = [];
+
+    // 1. 专属语义图式（ACTIVE && assimilationCount >= 2，Top 4）
+    if (this.semanticSchemasEnabled) {
+      const schemaBlock = schemaStore.formatSchemasBlock(this.data.schemas, {
+        participantFilter: target,
+        maxItems: 4,
+        heading: '【与当前对话方的长期规律印象】（跨多段经历验证的稳定规律，仅作背景参考，绝不覆盖当轮事实）'
+      });
+      if (schemaBlock) parts.push(schemaBlock);
+    }
+
+    // 2. 专属 open 预期与约定（最新 3 条）
+    const exps = (Array.isArray(this.data.expectations) ? this.data.expectations : [])
+      .filter((x) => x && x.status === 'open' && legacyParticipantFor('expectations', x) === target)
+      .slice(-3);
+    if (exps.length) {
+      parts.push(
+        '【与当前对话方的约定与预期】心智知晓即可，说不说由你自主决定，绝不做定时提醒：\n'
+        + exps.map((x) => '- ' + x.text + (x.dueHint ? '（' + x.dueHint + '）' : '')).join('\n')
+      );
+    }
+
+    // 3. 专属互惠关系锚定（称呼 <= 2 + 互惠 <= 3，最多 5 条）
+    if (this.relationalAnchorEnabled) {
+      const anchorBlock = relationalAnchorStore.formatRelationalAnchorsBlock(
+        this.data.relationalAnchors,
+        { participant: target }
+      );
+      if (anchorBlock) parts.push(anchorBlock);
+    }
+
+    // 4. 专属称呼与默契词（ACTIVE 且 nickname/adopted，按权重降序 Top 3）
+    const lex = (Array.isArray(this.data.lexicon) ? this.data.lexicon : [])
+      .filter((x) => x && x.status === 'ACTIVE'
+        && (x.kind === 'nickname' || x.kind === 'adopted')
+        && legacyParticipantFor('lexicon', x) === target)
+      .sort((a, b) => (Number(b.weight) || 0) - (Number(a.weight) || 0))
+      .slice(0, 3);
+    if (lex.length) {
+      parts.push(
+        '【与当前对话方的专属称呼与默契词】仅供你在合适语境中自然复用，绝不强求：\n'
+        + lex.map((x) => '- ' + x.word + (x.gloss ? '：' + x.gloss : '')).join('\n')
+      );
+    }
+
+    return parts.join('\n\n');
   }
 
   /**

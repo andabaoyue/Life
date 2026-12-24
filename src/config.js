@@ -157,7 +157,8 @@ const DEFAULTS = {
     hippocampalIndexing: true,      // v2.2.2.2.2：M2 海马索引二分图与主动多跳唤醒（baseline 强制关；显式 false 可关）
     semanticSchemas: true,          // v2.2.2.2.2：M3 CLS 语义图式层（baseline 强制关；显式 false 可关）
     peReconsolidation: true,        // v2.2.2.2.2：M4 预测误差门控再巩固（baseline 强制关；显式 false 可关）
-    interferenceSuppression: true   // v2.2.2.2.2：M5 睡眠主动干扰抑制门（baseline 强制关；显式 false 可关）
+    interferenceSuppression: true,  // v2.2.2.2.2：M5 睡眠主动干扰抑制门（baseline 强制关；显式 false 可关）
+    transactiveMemory: true         // v3.1：多主体交互记忆归属、静动双层投影与源监控（Batch 3 闭环默认通电；baseline 强制关）
   }
 };
 
@@ -333,7 +334,8 @@ function sanitize(raw = {}) {
         hippocampalIndexing: pick('hippocampalIndexing'),
         semanticSchemas: pick('semanticSchemas'),
         peReconsolidation: pick('peReconsolidation'),
-        interferenceSuppression: pick('interferenceSuppression')
+        interferenceSuppression: pick('interferenceSuppression'),
+        transactiveMemory: pick('transactiveMemory')
       };
 
       return { experimentMode, experimentModules };

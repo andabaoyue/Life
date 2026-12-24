@@ -66,7 +66,8 @@ function buildFixture() {
     ...DEFAULTS,
     persona: '测试人设',
     memoryDynamics: true,
-    engramGraph: false
+    engramGraph: false,
+    transactiveMemory: false
   });
   mem.data.windowNo = 11;
   mem.data.windows = [

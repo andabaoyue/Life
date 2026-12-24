@@ -227,8 +227,9 @@ function buildPeerEnvelope(peer, text, meta = {}) {
       actorKind,
       roleHint: safePeer.roleHint || '',
       interactionCount,
-      lastSeenWindow: safePeer.lastSeenWindow || null
-    }),
+      lastSeenWindow: safePeer.lastSeenWindow || null,
+      lastSeenAt: safePeer.lastSeenAt || null
+    }, { now: receivedAt }),
     payload,
     // v2.2.3-b 第 2 批：访客消息正常进入 100 轮（skipTurnsInWindow=false）；
     // skipAllostasis=true 收窄为「仅跳过单轨 allostasisPrior（lastUserTurnAt/recentGapsMs）」，

@@ -16,6 +16,20 @@
 const fs = require('fs');
 const path = require('path');
 const { isLexiconEntryReused } = require('./memory-lexicon');
+const {
+  EXPECTATION_PER_PARTICIPANT_CAP,
+  EXPECTATION_MAX_PARTICIPANTS,
+  normalizeExpectationParticipant
+} = require('./memory-expectations');
+const {
+  OWNER_PARTICIPANT,
+  SHARED_PARTICIPANT,
+  VISITOR_PREFIX,
+  extractVisitorPeerId,
+  isVisitorParticipant,
+  sanitizeParticipantName,
+  legacyParticipantFor
+} = require('./memory-participant');
 
 const VISITORS_FILE = 'visitors.json';
 const EXPECTATION_CAP = 10;
@@ -140,6 +154,8 @@ function projectSchema(s) {
   else if (status === 'EXPIRED') stage = 'expired';
   else if (promptVisible) stage = 'prompt_visible';
 
+  const participant = legacyParticipantFor('schemas', s);
+  const participantName = isVisitorParticipant(participant) ? sanitizeParticipantName(s.participantName) : null;
   return {
     id: typeof s.id === 'string' ? s.id : '',
     domain: typeof s.domain === 'string' ? s.domain : 'shared_pattern',
@@ -153,7 +169,9 @@ function projectSchema(s) {
     lastAssimilatedWindow: Number.isInteger(s.lastAssimilatedWindow)
       ? s.lastAssimilatedWindow
       : (sourceWindows[sourceWindows.length - 1] || null),
-    supersedes: typeof s.supersedes === 'string' && s.supersedes.trim() ? s.supersedes.trim() : null
+    supersedes: typeof s.supersedes === 'string' && s.supersedes.trim() ? s.supersedes.trim() : null,
+    participant,
+    ...(participantName ? { participantName } : {})
   };
 }
 
@@ -171,6 +189,8 @@ function projectExpectation(x) {
         resolvedWindowNo: Number.isInteger(x.outcome.resolvedWindowNo) ? x.outcome.resolvedWindowNo : null
       }
     : null;
+  const participant = legacyParticipantFor('expectations', x);
+  const participantName = isVisitorParticipant(participant) ? sanitizeParticipantName(x.participantName) : null;
   return {
     id: typeof x.id === 'string' ? x.id : '',
     kind: x.kind === 'pledge' ? 'pledge' : 'external',
@@ -180,7 +200,9 @@ function projectExpectation(x) {
     createdAt: Number.isFinite(x.createdAt) ? x.createdAt : null,
     dueHint: x.dueHint == null ? null : String(x.dueHint),
     status,
-    outcome
+    outcome,
+    participant,
+    ...(participantName ? { participantName } : {})
   };
 }
 
@@ -189,6 +211,8 @@ function projectLexiconItem(x) {
   const word = typeof x.word === 'string' ? x.word.trim() : '';
   if (!word) return null;
   const status = (x.status === 'FADING' || x.status === 'DORMANT') ? x.status : 'ACTIVE';
+  const participant = legacyParticipantFor('lexicon', x);
+  const participantName = isVisitorParticipant(participant) ? sanitizeParticipantName(x.participantName) : null;
   return {
     word,
     kind: typeof x.kind === 'string' ? x.kind : 'coinage',
@@ -196,12 +220,16 @@ function projectLexiconItem(x) {
     windowNo: Number.isFinite(x.windowNo) ? x.windowNo : null,
     lastUsedWindow: Number.isFinite(x.lastUsedWindow) ? x.lastUsedWindow : null,
     status,
-    reused: isLexiconEntryReused(x)
+    reused: isLexiconEntryReused(x),
+    participant,
+    ...(participantName ? { participantName } : {})
   };
 }
 
 function projectRelationalAnchor(a) {
   if (!a || typeof a !== 'object') return null;
+  const participant = legacyParticipantFor('relationalAnchors', a);
+  const participantName = isVisitorParticipant(participant) ? sanitizeParticipantName(a.participantName) : null;
   if (a.kind === 'nickname') {
     const label = typeof a.label === 'string' ? a.label.trim() : '';
     if (!label) return null;
@@ -211,7 +239,9 @@ function projectRelationalAnchor(a) {
       label,
       gloss: typeof a.gloss === 'string' ? a.gloss.trim() : '',
       firstWindowNo: Number.isFinite(a.firstWindowNo) ? a.firstWindowNo : null,
-      lastConfirmedWindow: Number.isFinite(a.lastConfirmedWindow) ? a.lastConfirmedWindow : null
+      lastConfirmedWindow: Number.isFinite(a.lastConfirmedWindow) ? a.lastConfirmedWindow : null,
+      participant,
+      ...(participantName ? { participantName } : {})
     };
   }
   if (a.kind === 'reciprocity') {
@@ -223,7 +253,9 @@ function projectRelationalAnchor(a) {
       outcomeStatus: a.outcomeStatus === 'broken' ? 'broken' : 'fulfilled',
       source: a.source === 'chulan' ? 'chulan' : 'user',
       text,
-      resolvedWindowNo: Number.isFinite(a.resolvedWindowNo) ? a.resolvedWindowNo : null
+      resolvedWindowNo: Number.isFinite(a.resolvedWindowNo) ? a.resolvedWindowNo : null,
+      participant,
+      ...(participantName ? { participantName } : {})
     };
   }
   return null;
@@ -306,12 +338,25 @@ function buildMemoryOverview(opts = {}) {
   };
 
   // 3. 约定与预期（expectations）
-  const expectations = (Array.isArray(memData.expectations) ? memData.expectations : [])
+  const rawExps = Array.isArray(memData.expectations) ? memData.expectations : [];
+  const expectations = rawExps
     .map(projectExpectation)
     .filter(Boolean);
+  const transactiveOn = Boolean(mem && mem.transactiveMemoryEnabled === true);
+  let effectiveExpCap = EXPECTATION_CAP;
+  if (transactiveOn) {
+    const bucketSet = new Set();
+    for (const x of rawExps) {
+      if (x && typeof x === 'object' && typeof x.text === 'string' && x.text.trim()) {
+        bucketSet.add(normalizeExpectationParticipant(x));
+      }
+    }
+    effectiveExpCap = EXPECTATION_PER_PARTICIPANT_CAP * Math.max(1, Math.min(EXPECTATION_MAX_PARTICIPANTS, bucketSet.size));
+  }
   const expectationQuota = {
     used: expectations.length,
-    cap: EXPECTATION_CAP,
+    cap: effectiveExpCap,
+    ...(transactiveOn ? { perParticipantCap: EXPECTATION_PER_PARTICIPANT_CAP } : {}),
     open: expectations.filter((x) => x.status === 'open').length,
     fulfilled: expectations.filter((x) => x.status === 'fulfilled').length,
     broken: expectations.filter((x) => x.status === 'broken').length,
@@ -331,6 +376,39 @@ function buildMemoryOverview(opts = {}) {
   // 6. 来访者往来（visitors.json 主进程只读白名单投影）
   const visitors = readVisitorsWhitelist(userDataDir);
 
+  // 7. v3.1 Batch 3：按对象筛选只读汇总列表（纯只读、零写盘）
+  const visitorNameMap = new Map();
+  for (const v of visitors) {
+    if (v && v.peerId) {
+      visitorNameMap.set(VISITOR_PREFIX + v.peerId, v.displayName || v.peerId);
+    }
+  }
+  const collectVisitor = (item) => {
+    if (!item || !isVisitorParticipant(item.participant)) return;
+    if (!visitorNameMap.has(item.participant)) {
+      const pid = extractVisitorPeerId(item.participant);
+      visitorNameMap.set(item.participant, item.participantName || pid || item.participant);
+    }
+  };
+  schemas.forEach(collectVisitor);
+  expectations.forEach(collectVisitor);
+  lexicon.forEach(collectVisitor);
+  relationalAnchors.forEach(collectVisitor);
+
+  const participantOptions = [
+    { key: 'all', kind: 'all', label: '' },
+    { key: OWNER_PARTICIPANT, kind: 'owner', label: '' },
+    { key: SHARED_PARTICIPANT, kind: 'shared', label: '' }
+  ];
+  const sortedVisitorKeys = Array.from(visitorNameMap.keys()).sort((a, b) => a.localeCompare(b));
+  for (const key of sortedVisitorKeys) {
+    participantOptions.push({
+      key,
+      kind: 'visitor',
+      label: visitorNameMap.get(key) || extractVisitorPeerId(key) || key
+    });
+  }
+
   return {
     ok: true,
     readOnly: true,
@@ -343,7 +421,8 @@ function buildMemoryOverview(opts = {}) {
     expectationQuota,
     lexicon,
     relationalAnchors,
-    visitors
+    visitors,
+    participantOptions
   };
 }
 

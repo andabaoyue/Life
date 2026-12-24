@@ -42,14 +42,14 @@ const HOUR_MS = 60 * 60 * 1000;
  * @param {number} awayMs 离开的毫秒数（调用方保证 >= REUNION_MIN_MS）
  * @returns {string} 形如 `【你离开了 8.5 小时】`
  */
-function formatReunionLine(awayMs) {
+function formatAwayDuration(awayMs) {
   const ms = Number.isFinite(awayMs) && awayMs > 0 ? awayMs : 0;
   const hours = ms / HOUR_MS;
 
   // 6h ≤ t < 24h：小时刻度，保留一位小数（整数不带 .0）
   if (hours < 24) {
     const h = Math.round(hours * 10) / 10;
-    return '【你离开了 ' + h + ' 小时】';
+    return h + ' 小时';
   }
 
   // 统一按"整小时"截断后再拆天/时，避免 23.99h 因四舍五入变成 24h 的错位
@@ -58,12 +58,16 @@ function formatReunionLine(awayMs) {
   const remH = totalHours % 24;
 
   // t ≥ 7 天：只带天数。超长离线还带小时显得机械又失真
-  if (days >= 7) return '【你离开了 ' + days + ' 天】';
+  if (days >= 7) return days + ' 天';
 
   // 1d ≤ t < 7d：天 + 小时；小时为 0 时只说天数
   return remH > 0
-    ? '【你离开了 ' + days + ' 天 ' + remH + ' 小时】'
-    : '【你离开了 ' + days + ' 天】';
+    ? days + ' 天 ' + remH + ' 小时'
+    : days + ' 天';
+}
+
+function formatReunionLine(awayMs) {
+  return '【你离开了 ' + formatAwayDuration(awayMs) + '】';
 }
 
 /**
@@ -88,6 +92,7 @@ function evaluateReunion(lastSeenAt, now = Date.now()) {
 module.exports = {
   REUNION_MIN_MS,
   HOUR_MS,
+  formatAwayDuration,
   formatReunionLine,
   evaluateReunion
 };

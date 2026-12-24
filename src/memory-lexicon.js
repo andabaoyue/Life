@@ -5,6 +5,30 @@
  * 与关窗静默共振/每 3 窗平滑淡化三态流转（ACTIVE/FADING/DORMANT）。
  */
 
+const {
+  SHARED_PARTICIPANT,
+  UNTRUSTED_MEMORY_ORIGINS,
+  deriveParticipantFromMessage,
+  deriveEpistemicOrigin,
+  legacyParticipantFor
+} = require('./memory-participant');
+
+function normalizeLexiconParticipant(entry) {
+  return legacyParticipantFor('lexicon', entry);
+}
+
+function resolveLexiconContextMessages(mem, msg, opts) {
+  const fromOpts = (opts && Array.isArray(opts.messages) && opts.messages.length > 0) ? opts.messages : null;
+  const fromHistory = (mem && mem.data && Array.isArray(mem.data.history) && mem.data.history.length > 0) ? mem.data.history : null;
+  if (fromOpts && msg && msg.messageId && fromOpts.some((m) => m && m.messageId === msg.messageId)) {
+    return fromOpts;
+  }
+  if (fromHistory && msg && msg.messageId && fromHistory.some((m) => m && m.messageId === msg.messageId)) {
+    return fromHistory;
+  }
+  return fromOpts || fromHistory || [];
+}
+
 function isLexiconWordMentioned(text, word) {
   if (!text || !word) return false;
   const w = String(word).trim();
@@ -39,20 +63,55 @@ function addLexicon(mem, entry = {}, opts = {}) {
     return { ok: false, error: 'WORD_NOT_IN_MESSAGE' };
   }
 
+  const transactive = Boolean(mem && mem.transactiveMemoryEnabled);
+  let participant = null;
+  let participantName = null;
+  let epistemicOrigin = null;
+  if (transactive) {
+    const ctxMsgs = resolveLexiconContextMessages(mem, msg, opts);
+    epistemicOrigin = deriveEpistemicOrigin(msg, ctxMsgs, { epistemicOrigin: entry.epistemicOrigin });
+    if (UNTRUSTED_MEMORY_ORIGINS.has(epistemicOrigin)) {
+      return { ok: false, error: 'UNTRUSTED_EPISTEMIC_ORIGIN' };
+    }
+    if (kind === 'coinage' || kind === 'metaphor') {
+      // 自创词与隐喻属于初澜自身语言风格，统一归 'shared'
+      participant = SHARED_PARTICIPANT;
+    } else {
+      // nickname / adopted 绑定具体参与者（'owner' 或 'visitor:<peerId>'）
+      const derived = deriveParticipantFromMessage(msg, ctxMsgs, {
+        allowShared: false,
+        requestedParticipant: entry.participant,
+        requestedParticipantName: entry.participantName
+      });
+      if (!derived.ok) return { ok: false, error: derived.error };
+      participant = derived.participant;
+      participantName = derived.participantName;
+    }
+  }
+
   const list = Array.isArray(mem.data.lexicon) ? mem.data.lexicon : (mem.data.lexicon = []);
-  const hit = list.find((x) => x && x.word === word);
+  const hit = transactive
+    ? list.find((x) => x && x.word === word && normalizeLexiconParticipant(x) === participant)
+    : list.find((x) => x && x.word === word);
   if (hit) {
     hit.weight = Math.min(3, Number(((Number(hit.weight) || 1) + 0.2).toFixed(2)));
     hit.status = 'ACTIVE';
     hit.lastUsedWindow = Number.isFinite(entry.windowNo) ? entry.windowNo : (mem.data.windowNo || 1);
     hit.lastDecayedWindow = hit.lastUsedWindow;
+    if (transactive && !hit.participant) {
+      hit.participant = participant;
+      if (participantName && !hit.participantName) hit.participantName = participantName;
+    }
     mem.save();
     return { ok: true, entry: hit, created: false };
   }
 
   const targetWin = Number.isFinite(entry.windowNo) ? entry.windowNo : (mem.data.windowNo || 1);
   if (kind === 'adopted') {
-    const alreadyAdoptedThisWin = list.some(x => x && x.kind === 'adopted' && x.windowNo === targetWin);
+    // v3.1 开启态按 (windowNo, participant) 判定单窗最多 1 条（防止主人与访客互相卡死）；关闭态维持全局单窗 1 条
+    const alreadyAdoptedThisWin = transactive
+      ? list.some((x) => x && x.kind === 'adopted' && x.windowNo === targetWin && normalizeLexiconParticipant(x) === participant)
+      : list.some((x) => x && x.kind === 'adopted' && x.windowNo === targetWin);
     if (alreadyAdoptedThisWin) {
       return { ok: false, error: 'WINDOW_ADOPTED_LIMIT' };
     }
@@ -68,7 +127,10 @@ function addLexicon(mem, entry = {}, opts = {}) {
     firstAt: Number.isFinite(entry.firstAt) ? entry.firstAt : null,
     uses: [],
     weight: 1,
-    status: 'ACTIVE'
+    status: 'ACTIVE',
+    ...(transactive ? { participant } : {}),
+    ...(transactive && participantName ? { participantName } : {}),
+    ...(transactive && epistemicOrigin ? { epistemicOrigin } : {})
   };
   list.push(rec);
   mem.save();
@@ -129,6 +191,7 @@ function isLexiconEntryReused(x) {
 module.exports = {
   isLexiconWordMentioned,
   isLexiconEntryReused,
+  normalizeLexiconParticipant,
   addLexicon,
   refreshLexiconDynamics,
 };

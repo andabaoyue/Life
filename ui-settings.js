@@ -1150,6 +1150,64 @@
     }
 
     let memWindowTierFilter = 'all';
+    let memParticipantFilter = 'all';
+
+    function resolveParticipantBadge(part, partName, data) {
+      const p = typeof part === 'string' && part ? part : 'owner';
+      if (p === 'owner') return { text: t('mem.part.owner', '你与初澜'), cls: 'part-owner' };
+      if (p === 'shared') return { text: t('mem.part.shared', '共同与世界'), cls: 'part-shared' };
+      if (p.startsWith('visitor:')) {
+        const pid = p.slice('visitor:'.length);
+        let label = partName || '';
+        if (!label && data && Array.isArray(data.visitors)) {
+          const hit = data.visitors.find((v) => v && v.peerId === pid);
+          if (hit && hit.displayName) label = hit.displayName;
+        }
+        return { text: label || pid, cls: 'part-visitor' };
+      }
+      return { text: t('mem.part.owner', '你与初澜'), cls: 'part-owner' };
+    }
+
+    function renderMemParticipantFilterBar(box, data) {
+      const rawOpts = Array.isArray(data && data.participantOptions) && data.participantOptions.length
+        ? data.participantOptions
+        : [
+            { key: 'all', kind: 'all', label: '' },
+            { key: 'owner', kind: 'owner', label: '' },
+            { key: 'shared', kind: 'shared', label: '' }
+          ];
+      if (!rawOpts.some((o) => o && o.key === memParticipantFilter)) {
+        memParticipantFilter = 'all';
+      }
+      const bar = document.createElement('div');
+      bar.className = 'mem-summary-bar mem-part-bar';
+      const filters = document.createElement('div');
+      filters.className = 'mem-tier-filters';
+      rawOpts.forEach((opt) => {
+        if (!opt || !opt.key) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mem-tier-btn' + (memParticipantFilter === opt.key ? ' active' : '');
+        btn.setAttribute('data-mem-participant', opt.key);
+        if (opt.key === 'all') btn.textContent = t('mem.part.all', '全部对象');
+        else if (opt.key === 'owner') btn.textContent = t('mem.part.owner', '你与初澜');
+        else if (opt.key === 'shared') btn.textContent = t('mem.part.shared', '共同与世界');
+        else btn.textContent = opt.label || opt.key.replace(/^visitor:/, '');
+        btn.addEventListener('click', () => {
+          memParticipantFilter = opt.key;
+          renderMemActiveTab();
+        });
+        filters.appendChild(btn);
+      });
+      bar.appendChild(filters);
+      box.appendChild(bar);
+    }
+
+    function matchesMemParticipant(item) {
+      if (memParticipantFilter === 'all') return true;
+      const p = (item && typeof item.participant === 'string' && item.participant) ? item.participant : 'owner';
+      return p === memParticipantFilter;
+    }
 
     function renderMemWindows(box, data) {
       const list = Array.isArray(data.windows) ? data.windows : [];
@@ -1320,11 +1378,20 @@
     }
 
     function renderMemSchemas(box, data) {
-      const schemas = Array.isArray(data.schemas) ? data.schemas : [];
-      if (!schemas.length) {
+      const allSchemas = Array.isArray(data.schemas) ? data.schemas : [];
+      if (!allSchemas.length) {
         const p = document.createElement('div');
         p.className = 'empty';
         p.textContent = t('mem.schema.empty');
+        box.appendChild(p);
+        return;
+      }
+      renderMemParticipantFilterBar(box, data);
+      const schemas = allSchemas.filter(matchesMemParticipant);
+      if (!schemas.length) {
+        const p = document.createElement('div');
+        p.className = 'empty';
+        p.textContent = t('mem.part.empty', '该对象下暂无对应记录');
         box.appendChild(p);
         return;
       }
@@ -1346,6 +1413,8 @@
           rh.className = 'mem-row-head';
           const domainKey = 'mem.schema.domain.' + s.domain;
           rh.appendChild(makeMemBadge(t(domainKey, s.domain)));
+          const pBadge = resolveParticipantBadge(s.participant, s.participantName, data);
+          rh.appendChild(makeMemBadge(pBadge.text, pBadge.cls));
           const txt = document.createElement('div');
           txt.className = 'mem-text';
           txt.textContent = s.statement;
@@ -1363,22 +1432,30 @@
     }
 
     function renderMemCommitments(box, data) {
-      const exps = Array.isArray(data.expectations) ? data.expectations : [];
-      const quota = data.expectationQuota || { used: exps.length, cap: 10 };
-      const lex = Array.isArray(data.lexicon) ? data.lexicon : [];
-      const anchors = Array.isArray(data.relationalAnchors) ? data.relationalAnchors : [];
+      const allExps = Array.isArray(data.expectations) ? data.expectations : [];
+      const quota = data.expectationQuota || { used: allExps.length, cap: 10 };
+      const allLex = Array.isArray(data.lexicon) ? data.lexicon : [];
+      const allAnchors = Array.isArray(data.relationalAnchors) ? data.relationalAnchors : [];
+      if (allExps.length || allLex.length || allAnchors.length) {
+        renderMemParticipantFilterBar(box, data);
+      }
+      const exps = allExps.filter(matchesMemParticipant);
+      const lex = allLex.filter(matchesMemParticipant);
+      const anchors = allAnchors.filter(matchesMemParticipant);
 
       // 1. 约定与预期
       const expCard = document.createElement('div');
       expCard.className = 'fgroup';
       const expHead = document.createElement('div');
       expHead.className = 'fg-title';
-      expHead.textContent = t('mem.exp.title') + ' (' + (quota.used || 0) + '/' + (quota.cap || 10) + ')';
+      expHead.textContent = memParticipantFilter === 'all'
+        ? (t('mem.exp.title') + ' (' + (quota.used || 0) + '/' + (quota.cap || 10) + ')')
+        : (t('mem.exp.title') + ' (' + exps.length + ')');
       expCard.appendChild(expHead);
       if (!exps.length) {
         const p = document.createElement('div');
         p.className = 'empty';
-        p.textContent = t('mem.exp.empty');
+        p.textContent = memParticipantFilter === 'all' ? t('mem.exp.empty') : t('mem.part.empty', '该对象下暂无对应记录');
         expCard.appendChild(p);
       } else {
         exps.forEach((x) => {
@@ -1386,7 +1463,12 @@
           row.className = 'mem';
           const rh = document.createElement('div');
           rh.className = 'mem-item-head';
-          rh.appendChild(makeMemBadge(t('mem.exp.status.' + x.status, x.status), 'status-' + x.status));
+          const leftBadges = document.createElement('div');
+          leftBadges.className = 'mem-item-badges';
+          leftBadges.appendChild(makeMemBadge(t('mem.exp.status.' + x.status, x.status), 'status-' + x.status));
+          const pBadge = resolveParticipantBadge(x.participant, x.participantName, data);
+          leftBadges.appendChild(makeMemBadge(pBadge.text, pBadge.cls));
+          rh.appendChild(leftBadges);
           if (x.windowNo != null) {
             const winEl = document.createElement('span');
             winEl.className = 'mem-item-win';
@@ -1437,6 +1519,8 @@
           const rightBadges = document.createElement('div');
           rightBadges.className = 'mem-item-badges';
           rightBadges.appendChild(makeMemBadge(t('mem.lex.kind.' + x.kind, x.kind)));
+          const pBadge = resolveParticipantBadge(x.participant, x.participantName, data);
+          rightBadges.appendChild(makeMemBadge(pBadge.text, pBadge.cls));
           if (x.status) rightBadges.appendChild(makeMemBadge(t('mem.tier.' + x.status, x.status), 'tier-' + String(x.status).toLowerCase()));
           rh.appendChild(rightBadges);
           row.appendChild(rh);
@@ -1488,7 +1572,12 @@
             titleEl.className = 'mem-item-title';
             titleEl.textContent = a.label;
             rh.appendChild(titleEl);
-            rh.appendChild(makeMemBadge(t('mem.anchor.nickname')));
+            const rightBadges = document.createElement('div');
+            rightBadges.className = 'mem-item-badges';
+            rightBadges.appendChild(makeMemBadge(t('mem.anchor.nickname')));
+            const pBadge = resolveParticipantBadge(a.participant, a.participantName, data);
+            rightBadges.appendChild(makeMemBadge(pBadge.text, pBadge.cls));
+            rh.appendChild(rightBadges);
             row.appendChild(rh);
             if (a.gloss) {
               const txt = document.createElement('div');
@@ -1512,6 +1601,8 @@
               t('mem.exp.status.' + a.outcomeStatus, a.outcomeStatus),
               'status-' + a.outcomeStatus
             ));
+            const pBadge = resolveParticipantBadge(a.participant, a.participantName, data);
+            leftBadges.appendChild(makeMemBadge(pBadge.text, pBadge.cls));
             rh.appendChild(leftBadges);
             if (a.resolvedWindowNo != null) {
               const winEl = document.createElement('span');
@@ -1598,7 +1689,18 @@
 
     function renderMemActiveTab() {
       const box = document.getElementById('memList');
-      if (!box || !memOverviewCache) return;
+      if (!box) return;
+      if (!memOverviewCache) {
+        // Phase 0A P2 收口：无 API 预览态切换子标签时保留预览提示而非空白
+        if (!api) {
+          box.textContent = '';
+          const p = document.createElement('div');
+          p.className = 'empty';
+          p.textContent = t('mem.preview');
+          box.appendChild(p);
+        }
+        return;
+      }
       box.textContent = '';
       if (memActiveSubtab === 'schemas') renderMemSchemas(box, memOverviewCache);
       else if (memActiveSubtab === 'commitments') renderMemCommitments(box, memOverviewCache);

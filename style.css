@@ -800,6 +800,10 @@ body.showlog #bubble { display: none !important; }
   display: flex; flex-direction: column; gap: 6px;
 }
 .mem-tier-filters { display: flex; flex-wrap: wrap; gap: 5px; }
+.mem-part-bar { padding: 6px 8px; }
+.mem-badge.part-owner { color: #dce3ff; background: rgba(122,140,255,.16); border-color: rgba(122,140,255,.32); }
+.mem-badge.part-shared { color: #d3e5df; background: rgba(102,187,160,.14); border-color: rgba(102,187,160,.3); }
+.mem-badge.part-visitor { color: #f3dfbe; background: rgba(235,179,95,.15); border-color: rgba(235,179,95,.32); }
 #panel .mem-tier-btn {
   min-height: 22px; padding: 1px 8px; font-size: var(--fs-xs); line-height: 1.3;
   color: var(--text-muted); background: rgba(255,255,255,.05);

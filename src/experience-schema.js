@@ -564,6 +564,24 @@ function checkMessageReference(messageId, msgMap, targetWindowNo = null, options
         sourceType: cleanSourceType
       };
     }
+    const isUntrustedUserOrigin = Boolean(
+      message.hadSandboxRead === true
+      || message.hadVision === true
+      || (message.payload && (message.payload.hadSandboxRead === true || message.payload.hadVision === true))
+      || message.epistemicOrigin === 'dream_artifact'
+      || message.epistemicOrigin === 'excursion_external'
+      || message.epistemicOrigin === 'sandbox_read'
+      || message.epistemicOrigin === 'sensory_vision'
+    );
+    if (cleanSourceType === 'USER' && isUntrustedUserOrigin) {
+      return {
+        ok: false,
+        reason: 'UNTRUSTED_ORIGIN_NOT_USER_EVIDENCE',
+        messageId: id,
+        role: message.role,
+        sourceType: cleanSourceType
+      };
+    }
     const comp = validateSourceTypeCompatibility(sourceType, message.role, true);
     if (!comp.valid) {
       return { ok: false, reason: comp.reason, messageId: id, role: message.role, sourceType: comp.sourceType };

@@ -13,6 +13,22 @@
 'use strict';
 
 const { checkMessageReference } = require('./experience-schema');
+const {
+  OWNER_PARTICIPANT,
+  SHARED_PARTICIPANT,
+  EPISTEMIC_ORIGINS,
+  UNTRUSTED_MEMORY_ORIGINS,
+  extractVisitorPeerId,
+  isVisitorParticipant,
+  normalizeParticipantKey,
+  normalizeEpistemicOrigin,
+  sanitizeParticipantName,
+  hasVisitorInMessages,
+  findVisitorDisplayName,
+  deriveParticipantFromMessage,
+  deriveEpistemicOrigin,
+  legacyParticipantFor
+} = require('./memory-participant');
 
 const ALLOWED_DOMAINS = Object.freeze([
   'shared_pattern',
@@ -24,6 +40,9 @@ const ALLOWED_DOMAIN_SET = new Set(ALLOWED_DOMAINS);
 const ALLOWED_STATUS_SET = new Set(['ACTIVE', 'SUPERSEDED', 'EXPIRED']);
 
 const MAX_ACTIVE_SCHEMAS = 12;
+const MAX_ACTIVE_SCHEMAS_SHARED = 6;
+const MAX_ACTIVE_SCHEMAS_PER_PARTICIPANT = 6;
+const MAX_ACTIVE_SCHEMAS_TOTAL = 24;
 const MAX_PROMPT_SCHEMAS = 8;
 const MAX_STATEMENT_CHARS = 80;
 const MAX_UPDATES_PER_WINDOW = 2;
@@ -79,10 +98,12 @@ function bigramJaccard(a, b) {
 /**
  * 归一化语义图式数组（兼容旧 archive 缺失与脏数据过滤，物理保留 SUPERSEDED / EXPIRED）。
  * @param {unknown} raw
+ * @param {{ transactiveMemory?: boolean }} [opts]
  * @returns {Array<object>}
  */
-function normalizeSchemas(raw) {
+function normalizeSchemas(raw, opts = {}) {
   if (!Array.isArray(raw)) return [];
+  const transactive = Boolean(opts && opts.transactiveMemory);
   const out = [];
   const seenIds = new Set();
   for (const item of raw) {
@@ -104,7 +125,8 @@ function normalizeSchemas(raw) {
     if (!id || seenIds.has(id)) continue;
     if (!ALLOWED_DOMAIN_SET.has(domain) || !statement || sourceWindows.length === 0 || createdWindow <= 0) continue;
     seenIds.add(id);
-    out.push({
+
+    const rec = {
       id,
       domain,
       statement,
@@ -114,7 +136,27 @@ function normalizeSchemas(raw) {
       createdWindow,
       lastAssimilatedWindow,
       assimilationCount
-    });
+    };
+
+    if (transactive) {
+      const participant = legacyParticipantFor('schemas', { domain, participant: item.participant });
+      rec.participant = participant;
+      const pName = isVisitorParticipant(participant) ? sanitizeParticipantName(item.participantName) : null;
+      if (pName) rec.participantName = pName;
+      const orig = normalizeEpistemicOrigin(item.epistemicOrigin);
+      if (orig) rec.epistemicOrigin = orig;
+    } else if (typeof item.participant === 'string') {
+      // 关态不给旧无字段条目补新键，但若磁盘已有合法归属元数据则原样保留防热切丢失
+      const preserved = normalizeParticipantKey(item.participant, { allowShared: true });
+      if (preserved) {
+        rec.participant = preserved;
+        const pName = isVisitorParticipant(preserved) ? sanitizeParticipantName(item.participantName) : null;
+        if (pName) rec.participantName = pName;
+      }
+      const orig = normalizeEpistemicOrigin(item.epistemicOrigin);
+      if (orig) rec.epistemicOrigin = orig;
+    }
+    out.push(rec);
   }
   return out;
 }
@@ -148,6 +190,94 @@ function nextSchemaId(list) {
   return 'sch-' + String(maxN + 1).padStart(6, '0');
 }
 
+function resolveSchemaOrderedMessages(mem, opts) {
+  if (opts && Array.isArray(opts.messages) && opts.messages.length > 0) return opts.messages;
+  if (opts && opts.msgMap && typeof opts.msgMap.values === 'function') return Array.from(opts.msgMap.values());
+  if (mem && mem.data && Array.isArray(mem.data.history)) return mem.data.history;
+  return [];
+}
+
+function resolveSchemaRefMessage(u, orderedMsgs, msgMap) {
+  if (!u || typeof u.messageId !== 'string' || !u.messageId.trim()) return null;
+  const mid = u.messageId.trim();
+  return (msgMap && typeof msgMap.get === 'function' ? msgMap.get(mid) : null)
+    || orderedMsgs.find((m) => m && m.messageId === mid)
+    || null;
+}
+
+function resolveSchemaProposeParticipant(u, domain, orderedMsgs, msgMap) {
+  // 若带 messageId 且能解析到真实消息：优先以真实消息 sender 为单一权威基准（Anti-Spoofing）
+  if (typeof u.messageId === 'string' && u.messageId.trim()) {
+    const mid = u.messageId.trim();
+    const refMsg = (msgMap && typeof msgMap.get === 'function' ? msgMap.get(mid) : null)
+      || orderedMsgs.find((m) => m && m.messageId === mid)
+      || null;
+    if (!refMsg) {
+      return { ok: false, participant: null, participantName: null };
+    }
+    const derived = deriveParticipantFromMessage(refMsg, orderedMsgs, {
+      allowShared: true,
+      requestedParticipant: u.participant,
+      requestedParticipantName: u.participantName
+    });
+    if (!derived.ok) return { ok: false, participant: null, participantName: null };
+    // world_context 若由主人普通对话触发且未显式指定具体参与者，默认归 shared
+    if (domain === 'world_context' && derived.participant === OWNER_PARTICIPANT && u.participant === undefined) {
+      return { ok: true, participant: SHARED_PARTICIPANT, participantName: null };
+    }
+    return derived;
+  }
+
+  // 未带 messageId 时，若显式指定 participant 须通过合法性与本窗访客出场核验
+  if (u.participant !== undefined && u.participant !== null && u.participant !== '') {
+    const key = normalizeParticipantKey(u.participant, { allowShared: true });
+    if (!key) return { ok: false, participant: null, participantName: null };
+    const peerId = extractVisitorPeerId(key);
+    if (peerId) {
+      if (!hasVisitorInMessages(peerId, orderedMsgs)) {
+        return { ok: false, participant: null, participantName: null };
+      }
+      const pName = findVisitorDisplayName(peerId, orderedMsgs)
+        || sanitizeParticipantName(u.participantName)
+        || peerId;
+      return { ok: true, participant: key, participantName: pName };
+    }
+    return { ok: true, participant: key, participantName: null };
+  }
+
+  return {
+    ok: true,
+    participant: domain === 'world_context' ? SHARED_PARTICIPANT : OWNER_PARTICIPANT,
+    participantName: null
+  };
+}
+
+function resolveSchemaIncomingParticipant(u, orderedMsgs, msgMap) {
+  if (typeof u.messageId === 'string' && u.messageId.trim()) {
+    const mid = u.messageId.trim();
+    const refMsg = (msgMap && typeof msgMap.get === 'function' ? msgMap.get(mid) : null)
+      || orderedMsgs.find((m) => m && m.messageId === mid)
+      || null;
+    if (!refMsg) return { ok: false, participant: null };
+    const derived = deriveParticipantFromMessage(refMsg, orderedMsgs, {
+      allowShared: true,
+      requestedParticipant: u.participant,
+      requestedParticipantName: u.participantName
+    });
+    return derived.ok ? { ok: true, participant: derived.participant } : { ok: false, participant: null };
+  }
+  if (u.participant !== undefined && u.participant !== null && u.participant !== '') {
+    const key = normalizeParticipantKey(u.participant, { allowShared: true });
+    if (!key) return { ok: false, participant: null };
+    const peerId = extractVisitorPeerId(key);
+    if (peerId && !hasVisitorInMessages(peerId, orderedMsgs)) {
+      return { ok: false, participant: null };
+    }
+    return { ok: true, participant: key };
+  }
+  return { ok: true, participant: null };
+}
+
 /**
  * 在关窗结算阶段应用图式提案、跨窗同化、PE 门控再巩固、星形胶质资格迹 TTL 与容量上限。
  */
@@ -165,8 +295,12 @@ function applySchemaUpdates(mem, updates, closedWindowNo, opts = {}) {
   const winNo = Number.isInteger(closedWindowNo) && closedWindowNo > 0
     ? closedWindowNo
     : (Number.isInteger(mem.data.windowNo) && mem.data.windowNo > 0 ? mem.data.windowNo : 1);
+  const transactive = opts.transactiveMemoryEnabled !== undefined
+    ? Boolean(opts.transactiveMemoryEnabled)
+    : Boolean(mem && mem.transactiveMemoryEnabled);
+  const orderedMsgs = transactive ? resolveSchemaOrderedMessages(mem, opts) : [];
 
-  const list = normalizeSchemas(mem.data.schemas);
+  const list = normalizeSchemas(mem.data.schemas, { transactiveMemory: transactive });
   const validWindows = new Set([winNo]);
   for (const w of (Array.isArray(mem.data.windows) ? mem.data.windows : [])) {
     if (w && Number.isInteger(w.no) && w.no > 0) validWindows.add(w.no);
@@ -202,9 +336,35 @@ function applySchemaUpdates(mem, updates, closedWindowNo, opts = {}) {
         rejected++;
         continue;
       }
-      const dupSameWin = list.some((s) => s.status === 'ACTIVE' && s.createdWindow === winNo && s.domain === domain && s.statement === statement);
+      let nextParticipant = null;
+      let nextParticipantName = null;
+      let nextOrigin = null;
+      if (transactive) {
+        const pRes = resolveSchemaProposeParticipant(u, domain, orderedMsgs, opts.msgMap);
+        if (!pRes.ok) {
+          rejected++;
+          continue;
+        }
+        const refMsg = resolveSchemaRefMessage(u, orderedMsgs, opts.msgMap);
+        nextOrigin = deriveEpistemicOrigin(refMsg, orderedMsgs, { epistemicOrigin: u.epistemicOrigin });
+        if (UNTRUSTED_MEMORY_ORIGINS.has(nextOrigin)) {
+          rejected++;
+          continue;
+        }
+        if (nextOrigin === EPISTEMIC_ORIGINS.SENSORY_VISION && domain !== 'world_context') {
+          rejected++;
+          continue;
+        }
+        nextParticipant = pRes.participant;
+        nextParticipantName = pRes.participantName;
+      }
+      const dupSameWin = list.some((s) => s.status === 'ACTIVE'
+        && s.createdWindow === winNo
+        && s.domain === domain
+        && s.statement === statement
+        && (!transactive || s.participant === nextParticipant));
       if (dupSameWin) continue;
-      list.push({
+      const created = {
         id: nextSchemaId(list),
         domain,
         statement,
@@ -213,8 +373,12 @@ function applySchemaUpdates(mem, updates, closedWindowNo, opts = {}) {
         supersedes: null,
         createdWindow: winNo,
         lastAssimilatedWindow: winNo,
-        assimilationCount: 1
-      });
+        assimilationCount: 1,
+        ...(transactive ? { participant: nextParticipant } : {}),
+        ...(transactive && nextParticipantName ? { participantName: nextParticipantName } : {}),
+        ...(transactive && nextOrigin ? { epistemicOrigin: nextOrigin } : {})
+      };
+      list.push(created);
       applied++;
       continue;
     }
@@ -229,6 +393,36 @@ function applySchemaUpdates(mem, updates, closedWindowNo, opts = {}) {
       if (domain && !ALLOWED_DOMAIN_SET.has(domain)) {
         rejected++;
         continue;
+      }
+      if (transactive) {
+        const inc = resolveSchemaIncomingParticipant(u, orderedMsgs, opts.msgMap);
+        if (!inc.ok) {
+          rejected++;
+          continue;
+        }
+        const refMsg = resolveSchemaRefMessage(u, orderedMsgs, opts.msgMap);
+        const incOrigin = deriveEpistemicOrigin(refMsg, orderedMsgs, { epistemicOrigin: u.epistemicOrigin });
+        if (UNTRUSTED_MEMORY_ORIGINS.has(incOrigin)) {
+          rejected++;
+          continue;
+        }
+        if (incOrigin === EPISTEMIC_ORIGINS.SENSORY_VISION && target.domain !== 'world_context') {
+          rejected++;
+          continue;
+        }
+        const targetPart = target.participant || legacyParticipantFor('schemas', target);
+        // 跨主体拦截：
+        // - 目标为 'shared'（如 world_context）时与 revise 对齐：放行 owner / shared / 未显式切桶证据，拒收访客直接同化；
+        // - 目标为具体参与者桶（owner / visitor:<peerId>）时严禁跨主体 assimilate。
+        if (targetPart === SHARED_PARTICIPANT) {
+          if (inc.participant !== null && isVisitorParticipant(inc.participant)) {
+            rejected++;
+            continue;
+          }
+        } else if (inc.participant !== null && inc.participant !== targetPart) {
+          rejected++;
+          continue;
+        }
       }
       if (target.lastAssimilatedWindow !== winNo) {
         target.assimilationCount += 1;
@@ -261,6 +455,57 @@ function applySchemaUpdates(mem, updates, closedWindowNo, opts = {}) {
         rejected++;
         continue;
       }
+
+      let targetPart = null;
+      let targetPartName = null;
+      let separationPart = null;
+      let separationPartName = null;
+      let conflictOrigin = null;
+      if (transactive) {
+        targetPart = target.participant || legacyParticipantFor('schemas', target);
+        targetPartName = isVisitorParticipant(targetPart) ? sanitizeParticipantName(target.participantName) : null;
+        const conflictMsg = (opts.msgMap && typeof opts.msgMap.get === 'function' ? opts.msgMap.get(msgCheck.messageId) : null)
+          || orderedMsgs.find((m) => m && m.messageId === msgCheck.messageId)
+          || null;
+        conflictOrigin = deriveEpistemicOrigin(conflictMsg, orderedMsgs, { epistemicOrigin: u.epistemicOrigin });
+        if (UNTRUSTED_MEMORY_ORIGINS.has(conflictOrigin)) {
+          rejected++;
+          continue;
+        }
+        if (conflictOrigin === EPISTEMIC_ORIGINS.SENSORY_VISION && nextDomain !== 'world_context') {
+          rejected++;
+          continue;
+        }
+        const conflictDerived = deriveParticipantFromMessage(conflictMsg, orderedMsgs, { allowShared: false });
+        if (!conflictDerived.ok) {
+          rejected++;
+          continue;
+        }
+        // 目标为 'shared' 时允许 'owner' 证据修订；目标为具体参与者桶时，conflictMessageId 归属必须与目标一致
+        if (targetPart === SHARED_PARTICIPANT) {
+          if (conflictDerived.participant !== OWNER_PARTICIPANT) {
+            rejected++;
+            continue;
+          }
+          separationPart = nextDomain === 'world_context' ? SHARED_PARTICIPANT : OWNER_PARTICIPANT;
+          separationPartName = null;
+        } else {
+          if (conflictDerived.participant !== targetPart) {
+            rejected++;
+            continue;
+          }
+          if (u.participant !== undefined && u.participant !== null && u.participant !== '') {
+            const reqKey = normalizeParticipantKey(u.participant, { allowShared: true });
+            if (!reqKey || reqKey !== targetPart) {
+              rejected++;
+              continue;
+            }
+          }
+          separationPart = targetPart;
+          separationPartName = targetPartName || conflictDerived.participantName || null;
+        }
+      }
+
       // 幂等守卫：同一窗口内避免崩溃收尾重复修订同一条旧图式
       const alreadyRevisedHere = list.some((s) => s.supersedes === target.id && s.createdWindow === winNo);
       if (alreadyRevisedHere) continue;
@@ -301,7 +546,10 @@ function applySchemaUpdates(mem, updates, closedWindowNo, opts = {}) {
           supersedes: target.id,
           createdWindow: winNo,
           lastAssimilatedWindow: winNo,
-          assimilationCount: Math.max(2, target.assimilationCount)
+          assimilationCount: Math.max(2, target.assimilationCount),
+          ...(transactive ? { participant: targetPart } : {}),
+          ...(transactive && targetPartName ? { participantName: targetPartName } : {}),
+          ...(transactive && conflictOrigin ? { epistemicOrigin: conflictOrigin } : {})
         };
         list.push(created);
         revisedNewIdsThisWindow.add(created.id);
@@ -321,7 +569,7 @@ function applySchemaUpdates(mem, updates, closedWindowNo, opts = {}) {
           });
         }
       } else {
-        // PE > 0.85：模式分离（Pattern Separation）——保留旧图式 ACTIVE，独立新建草案
+        // PE > 0.85：模式分离（Pattern Separation）——保留旧图式 ACTIVE，独立新建草案（不漏写 participant 归属）
         list.push({
           id: nextSchemaId(list),
           domain: nextDomain,
@@ -331,7 +579,10 @@ function applySchemaUpdates(mem, updates, closedWindowNo, opts = {}) {
           supersedes: null,
           createdWindow: winNo,
           lastAssimilatedWindow: winNo,
-          assimilationCount: 1
+          assimilationCount: 1,
+          ...(transactive ? { participant: separationPart } : {}),
+          ...(transactive && separationPartName ? { participantName: separationPartName } : {}),
+          ...(transactive && conflictOrigin ? { epistemicOrigin: conflictOrigin } : {})
         });
         applied++;
       }
@@ -350,22 +601,73 @@ function applySchemaUpdates(mem, updates, closedWindowNo, opts = {}) {
     }
   }
 
-  // 活跃图式容量控制：超 12 条时按 assimilationCount 升序 → lastAssimilatedWindow 升序 → id 升序淘汰为 SUPERSEDED
-  // R4：排除当窗新建草案（createdWindow === winNo），防止满配额时新草案刚写就被秒淘汰；
-  // 若极端情况下当窗新建导致 demotable 不足，暂超配额保留当窗草案属刻意的优雅降级，待后续关窗再收敛。
-  const activeList = list.filter((s) => s.status === 'ACTIVE');
-  if (activeList.length > MAX_ACTIVE_SCHEMAS) {
-    const demotable = activeList.filter((s) => s.createdWindow !== winNo);
-    const sorted = demotable.slice().sort((a, b) => {
-      if (a.assimilationCount !== b.assimilationCount) return a.assimilationCount - b.assimilationCount;
-      if (a.lastAssimilatedWindow !== b.lastAssimilatedWindow) return a.lastAssimilatedWindow - b.lastAssimilatedWindow;
-      return a.id.localeCompare(b.id);
-    });
-    const toDemote = Math.min(sorted.length, activeList.length - MAX_ACTIVE_SCHEMAS);
-    for (let i = 0; i < toDemote; i++) {
-      sorted[i].status = 'SUPERSEDED';
-      for (const sw of sorted[i].sourceWindows) {
-        if (sw !== winNo) supersededWindowsSet.add(sw);
+  // 活跃图式容量控制：
+  // - 单中心默认态：超 MAX_ACTIVE_SCHEMAS (12) 淘汰为 SUPERSEDED；
+  // - v3.1 多主体分桶态：shared 桶上限 6、每个 participant 独立桶上限 6（仅同桶淘汰）、全局活跃软顶 24；
+  // R4：所有淘汰路径均排除当窗新建草案（createdWindow === winNo），防止满配额时新草案刚写就被秒淘汰。
+  const sortForDemotion = (arr) => arr.slice().sort((a, b) => {
+    if (a.assimilationCount !== b.assimilationCount) return a.assimilationCount - b.assimilationCount;
+    if (a.lastAssimilatedWindow !== b.lastAssimilatedWindow) return a.lastAssimilatedWindow - b.lastAssimilatedWindow;
+    return a.id.localeCompare(b.id);
+  });
+
+  if (!transactive) {
+    const activeList = list.filter((s) => s.status === 'ACTIVE');
+    if (activeList.length > MAX_ACTIVE_SCHEMAS) {
+      const demotable = sortForDemotion(activeList.filter((s) => s.createdWindow !== winNo));
+      const toDemote = Math.min(demotable.length, activeList.length - MAX_ACTIVE_SCHEMAS);
+      for (let i = 0; i < toDemote; i++) {
+        demotable[i].status = 'SUPERSEDED';
+        for (const sw of demotable[i].sourceWindows) {
+          if (sw !== winNo) supersededWindowsSet.add(sw);
+        }
+      }
+    }
+  } else {
+    const byBucket = new Map();
+    for (const s of list) {
+      if (s.status !== 'ACTIVE') continue;
+      const p = s.participant || legacyParticipantFor('schemas', s);
+      if (!byBucket.has(p)) byBucket.set(p, []);
+      byBucket.get(p).push(s);
+    }
+    for (const [p, bucket] of byBucket.entries()) {
+      const cap = p === SHARED_PARTICIPANT ? MAX_ACTIVE_SCHEMAS_SHARED : MAX_ACTIVE_SCHEMAS_PER_PARTICIPANT;
+      if (bucket.length > cap) {
+        const demotable = sortForDemotion(bucket.filter((s) => s.createdWindow !== winNo));
+        const toDemote = Math.min(demotable.length, bucket.length - cap);
+        for (let i = 0; i < toDemote; i++) {
+          demotable[i].status = 'SUPERSEDED';
+          for (const sw of demotable[i].sourceWindows) {
+            if (sw !== winNo) supersededWindowsSet.add(sw);
+          }
+        }
+      }
+    }
+    // 全局活跃软顶 24：优先在非 owner / 非 shared 访客桶内收敛，保护 owner 与 shared 既有配额
+    let remainingActive = list.filter((s) => s.status === 'ACTIVE');
+    if (remainingActive.length > MAX_ACTIVE_SCHEMAS_TOTAL) {
+      const visitorDemotable = sortForDemotion(
+        remainingActive.filter((s) => s.createdWindow !== winNo && s.participant !== OWNER_PARTICIPANT && s.participant !== SHARED_PARTICIPANT)
+      );
+      let excess = remainingActive.length - MAX_ACTIVE_SCHEMAS_TOTAL;
+      for (let i = 0; i < visitorDemotable.length && excess > 0; i++) {
+        visitorDemotable[i].status = 'SUPERSEDED';
+        for (const sw of visitorDemotable[i].sourceWindows) {
+          if (sw !== winNo) supersededWindowsSet.add(sw);
+        }
+        excess--;
+      }
+      if (excess > 0) {
+        remainingActive = list.filter((s) => s.status === 'ACTIVE');
+        const fallbackDemotable = sortForDemotion(remainingActive.filter((s) => s.createdWindow !== winNo));
+        for (let i = 0; i < fallbackDemotable.length && excess > 0; i++) {
+          fallbackDemotable[i].status = 'SUPERSEDED';
+          for (const sw of fallbackDemotable[i].sourceWindows) {
+            if (sw !== winNo) supersededWindowsSet.add(sw);
+          }
+          excess--;
+        }
       }
     }
   }
@@ -397,21 +699,33 @@ function applySchemaUpdates(mem, updates, closedWindowNo, opts = {}) {
 }
 
 /**
- * 格式化进 systemText() 的语义图式块：
- * 仅允许 status === 'ACTIVE' && assimilationCount >= 2（Top-8），严禁输出任何内部标量或 ID。
+ * 格式化语义图式块（支持单中心全量 Top-8 或 v3.1 按 participantFilter 分流）：
+ * 仅允许 status === 'ACTIVE' && assimilationCount >= 2，严禁输出任何内部标量、participant 键或 ID。
+ * @param {Array<object>} schemas
+ * @param {{ participantFilter?: string, maxItems?: number, heading?: string }} [opts]
  */
-function formatSchemasBlock(schemas) {
-  const list = normalizeSchemas(schemas)
-    .filter((s) => s.status === 'ACTIVE' && s.assimilationCount >= 2)
+function formatSchemasBlock(schemas, opts = {}) {
+  const filterRaw = opts && typeof opts.participantFilter === 'string' ? opts.participantFilter.trim() : '';
+  const hasFilter = Boolean(filterRaw);
+  const filterKey = hasFilter ? normalizeParticipantKey(filterRaw, { allowShared: true }) : null;
+  if (hasFilter && !filterKey) return '';
+  const cap = (opts && Number.isInteger(opts.maxItems) && opts.maxItems > 0)
+    ? opts.maxItems
+    : MAX_PROMPT_SCHEMAS;
+
+  const list = normalizeSchemas(schemas, { transactiveMemory: hasFilter })
+    .filter((s) => s.status === 'ACTIVE' && s.assimilationCount >= 2 && (!hasFilter || s.participant === filterKey))
     .sort((a, b) => {
       if (b.assimilationCount !== a.assimilationCount) return b.assimilationCount - a.assimilationCount;
       if (b.lastAssimilatedWindow !== a.lastAssimilatedWindow) return b.lastAssimilatedWindow - a.lastAssimilatedWindow;
       return a.id.localeCompare(b.id);
     })
-    .slice(0, MAX_PROMPT_SCHEMAS);
+    .slice(0, cap);
   if (!list.length) return '';
-  return '【长期沉淀的规律印象】（跨多段经历验证的稳定规律，仅作背景参考，绝不覆盖当轮事实）\n'
-    + list.map((s) => '- ' + s.statement).join('\n');
+  const heading = (opts && typeof opts.heading === 'string' && opts.heading.trim())
+    ? opts.heading.trim()
+    : '【长期沉淀的规律印象】（跨多段经历验证的稳定规律，仅作背景参考，绝不覆盖当轮事实）';
+  return heading + '\n' + list.map((s) => '- ' + s.statement).join('\n');
 }
 
 /**
@@ -431,6 +745,9 @@ function formatSchemasForSummaryPrompt(schemas) {
 module.exports = {
   ALLOWED_DOMAINS,
   MAX_ACTIVE_SCHEMAS,
+  MAX_ACTIVE_SCHEMAS_SHARED,
+  MAX_ACTIVE_SCHEMAS_PER_PARTICIPANT,
+  MAX_ACTIVE_SCHEMAS_TOTAL,
   MAX_PROMPT_SCHEMAS,
   MAX_STATEMENT_CHARS,
   MAX_UPDATES_PER_WINDOW,

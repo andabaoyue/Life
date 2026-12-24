@@ -34,6 +34,17 @@ function formatSummarySpeaker(m) {
 }
 
 /**
+ * v3.1 Batch 3：关窗总结对话稿的客观渠道后缀标注（纯函数；不动 formatSummarySpeaker 返回值，常规消息返回空串）。
+ */
+function formatSummaryChannelTag(m) {
+  if (!m || typeof m !== 'object') return '';
+  const tags = [];
+  if (m.hadVision === true) tags.push('[含当轮屏幕视觉切片]');
+  if (m.hadSandboxRead === true) tags.push('[含当轮沙盒外部读入文本]');
+  return tags.join('');
+}
+
+/**
  * 纯辅助函数：计算单窗认知张力与唤醒方差（正常关窗分支与崩溃恢复分支同源共用，零漂移）。
  * 计算异常时安全降级为 { lastWindowTension: 0, windowArousalVariance: null }，绝不阻塞关窗。
  */
@@ -190,22 +201,29 @@ class WindowClosingPipeline {
           let safeSuperseded = [];
           if (b.memory.semanticSchemasEnabled && p.windowSynthesis && Array.isArray(p.windowSynthesis.schemaUpdates)) {
             const recoveryMsgMap = new Map();
+            const recoveryOrderedMessages = [];
             for (const evt of (Array.isArray(p.events) ? p.events : [])) {
               if (evt && evt.messageId) {
                 const evtSender = evt.payload && evt.payload.sender;
-                recoveryMsgMap.set(evt.messageId, {
+                const recMsg = {
                   messageId: evt.messageId,
                   windowNo: Number.isInteger(evt.windowNo) ? evt.windowNo : snap.windowNo,
                   role: evt.source || 'user',
                   synthetic: false,
                   bridge: false,
-                  ...(evtSender && evtSender.kind === 'visitor' ? { sender: evtSender } : {})
-                });
+                  ...(evtSender && evtSender.kind === 'visitor' ? { sender: evtSender } : {}),
+                  ...(evt.payload && evt.payload.hadVision === true ? { hadVision: true } : {}),
+                  ...(evt.payload && evt.payload.hadSandboxRead === true ? { hadSandboxRead: true } : {})
+                };
+                recoveryMsgMap.set(evt.messageId, recMsg);
+                recoveryOrderedMessages.push(recMsg);
               }
             }
             const schemaRes = schemaStore.applySchemaUpdates(b.memory, p.windowSynthesis.schemaUpdates, snap.windowNo, {
               msgMap: recoveryMsgMap,
+              messages: recoveryOrderedMessages.length > 0 ? recoveryOrderedMessages : (snap.activeItems || []),
               peReconsolidationEnabled: b.memory.isPeReconsolidationActive,
+              transactiveMemoryEnabled: b.memory.transactiveMemoryEnabled,
               experiencesArchive: b.experiencesArchive
             });
             const protectedWins = new Set(schemaRes.activeReferencedWindowNos || []);
@@ -303,9 +321,10 @@ class WindowClosingPipeline {
 
     const dialogue = activeItems.map(m => {
       const speaker = formatSummarySpeaker(m);
+      const channelTag = formatSummaryChannelTag(m);
       const idPrefix = m.messageId ? `[${m.messageId}] ` : '';
       const roundPrefix = m.roundNo ? `[第${m.roundNo}轮] ` : '';
-      return `${idPrefix}${roundPrefix}${speaker}：` + b.memory.cleanContentForSummary(m.content);
+      return `${idPrefix}${roundPrefix}${speaker}${channelTag}：` + b.memory.cleanContentForSummary(m.content);
     }).join('\n');
 
     const summaryMaxTokens = (opts && opts.maxTokens) || b.cfg.summaryMaxTokens || 10000;
@@ -421,6 +440,8 @@ class WindowClosingPipeline {
             ...(m.sender.actorKind ? { actorKind: m.sender.actorKind } : {})
           };
         }
+        if (m.hadVision === true) evtPayload.hadVision = true;
+        if (m.hadSandboxRead === true) evtPayload.hadSandboxRead = true;
         const evt = createEvent({
           eventId,
           type: 'message',
@@ -772,7 +793,9 @@ class WindowClosingPipeline {
           const selfLedgerOppositionCount = (verifiedEvidence || []).filter((e) => e && Number(e.direction) < 0).length;
           const schemaRes = schemaStore.applySchemaUpdates(b.memory, syn.schemaUpdates, snap.windowNo, {
             msgMap,
+            messages: (snap && Array.isArray(snap.activeItems)) ? snap.activeItems : [],
             peReconsolidationEnabled: b.memory.isPeReconsolidationActive,
+            transactiveMemoryEnabled: b.memory.transactiveMemoryEnabled,
             brokenExpectationCount,
             windowTension: lastWindowTension,
             selfLedgerOppositionCount,
@@ -1041,6 +1064,9 @@ class WindowClosingPipeline {
       }
       if (typeof b.memory.setInterferenceSuppressionEnabled === 'function') {
         b.memory.setInterferenceSuppressionEnabled(Boolean(b.currentWindowSnapshot.modules?.interferenceSuppression));
+      }
+      if (typeof b.memory.setTransactiveMemoryEnabled === 'function') {
+        b.memory.setTransactiveMemoryEnabled(Boolean(b.currentWindowSnapshot.modules?.transactiveMemory));
       }
     }
   }
@@ -1352,4 +1378,4 @@ class WindowClosingPipeline {
   }
 }
 
-module.exports = { WindowClosingPipeline, summarySegmentPlan, formatSummarySpeaker, computeWindowTensionMetrics };
+module.exports = { WindowClosingPipeline, summarySegmentPlan, formatSummarySpeaker, formatSummaryChannelTag, computeWindowTensionMetrics };

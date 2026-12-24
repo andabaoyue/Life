@@ -208,7 +208,7 @@ function check(name, cond, extra) {
       keepTailMessages: 2,
       selfGrowthEnabled: false,
       experimentMode: 'experimental',
-      experimentModules: { ...DEFAULTS.experimentModules, sleepConsolidation: false, relationalAnchor: true }
+      experimentModules: { ...DEFAULTS.experimentModules, sleepConsolidation: false, relationalAnchor: true, transactiveMemory: false }
     });
 
     // 预置 window 1 立下的约定和称呼（权重 1.2，待 window 2 再提及升到 1.4+）

@@ -107,7 +107,8 @@ const DEFAULT_EXPERIMENT_MODULES = Object.freeze({
   hippocampalIndexing: false,
   semanticSchemas: false,
   peReconsolidation: false,
-  interferenceSuppression: false
+  interferenceSuppression: false,
+  transactiveMemory: false
 });
 
 module.exports = {

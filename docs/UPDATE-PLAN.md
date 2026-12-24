@@ -1,17 +1,17 @@
 # Life（初澜）统一更新计划（唯一权威路线）
 
-> **更新时间**：2026-12-22（`v3.0` 已落地，下阶段焦点切换至 **`v3.1` 多主体交互记忆归属 + 源监控**）
+> **更新时间**：2026-12-24（`v3.1` 多主体交互记忆归属 + 记忆层源监控已分 3 批落地并默认通电，下阶段焦点切换至 **`v3.x` Phase 2 受控出站底座**）
 > **定位**：本项目**唯一权威的「未完成且计划推进」总控路线**，取代此前分散的历史清单（原 `PENDING-TASKS.md` 与 `ROADMAP-AND-PUBLIC-RELEASE-PLAN.md` 已原貌归档至 `docs/archive/`）。
-> **实测数据锚点（2026-12-22 只读采集）**：第 **14** 窗进行中（`5 / 100` 轮，`totalTurns = 1100`，累计自然关窗 `13` 窗）；M1–M5 通电后有效样本 `6–7` 窗（`indexCues` 覆盖 `W8–W13` 6 窗 / `concepts = 34`），`hop2Associative.eventCount = 3`；用户已显式拍板提前解锁并完成 `v3.0`（Batch 0 崩溃恢复幂等修复 + Batch 1 A1/A3/B1/B2 校准）。
+> **实测数据锚点（2026-12-24 只读采集）**：第 **16** 窗进行中（累计自然关窗 `15` 窗，`v3.0` 上线后稳跑 W14–W15）；M2 `indexCues` 覆盖 `W8–W15` 连续 `8` 窗 / `44` 概念（`emptyArray = 0`），`hop2Associative` `6` 次事件 / `9` 次命中；M3 `schemas` 活跃 `7` 条（入视野 `3`、单窗草案 `4`）；访客归档 `502` 条（`acha: 332`、`beihe: 129`、`hajimi: 41`），USER 证据违规 `0` 条；`v2.3` 代谢样本 `10 / 30`（`mood: 9 / 30`，`gapCount = 0`）。
 > **已完成全史**：见 [`docs/COMPLETED-HISTORY.md`](COMPLETED-HISTORY.md)；逐版明细见 [`CHANGELOG.md`](../CHANGELOG.md) 与 [`docs/VERSION-HISTORY.md`](VERSION-HISTORY.md)。
 
 ---
 
 ## 一、总控节奏与当前焦点
 
-- **`v3.0` 已于 2026-12-22 完成落地**（Batch 0 崩溃恢复幂等防双算 + Batch 1 A1/A3/B1/B2 校准；B3 / B2 Pass A 建边 / 多版本情绪标签按实测裁剪或延后，M1–M5 既有常量保持不动）；
-- **当前核心推进焦点**：**`v3.1` 多主体交互记忆归属 + 记忆层源监控（先建免疫系统）**；
-- **演进硬顺序**：~~`v3.0` 记忆二期校准（已落地）~~ → **`v3.1` 多主体记忆与源监控（当前焦点）** → **`v3.x` Phase 2 受控出站底座（原生本地只读 + 原生 Tool Calling + 异步 MCP Client）** → **`v3.x` Phase 3 外勤工作台侧边栏**（同时继续自然积累 `v2.3` Batch 3 的 30 窗代谢样本）。
+- **`v3.0` 已于 2026-12-22 完成落地**（Batch 0 崩溃恢复幂等防双算 + Batch 1 A1/A3/B1/B2 校准）；**`v3.1` 已于 2026-12-24 完成落地**（Batch 1 四子存储分主体归属与分桶配额 + Batch 2 静动双层投影与访客轻量重逢行 + Batch 3 `epistemicOrigin` 跨窗防投毒与设置页按对象筛选，`transactiveMemory` 默认通电）；
+- **当前核心推进焦点**：**`v3.x` Phase 2 受控出站底座（待 `v3.1` 免疫系统真机稳跑观察后分 2A/2B/2C 推进）**；
+- **演进硬顺序**：~~`v3.0` 记忆二期校准（已落地）~~ → ~~`v3.1` 多主体记忆与源监控（已落地）~~ → **`v3.x` Phase 2 受控出站底座（原生本地只读 + 原生 Tool Calling + 异步 MCP Client）** → **`v3.x` Phase 3 外勤工作台侧边栏**（同时继续自然积累 `v2.3` Batch 3 的 30 窗代谢样本与 `v3.2` 分主体 `expectations` 跨窗样本）。
 
 ---
 
@@ -35,12 +35,11 @@
   - **Batch 1**：落地 A1 纯消息 `t` 口径事件边界分割、A3 有界工程启发 `slowTrace`、B1 对数阻尼与 `0.08 / 0.10` 双端同源校准（含热切与冷启动防旧快照覆写）、B2 睡眠新旧双 pass 分名额零建边（`test/v30-memory-phase2.test.js`，26 项）；按实测裁剪 B3 / B2 Pass A 建边 / 多版本情绪标签，M1–M5 既有常量保持不动。
 - **私库详案**：`docs/agent/plans/PLAN-v3.0-memory-phase2.md`、`docs/agent/plans/PLAN-v3.0-execution.md`。
 
-### 1.2 🎯 `v3.1` 多主体交互记忆归属 + 记忆层源监控（当前焦点，`v3.x` Phase 1：先建免疫系统）
-- **解锁前置**：`v3.0` 已落地，可进入施工准备与真机稳定性观察。
-- **已锁定口径**（2026-12-15 终版拍板）：
-  - **对象平等分桶**：`expectations` / `relationalAnchors` / `schemas` / `lexicon` 引入 `'owner' | 'visitor:<peerId>' | 'shared'` 独立分桶配额（彻底解决当前 `expectations` `10/10` 满载跨主体挤出；旧档无 `participant` 的非 `world_context` 图式统一归 `'owner'`；`expectations` 全部归具体参与者不留 `shared`）；
-  - **护缓存防泄露静动双层投影**：共享主干留 `systemText()` 窗内逐字节恒等，参与者专属条目按当前发言人瞬时投影进当轮尾部 `dynamicBody`；访客重逢感复用 `visitors.json` 的 `lastSeenAt` 做轻量重逢行（不拆 `AllostasisPrior`）；
-  - **记忆层源监控（`epistemicOrigin`）**：在既有 5 枚举基础上纳入 `excursion_external`，代码级硬拦截外部文本/访客转述污染 `owner` 事实或冒充 `SelfLedger` 证据；同步给设置页「我的记忆」增加按对象筛选。
+### 1.2 ✅ `v3.1` 多主体交互记忆归属 + 记忆层源监控（已于 2026-12-24 落地，`v3.x` Phase 1 免疫系统就位）
+- **实测落地摘要**：按三批独立验收落地并默认通电 `DEFAULTS.experimentModules.transactiveMemory = true`（`baseline` 强制 `false`）：
+  - **Batch 1**：新建 `src/memory-participant.js`，四子存储引入 `participant` 归属、分桶保底配额（`expectations` 每主体 6、最多 12 桶、无 `shared`；`schemas` 6/6/24；`relationalAnchors` 每主体 2+3 防撞 ID 与重启零截断；`lexicon` 分桶）与 `PLAN-v3.x §七` 旧档只读兼容（`test/v31-transactive-memory-data.test.js`，16 项）；
+  - **Batch 2**：静动双层投影（`systemText()` 仅留 `shared` 图式 Top 4 与词库 Top 3，窗内跨发言人逐字节恒等且 `wardrobe` 恒在末尾；`formatParticipantTailContext` 经 `dynamicBody` 按当前发言人瞬时投影且非法值 fail-closed）+ 方案 B 访客 `>= 6h` 轻量重逢行（`test/v31-transactive-projection.test.js`，14 项）；
+  - **Batch 3**：落地 6 枚举 `epistemicOrigin`（含 `excursion_external`）跨窗防投毒硬拦截（覆盖 `expectations`/`schemas`/`lexicon`/`experience-schema` 与 `brain.js` 零消费布尔元标 + `formatSummaryChannelTag`）、设置页「我的记忆」只读按对象筛选及 Phase 0A P2 收口（`test/v31-source-monitoring.test.js`，16 项）。
 - **私库详案**：`docs/agent/plans/PLAN-v3.1-transactive-memory-and-source-monitoring.md`、`docs/agent/plans/PLAN-v3.x-capability-expansion-and-memory-evolution.md` §二。
 
 ### 1.3 `v3.2` 前瞻性记忆升级
@@ -48,7 +47,7 @@
 - **核心交付**：直接扩展 `src/memory-expectations.js`（严禁另起炉灶）——过期自动转 `moot` 防占槽 + 话题线索/近似时间窗命中时经 `dynamicBody` 温和浮现（与偶发回忆/2 跳共享防洪互斥，严守不做闹钟/日程提醒助手）。
 
 ### 1.4 `v2.3` Batch 3（主体性跨窗代谢耦合）
-- **解锁门禁**：`metabolicTrend.sampleCount >= 30`（当前 `5 / 30`）、`moodWarmthInjection.count >= 30`（当前 `4 / 30`）、C0–C4 五条判据全过 + 书面结论拍板 + `moodTone` 进不进关窗骨架二次拍板。
+- **解锁门禁**：`metabolicTrend.sampleCount >= 30`（当前 `10 / 30`）、`moodWarmthInjection.count >= 30`（当前 `9 / 30`）、C0–C4 五条判据全过 + 书面结论拍板 + `moodTone` 进不进关窗骨架二次拍板。
 - **核心交付**：仅在内态呈现有效波动并通过三联门禁（`formatPerception()` 逐字不变、`systemText()` 逐字节不变等）后，评估窗口级聚合内态的心境一致性提取。
 - **私库详案**：`docs/agent/plans/PLAN-v2.3-subjectivity.md`。
 
@@ -92,7 +91,7 @@
 | **经历库分层检索索引** | 全量扫描实测耗时 > 50 ms（不再按条数或布隆过滤） | 远低于阈值 |
 | **本地 LLM（Ollama）原生健康探测心跳** | 用户明确要求完全断网可用 | 已有预设，未接原生心跳 |
 | **特质→动作回流（表现层细粒度联动）** | 长期人格表型分布稳定且立绘动作资产进一步扩充（严禁写成脚本表演） | 远期观察池 |
-| **Phase 0A 两项非阻塞 P2 微调** | 任一 UI 维护窗口顺带收口：`ui-settings.js` 无 API 预览态切子标签保留提示、`main-memory-overview.js` 对 `early: true` 合并段加 `!early` 守卫 | 非阻塞，可随 Phase 1 UI 顺带处理 |
+| **Phase 0A 两项非阻塞 P2 微调** | 已随 `v3.1` Batch 3 闭环收口（`ui-settings.js` 无 API 预览态切子标签保留提示、`main-memory-overview.js` `!early` 守卫已核实在位） | ✅ 已收口（2026-12-24） |
 
 ---
 
