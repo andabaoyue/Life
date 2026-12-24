@@ -20,13 +20,17 @@ const {
   makeResponseTooLargeError,
   MAX_RESPONSE_BYTES,
   MAX_STREAM_TEXT_CHARS,
-  MAX_SSE_BUFFER_BYTES
+  MAX_SSE_BUFFER_BYTES,
+  normalizeRequestTools,
+  parseCompletionToolCalls,
+  createToolCallStreamAccumulator
 } = require('../openai-transport'); // SEC-03 上限为共享常量（transport 单一来源，Generic 与 DeepSeek 共用）
 const { createSSEParser } = require('../sse-parser');
 const {
   validateAdapterContract,
   providerTypeFor,
   assertCapability,
+  resolveToolCallingCapability,
   toUnifiedError
 } = require('../provider-adapter');
 const { normalizeUsage } = require('../usage-normalizer');
@@ -60,19 +64,28 @@ function createOpenAICompatibleAdapter(cfg = {}, opts = {}) {
       return { ok: problems.length === 0, problems };
     },
 
-    /** 只声明真实实现的能力；vision/tools/jsonMode 未实现 -> false（绝不虚报） */
+    /** 只声明真实实现的能力；vision/jsonMode 未实现 -> false，tools/toolCalling 按 fail-closed 判定 */
     capabilities() {
+      const tc = resolveToolCallingCapability({
+        providerId,
+        providerType: providerTypeFor(cfg && cfg.baseURL),
+        cfg
+      });
       return {
         streaming: true,
         usage: true,
         systemMessage: true,
         vision: false,
-        tools: false,
+        tools: tc,
+        toolCalling: tc,
         jsonMode: false
       };
     },
 
     async complete(messages, callOpts = {}) {
+      if (callOpts && callOpts.tools !== undefined && callOpts.tools !== null) {
+        assertCapability(adapter, 'toolCalling');
+      }
       // P5-B-01: requestTimeoutMs 覆盖完整生命周期（fetch + response 解析）——
       // caller signal 转发到生命周期 controller；timeout 不因 caller signal 存在而失效；
       // transport 仍负责网络 retry / policy / budget；TimeoutError / AbortError 语义保持。
@@ -102,16 +115,22 @@ function createOpenAICompatibleAdapter(cfg = {}, opts = {}) {
       if (lifecycleTimeout) lifecycleTimeout.catch(() => {});
 
       try {
+        const normTools = normalizeRequestTools(callOpts.tools, callOpts.toolChoice);
+        const reqBody = {
+          model: cfg.model,
+          messages,
+          stream: false,
+          temperature: callOpts.temperature ?? 0.3,
+          max_tokens: callOpts.maxTokens ?? 400
+        };
+        if (normTools.hasTools) {
+          reqBody.tools = normTools.tools;
+          if (normTools.toolChoice !== undefined) reqBody.tool_choice = normTools.toolChoice;
+        }
         const requestPromise = requestChatCompletion({
           cfg,
           provider: providerId,
-          body: {
-            model: cfg.model,
-            messages,
-            stream: false,
-            temperature: callOpts.temperature ?? 0.3,
-            max_tokens: callOpts.maxTokens ?? 400
-          },
+          body: reqBody,
           signal: ctrl.signal
         });
         // P5-B-01: 生命周期 race 覆盖整个请求（含 retry/backoff）。
@@ -143,14 +162,20 @@ function createOpenAICompatibleAdapter(cfg = {}, opts = {}) {
             cause: parseErr
           });
         }
+        const choice = j.choices?.[0];
+        const finishReason = (choice && typeof choice.finish_reason === 'string' && choice.finish_reason)
+          ? choice.finish_reason : null;
+        const toolCalls = parseCompletionToolCalls(choice && choice.message);
         const usage = j.usage || null;
         lastUsage = usage;
         lastNormalizedUsage = normalizeUsage(usage, providerId);
         return {
-          text: (j.choices?.[0]?.message?.content || '').trim(),
+          text: (choice?.message?.content || '').trim(),
           usage,
           observedModel: (typeof j.model === 'string' && j.model.trim()) ? j.model.trim() : null,
-          attempts: res.attempts || 1
+          attempts: res.attempts || 1,
+          toolCalls,
+          finishReason
         };
       } catch (e) {
         throw toUnifiedError(e, providerId);
@@ -167,6 +192,9 @@ function createOpenAICompatibleAdapter(cfg = {}, opts = {}) {
      */
     async stream(messages, onDelta, callOpts = {}) {
       assertCapability(adapter, 'streaming');
+      if (callOpts && callOpts.tools !== undefined && callOpts.tools !== null) {
+        assertCapability(adapter, 'toolCalling');
+      }
       const callerSignal = callOpts.signal;
       const ctrl = new AbortController();
       const forwardAbort = () => ctrl.abort(callerSignal && callerSignal.reason);
@@ -189,19 +217,27 @@ function createOpenAICompatibleAdapter(cfg = {}, opts = {}) {
       let observedModel = null;
       let streamError = null;
       let yielded = false;
+      let finishReason = null;
+      const toolAcc = createToolCallStreamAccumulator();
 
       try {
+        const normTools = normalizeRequestTools(callOpts.tools, callOpts.toolChoice);
+        const reqBody = {
+          model: cfg.model,
+          messages,
+          stream: true,
+          stream_options: { include_usage: true },
+          temperature: callOpts.temperature ?? 1.0,
+          max_tokens: callOpts.maxTokens ?? 1200
+        };
+        if (normTools.hasTools) {
+          reqBody.tools = normTools.tools;
+          if (normTools.toolChoice !== undefined) reqBody.tool_choice = normTools.toolChoice;
+        }
         const res = await requestChatCompletion({
           cfg,
           provider: providerId,
-          body: {
-            model: cfg.model,
-            messages,
-            stream: true,
-            stream_options: { include_usage: true },
-            temperature: callOpts.temperature ?? 1.0,
-            max_tokens: callOpts.maxTokens ?? 1200
-          },
+          body: reqBody,
           signal: ctrl.signal
         });
 
@@ -226,7 +262,25 @@ function createOpenAICompatibleAdapter(cfg = {}, opts = {}) {
             }
             if (typeof j.model === 'string' && j.model.trim()) observedModel = j.model.trim();
             if (j.usage) usage = j.usage;
-            const d = j.choices?.[0]?.delta?.content;
+            const choice0 = j.choices?.[0];
+            if (choice0 && typeof choice0.finish_reason === 'string' && choice0.finish_reason) {
+              finishReason = choice0.finish_reason;
+            }
+            const tcDelta = choice0?.delta?.tool_calls;
+            if (Array.isArray(tcDelta) && tcDelta.length > 0) {
+              try {
+                const deltas = toolAcc.feed(tcDelta);
+                yielded = true;
+                if (typeof callOpts.onToolCallDelta === 'function') {
+                  for (const td of deltas) callOpts.onToolCallDelta(td);
+                }
+              } catch (tcErr) {
+                ctrl.abort(tcErr);
+                streamError = tcErr;
+                return;
+              }
+            }
+            const d = choice0?.delta?.content;
             if (d) {
               // SEC-03 / P1-12: 累计文本上限 —— 先判后拼，不得先无界 full += d
               if (full.length + d.length > MAX_STREAM_TEXT_CHARS) {
@@ -347,7 +401,8 @@ function createOpenAICompatibleAdapter(cfg = {}, opts = {}) {
         }
         lastUsage = usage;
         lastNormalizedUsage = normalizeUsage(usage, providerId);
-        return { text: full, usage, observedModel, attempts: res.attempts || 1 };
+        const toolCalls = toolAcc.finalize();
+        return { text: full, usage, observedModel, attempts: res.attempts || 1, toolCalls, finishReason };
       } catch (e) {
         let outErr = e;
         if (ctrl.signal.aborted && ctrl.signal.reason && ctrl.signal.reason.name === 'TimeoutError'

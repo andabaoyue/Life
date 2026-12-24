@@ -88,6 +88,28 @@ function toUnifiedError(err, providerId) {
   return e;
 }
 
+/**
+ * v3.x Phase 2B: Tool Calling 能力判定（fail-closed，统一真源）。
+ * - 'invalid' 恒为 false；
+ * - 显式 boolean cfg.supportsToolCalling 优先；
+ * - 'deepseek'：model 为空或含独立词 r1（/\br1\b/i）→ false，其余 → true；
+ * - 'local' / 'generic' / 'custom' 等其他端点：默认 false（fail-closed），
+ *   仅当显式声明 cfg.supportsToolCalling === true 时放行。
+ */
+function resolveToolCallingCapability({ providerId, providerType, cfg } = {}) {
+  const pid = String(providerId || '').trim().toLowerCase();
+  if (pid === 'invalid') return false;
+  if (cfg && typeof cfg.supportsToolCalling === 'boolean') {
+    return cfg.supportsToolCalling;
+  }
+  if (pid === 'deepseek') {
+    const model = String((cfg && cfg.model) || '').trim();
+    if (!model || /\br1\b/i.test(model)) return false;
+    return true;
+  }
+  return false;
+}
+
 module.exports = {
   PROVIDER_TYPES,
   REQUIRED_ADAPTER_METHODS,
@@ -95,5 +117,6 @@ module.exports = {
   providerTypeFor,
   validateAdapterContract,
   assertCapability,
+  resolveToolCallingCapability,
   toUnifiedError
 };

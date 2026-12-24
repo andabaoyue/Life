@@ -339,6 +339,100 @@
       border-color: rgba(242, 163, 158, 0.42);
       color: var(--status-danger, #f2a39e);
     }
+    #chatBody {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: row;
+    }
+    #chatMainCol {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    #excursionSidebar {
+      flex: none;
+      width: 352px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      box-sizing: border-box;
+      border-left: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.10));
+      background: rgba(16, 19, 30, 0.96);
+      overflow-y: auto;
+      font-size: var(--fs-xs, 12px);
+    }
+    #excursionSidebar.hidden, #excConfirmBox.hidden, #excHandbackBox.hidden, #excStopBtn.hidden, #excOpenWbBtn.hidden {
+      display: none !important;
+    }
+    .exc-sec {
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.03);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .exc-row { display: flex; gap: 6px; align-items: center; }
+    .exc-input {
+      flex: 1;
+      min-width: 0;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(10, 12, 20, 0.8);
+      color: var(--text-primary, #e8eef8);
+      font-size: 12px;
+    }
+    .exc-btn {
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid rgba(126, 168, 255, 0.35);
+      background: rgba(126, 168, 255, 0.14);
+      color: var(--text-primary, #e8eef8);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .exc-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .exc-btn-danger {
+      border-color: rgba(242, 163, 158, 0.45);
+      background: rgba(242, 163, 158, 0.16);
+      color: #f7c0bc;
+    }
+    .exc-prog-track {
+      width: 100%;
+      height: 5px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    .exc-prog-fill {
+      width: 0%;
+      height: 100%;
+      background: var(--accent, #7ea8ff);
+      transition: width 0.2s ease;
+    }
+    .exc-step-item {
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 6px;
+      padding: 4px 8px;
+      background: rgba(255, 255, 255, 0.02);
+    }
+    .exc-step-body { margin-top: 4px; color: var(--text-secondary, #c6d2e8); word-break: break-word; }
+    .exc-file-chip {
+      display: inline-block;
+      padding: 2px 6px;
+      margin: 2px 4px 2px 0;
+      border-radius: 4px;
+      background: rgba(126, 168, 255, 0.15);
+      color: #cfe0ff;
+      font-size: 11px;
+    }
+    .exc-muted { color: var(--text-muted, #94a3c2); }
+    .exc-log-row { padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
   </style>
 </head>
 <body>
@@ -346,32 +440,76 @@
     <div id="chatHead">
       <span id="chatTitle">对话</span>
       <div class="chat-head-tools">
+        <button type="button" id="excursionToggle" class="chat-tool-btn" title="外勤工作台">🧭</button>
         <button type="button" id="chatClose" class="chat-tool-btn" title="关闭 (ESC)">✕</button>
       </div>
     </div>
-    <div id="chatList"></div>
-    <!-- v1.8-b：待发送的截图预览条。
-         🔴 用户实测反馈：「截出来的图在对话框里找不到，也不会出现在输入框里，具有迷惑性」。
-         截图存进 brain 后界面上完全看不到 —— 用户无法确认"到底截到没有"。
-         这条让你看见：缩略图 + 尺寸 + 可移除。发出去或点 × 后消失。 -->
-    <div id="visionBar" class="hidden">
-      <img id="visionThumb" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E" alt="">
-      <span id="visionMeta">—</span>
-      <button type="button" id="visionDrop" title="移除这张图">×</button>
+    <div id="chatBody">
+      <div id="chatMainCol">
+        <div id="chatList"></div>
+        <!-- v1.8-b：待发送的截图预览条。
+             🔴 用户实测反馈：「截出来的图在对话框里找不到，也不会出现在输入框里，具有迷惑性」。
+             截图存进 brain 后界面上完全看不到 —— 用户无法确认"到底截到没有"。
+             这条让你看见：缩略图 + 尺寸 + 可移除。发出去或点 × 后消失。 -->
+        <div id="visionBar" class="hidden">
+          <img id="visionThumb" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E" alt="">
+          <span id="visionMeta">—</span>
+          <button type="button" id="visionDrop" title="移除这张图">×</button>
+        </div>
+        <div id="inputBar">
+          <!-- v1.7-a：语音输入按钮。默认 disabled —— 未配置 STT 服务时不可点，
+               配置存在才亮起（由 chat.js 的 syncMicState 驱动）。 -->
+          <button type="button" id="micBtn" class="mic-btn" disabled title="未配置语音识别服务">🎤</button>
+          <textarea id="input" rows="1" spellcheck="false" autocomplete="off" maxlength="2000"></textarea>
+          <button type="button" id="send" title="发送">↑</button>
+        </div>
+        <div class="hint chat-foot" id="chatHint"></div>
+      </div>
+      <aside id="excursionSidebar" class="hidden" aria-label="外勤工作台">
+        <div class="exc-sec">
+          <div id="excStatusText" class="exc-muted">外勤工作台就绪</div>
+          <div class="exc-row">
+            <input type="text" id="excGoalInput" class="exc-input" placeholder="输入本次外勤查阅或整理目标…" maxlength="300">
+            <button type="button" id="excStartBtn" class="exc-btn">出发</button>
+          </div>
+          <div class="exc-row">
+            <div id="excProgressText" class="exc-muted" style="flex:1;">步数 0/8 · Token 0/15000</div>
+            <button type="button" id="excStopBtn" class="exc-btn exc-btn-danger hidden">立刻收尾回来</button>
+          </div>
+          <div class="exc-prog-track"><div id="excProgressBar" class="exc-prog-fill"></div></div>
+        </div>
+        <div id="excConfirmBox" class="exc-sec hidden">
+          <strong id="excConfirmTitle">外勤工具调用确认</strong>
+          <div id="excConfirmMeta" class="exc-muted"></div>
+          <div class="exc-row">
+            <button type="button" id="excConfirmApprove" class="exc-btn">同意</button>
+            <button type="button" id="excConfirmReject" class="exc-btn exc-btn-danger">拒绝</button>
+          </div>
+        </div>
+        <div class="exc-sec">
+          <div id="excStepsList"></div>
+        </div>
+        <div id="excHandbackBox" class="exc-sec hidden">
+          <strong>归来手记</strong>
+          <div id="excHandbackText"></div>
+          <div id="excWbFiles"></div>
+          <div class="exc-row">
+            <button type="button" id="excOpenWbBtn" class="exc-btn hidden">打开暂存目录</button>
+            <button type="button" id="excDismissHbBtn" class="exc-btn">仅留档不打扰</button>
+          </div>
+        </div>
+        <div class="exc-sec">
+          <strong class="exc-muted">历史外勤档案</strong>
+          <div id="excLogsList"></div>
+        </div>
+      </aside>
     </div>
-    <div id="inputBar">
-      <!-- v1.7-a：语音输入按钮。默认 disabled —— 未配置 STT 服务时不可点，
-           配置存在才亮起（由 chat.js 的 syncMicState 驱动）。 -->
-      <button type="button" id="micBtn" class="mic-btn" disabled title="未配置语音识别服务">🎤</button>
-      <textarea id="input" rows="1" spellcheck="false" autocomplete="off" maxlength="2000"></textarea>
-      <button type="button" id="send" title="发送">↑</button>
-    </div>
-    <div class="hint chat-foot" id="chatHint"></div>
   </div>
   <script src="ui-i18n.js"></script>
   <script src="ui-chat-store.js"></script>
   <script src="ui-chat-render.js"></script>
   <script src="ui-tts-player.js"></script>
+  <script src="ui-excursion-panel.js"></script>
   <script src="chat.js"></script>
 </body>
 </html>

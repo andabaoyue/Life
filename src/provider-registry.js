@@ -85,7 +85,7 @@ registerProvider({
   //   ⚠️ 但**不是所有 DeepSeek 模型都支持**：deepseek-v4-pro 仍为纯文本（发图 400）。
   //   所以这里标 true 只表示"该 provider 存在支持 vision 的模型"，
   //   具体能不能用图片，必须再经 `modelSupportsVision(cfg.model)` 逐模型判定。
-  capabilities: { streaming: true, usage: true, systemMessage: true, vision: true, tools: false, jsonMode: false },
+  capabilities: { streaming: true, usage: true, systemMessage: true, vision: true, tools: true, toolCalling: true, jsonMode: false },
   credentialPolicy: 'deepseek-api-key',
   display: { name: 'DeepSeek', note: 'UI display metadata only — not research truth' }
 });
@@ -102,7 +102,7 @@ for (const genericId of ['generic', 'local', 'custom', 'invalid']) {
     providerId: genericId,
     providerType: genericId === 'local' ? 'local' : (genericId === 'custom' || genericId === 'invalid' ? 'custom' : 'openai-compatible'),
     adapterFactory: (cfg) => createOpenAICompatibleAdapter(cfg, { providerId: genericId }),
-    capabilities: { streaming: true, usage: true, systemMessage: true, vision: false, tools: false, jsonMode: false },
+    capabilities: { streaming: true, usage: true, systemMessage: true, vision: false, tools: false, toolCalling: false, jsonMode: false },
     credentialPolicy: 'apiKey',
     display: { name: genericId, note: 'UI display metadata only — not research truth' },
     pricingPolicy: null,

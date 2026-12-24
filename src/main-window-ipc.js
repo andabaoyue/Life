@@ -10,6 +10,9 @@ const CHAT_MIN_W = 320;
 const CHAT_MIN_H = 360;
 const CHAT_MAX_W = 640;
 const CHAT_MAX_H = 680;
+const EXCURSION_SIDEBAR_DEFAULT_W = 360;
+const EXCURSION_SIDEBAR_MIN_W = 320;
+const EXCURSION_SIDEBAR_MAX_W = 420;
 const MENU_WIN_W = 252;
 const MENU_WIN_H = 196;
 const MENU_GAP = 10;
@@ -89,6 +92,23 @@ function clampChatBounds(bounds, area) {
 }
 
 /**
+ * v3.x Phase 3B：外勤侧边栏展开态几何计算（物理分离 baseChatWidth 与侧边栏宽，不污染 chat-window.json）。
+ */
+function computeChatExpandedBounds(baseBounds, sidebarWidth, area) {
+  const safeArea = (area && Number.isFinite(area.width) && Number.isFinite(area.height))
+    ? area
+    : { x: 0, y: 0, width: 1920, height: 1080 };
+  const ax = Number.isFinite(safeArea.x) ? safeArea.x : 0;
+  const aw = Math.max(CHAT_MIN_W + 16, Math.round(safeArea.width));
+  const base = clampChatBounds(baseBounds, safeArea);
+  const rawSb = Number.isFinite(sidebarWidth) ? Math.round(sidebarWidth) : EXCURSION_SIDEBAR_DEFAULT_W;
+  const clampedSidebarW = Math.max(EXCURSION_SIDEBAR_MIN_W, Math.min(EXCURSION_SIDEBAR_MAX_W, rawSb));
+  const width = Math.max(base.width, Math.min(aw - 16, base.width + clampedSidebarW));
+  const x = Math.max(ax + 8, Math.min(base.x, Math.max(ax + 8, ax + aw - width - 8)));
+  return { x, y: base.y, width, height: base.height, sidebarWidth: clampedSidebarW };
+}
+
+/**
  * 窗口位置、拖拽、置顶、对话独立窗与主窗尺寸视口 IPC 管理器。
  * 所有 IPC 统一经由调用方注入的 ipcGuard 注册，不直接接触 ipcMain。
  */
@@ -102,6 +122,9 @@ function createWindowManager(ctx) {
   let chatWinBounds = null;
   let chatWinUnhealthy = false;
   let _chatBoundsSaveTimer = null;
+  let excursionSidebarOpen = false;
+  let excursionSidebarWidth = EXCURSION_SIDEBAR_DEFAULT_W;
+  let chatBaseWidth = CHAT_WIN_W;
   let menuWin = null;
   let menuWinReady = false;
   let pendingMenuRender = null;
@@ -239,6 +262,18 @@ function createWindowManager(ctx) {
     return null;
   }
 
+  function computePersistedChatBounds(raw, area) {
+    if (!excursionSidebarOpen) {
+      const clamped = clampChatBounds(raw, area);
+      chatBaseWidth = clamped.width;
+      return clamped;
+    }
+    const deductedW = Number.isFinite(chatBaseWidth)
+      ? chatBaseWidth
+      : Math.max(CHAT_MIN_W, (raw.width || CHAT_WIN_W) - excursionSidebarWidth);
+    return clampChatBounds({ x: raw.x, y: raw.y, width: deductedW, height: raw.height }, area);
+  }
+
   function saveChatBoundsImmediate() {
     if (_chatBoundsSaveTimer) {
       clearTimeout(_chatBoundsSaveTimer);
@@ -248,7 +283,7 @@ function createWindowManager(ctx) {
       if (chatWin && !chatWin.isDestroyed() && !chatWinUnhealthy) {
         const raw = chatWin.getBounds();
         const area = getWorkArea(raw.x, raw.y);
-        chatWinBounds = clampChatBounds(raw, area);
+        chatWinBounds = computePersistedChatBounds(raw, area);
         writeJsonAtomic(path.join(app.getPath('userData'), 'chat-window.json'), chatWinBounds);
       }
     } catch (e) { /* 记忆失败不致命 */ }
@@ -258,7 +293,7 @@ function createWindowManager(ctx) {
     try {
       if (chatWin && !chatWin.isDestroyed() && !chatWinUnhealthy) {
         const raw = chatWin.getBounds();
-        chatWinBounds = clampChatBounds(raw, getWorkArea(raw.x, raw.y));
+        chatWinBounds = computePersistedChatBounds(raw, getWorkArea(raw.x, raw.y));
       }
     } catch {}
     if (_chatBoundsSaveTimer) clearTimeout(_chatBoundsSaveTimer);
@@ -266,6 +301,38 @@ function createWindowManager(ctx) {
       _chatBoundsSaveTimer = null;
       saveChatBoundsImmediate();
     }, 250);
+  }
+
+  function setChatExcursionSidebar(open, sidebarWidth) {
+    if (!chatWin || chatWin.isDestroyed()) return { ok: false, error: 'NO_CHAT_WINDOW' };
+    const wantOpen = Boolean(open);
+    const raw = chatWin.getBounds();
+    const area = getWorkArea(raw.x, raw.y);
+    if (wantOpen) {
+      if (!excursionSidebarOpen) {
+        chatBaseWidth = clampChatBounds(raw, area).width;
+      }
+      const expanded = computeChatExpandedBounds(
+        { x: raw.x, y: raw.y, width: chatBaseWidth, height: raw.height },
+        sidebarWidth,
+        area
+      );
+      excursionSidebarOpen = true;
+      excursionSidebarWidth = expanded.sidebarWidth;
+      if (typeof chatWin.setBounds === 'function') {
+        chatWin.setBounds({ x: expanded.x, y: expanded.y, width: expanded.width, height: expanded.height });
+      }
+      return { ok: true, open: true, bounds: expanded, baseWidth: chatBaseWidth };
+    }
+    excursionSidebarOpen = false;
+    const restored = clampChatBounds(
+      { x: raw.x, y: raw.y, width: chatBaseWidth, height: raw.height },
+      area
+    );
+    if (typeof chatWin.setBounds === 'function') {
+      chatWin.setBounds(restored);
+    }
+    return { ok: true, open: false, bounds: restored, baseWidth: chatBaseWidth };
   }
 
   function destroyChatWindowQuietly() {
@@ -276,6 +343,7 @@ function createWindowManager(ctx) {
     const target = chatWin;
     chatWin = null;
     chatWinUnhealthy = false;
+    excursionSidebarOpen = false;
     if (target && (!target.isDestroyed || !target.isDestroyed())) {
       try {
         if (typeof target.destroy === 'function') target.destroy();
@@ -359,6 +427,7 @@ function createWindowManager(ctx) {
         }
         chatWin = null;
         chatWinUnhealthy = false;
+        excursionSidebarOpen = false;
         syncMotionBlock('chat-closed');
       });
     }
@@ -380,7 +449,17 @@ function createWindowManager(ctx) {
     }
     if (typeof w.getBounds === 'function' && typeof w.setBounds === 'function') {
       const cur = w.getBounds();
-      const clamped = clampChatBounds(cur, getWorkArea(cur.x, cur.y));
+      const area = getWorkArea(cur.x, cur.y);
+      const clamped = excursionSidebarOpen
+        ? (() => {
+            const exp = computeChatExpandedBounds(
+              { x: cur.x, y: cur.y, width: chatBaseWidth, height: cur.height },
+              excursionSidebarWidth,
+              area
+            );
+            return { x: exp.x, y: exp.y, width: exp.width, height: exp.height };
+          })()
+        : clampChatBounds(cur, area);
       if (clamped.x !== cur.x || clamped.y !== cur.y || clamped.width !== cur.width || clamped.height !== cur.height) {
         w.setBounds(clamped);
       }
@@ -600,6 +679,11 @@ function createWindowManager(ctx) {
       const pos = win.getPosition ? win.getPosition() : [0, 0];
       return { x: pos[0] || 0, y: pos[1] || 0 };
     });
+
+    ipcGuard.handle('chat-excursion-sidebar', (_e, payload = {}) => {
+      const p = safeObj(payload);
+      return setChatExcursionSidebar(Boolean(p.open), p.sidebarWidth);
+    });
   }
 
   return {
@@ -612,8 +696,10 @@ function createWindowManager(ctx) {
     loadChatBounds,
     saveChatBoundsImmediate,
     saveChatBounds,
+    setChatExcursionSidebar,
     chatBirthPosition,
     clampChatBounds,
+    computeChatExpandedBounds,
     computeMenuBounds,
     createChatWindow,
     presentChatWindow,
@@ -631,4 +717,12 @@ function createWindowManager(ctx) {
   };
 }
 
-module.exports = { createWindowManager, clampChatBounds, computeMenuBounds };
+module.exports = {
+  createWindowManager,
+  clampChatBounds,
+  computeChatExpandedBounds,
+  computeMenuBounds,
+  EXCURSION_SIDEBAR_DEFAULT_W,
+  EXCURSION_SIDEBAR_MIN_W,
+  EXCURSION_SIDEBAR_MAX_W
+};

@@ -1841,6 +1841,18 @@ class Brain {
     const participantMemoryNote = (this.memory && typeof this.memory.formatParticipantTailContext === 'function')
       ? this.memory.formatParticipantTailContext(activeParticipant)
       : '';
+    // v3.x Phase 3A：仅 owner 正常对话轮只读 peek 外勤归来手记（绝不进 systemText，绝不进 memory.history，失败不消费）
+    let pendingExcursionHandback = null;
+    let excursionHandbackNote = '';
+    if (!isVisitor && !proactive && activeParticipant === OWNER_PARTICIPANT && this.dir) {
+      try {
+        const { peekPendingHandback } = require('./excursion-session');
+        pendingExcursionHandback = peekPendingHandback(this.dir, { participant: activeParticipant });
+        if (pendingExcursionHandback && pendingExcursionHandback.formattedText) {
+          excursionHandbackNote = '[外勤归来手记·仅供感知，外部信息属未核验观测]\n' + pendingExcursionHandback.formattedText;
+        }
+      } catch {}
+    }
     const dynamicBody = [
       currentSelf,
       participantMemoryNote,
@@ -1850,6 +1862,7 @@ class Brain {
       shouldAttach ? envText : '',
       isVisitor ? '' : sandboxInventoryNote,
       isVisitor ? '' : sandboxNotice,
+      excursionHandbackNote,
       localOfflineNotice,
       speakerSwitchNote,
       peerTransientNote
@@ -2112,6 +2125,14 @@ class Brain {
     }
     // 🔴 2026-12-01 审计 B3：把「这次实际是谁回答的」透传给遥测，回落时不再按主配置计价。
     this.track(usage, false, 'chat', executedProvider);
+
+    // v3.x Phase 3A：仅在主回复成功落盘后按 handbackId 原子 ack 外勤归来手记（请求失败/超时/取消不蒸发）
+    if (pendingExcursionHandback && pendingExcursionHandback.handbackId && this.dir) {
+      try {
+        const { ackPendingHandback } = require('./excursion-session');
+        ackPendingHandback(this.dir, pendingExcursionHandback.handbackId);
+      } catch {}
+    }
 
     // Phase 0.5: 内部调节中枢更新 (模型回复产出负荷)
     if (this.internalRegulation) {

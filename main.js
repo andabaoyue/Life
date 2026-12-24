@@ -34,6 +34,8 @@ if (pickerWindowMod && typeof pickerWindowMod.getPickerWindow === 'function') {
 }
 // v1.0 D-1：Agent 执行能力 IPC 治理通道（纯只读+ 提案受理，执行器仍为 Mock）
 const { registerAgentIpc } = require('./src/agent-ipc');
+const { registerExcursionIpc } = require('./src/main-excursion-ipc');
+const { ExcursionManager } = require('./src/excursion-session');
 const { CapabilityRegistry, PermissionPolicy, ExecutionBudget, AuditLog } = require('./src/agent-interfaces');
 // D-4：写事务管理器（D-2 实现，D-4 起才真正被Agent 执行器用到）。
 const { WriteTransactionManager } = require('./src/agent-transaction');
@@ -1625,6 +1627,38 @@ app.whenReady().then(() => {
       });
       return idx === 1;
     },
+  });
+
+  // v3.x Phase 3B：外勤工作台独立确认闸门与独占 IPC 路由（绝不与 index.html 桌宠提案竞态）
+  const excursionConfirmation = new UserConfirmationGate();
+  let excursionManager = null;
+  const resolveExcursionSandboxDir = () => (
+    typeof agentSandbox === 'string' && agentSandbox.trim() ? agentSandbox : null
+  );
+  const getExcursionManager = () => {
+    if (!excursionManager) {
+      excursionManager = new ExcursionManager({
+        userDataDir: app.getPath('userData'),
+        sandboxDir: resolveExcursionSandboxDir(),
+        getConfig: () => (brain && brain.cfg ? brain.cfg : config.load(app.getPath('userData'))),
+        memory: brain ? brain.memory : null,
+        telemetry: brain ? brain._telemetry : null,
+        confirmation: excursionConfirmation
+      });
+    } else if (brain) {
+      excursionManager.memory = brain.memory;
+      excursionManager.telemetry = brain._telemetry;
+    }
+    return excursionManager;
+  };
+  registerExcursionIpc(ipcGuard, {
+    getUserDataDir: () => app.getPath('userData'),
+    getSandboxDir: resolveExcursionSandboxDir,
+    getConfig: () => (brain && brain.cfg ? brain.cfg : config.load(app.getPath('userData'))),
+    getManager: getExcursionManager,
+    getConfirmation: () => excursionConfirmation,
+    getChatWin: () => (windowMgr && typeof windowMgr.getChatWin === 'function' ? windowMgr.getChatWin() : null),
+    openPath: (targetDir) => shell && typeof shell.openPath === 'function' ? shell.openPath(targetDir) : Promise.resolve('')
   });
 
   /* ────────────────────────────────────────────────────────────────

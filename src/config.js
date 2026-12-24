@@ -108,7 +108,19 @@ const DEFAULTS = {
     observerJournal: 'auto',
     'workspace.read': 'auto',
     'workspace.list': 'auto',
+    // v3.x Phase 2A：原生本地只读挂载三能力默认 observe 档（渐进放权，用户可显式切 auto/off）
+    'local.list': 'observe',
+    'local.search': 'observe',
+    'local.read_range': 'observe',
   },
+  // v3.x Phase 2A：用户显式授权的本地只读目录挂载白名单（默认空）
+  localReadOnlyMounts: [],
+  // v3.x Phase 2C：静态宿主受控 MCP Server 白名单配置（默认空，零子进程拉起）
+  mcpServers: {},
+  // v3.x Phase 3A：外勤工作台三重硬熔断上限
+  excursionMaxTokens: 15000,
+  excursionMaxSteps: 8,
+  excursionMaxWallClockMs: 180000,
 
   // 🔴 D-011（v1.2.y）：长期记忆「渐褪」的标定参数与出厂通电。
   //   决策依据（D-011 实测真实数据）：
@@ -271,6 +283,29 @@ function sanitize(raw = {}) {
         if (typeof v === 'string' && valid.includes(v)) out[k] = v;
       }
       return out;
+    })(),
+    // v3.x Phase 2A：原生本地只读挂载白名单清洗（纯词法，零 I/O）
+    localReadOnlyMounts: (() => {
+      const { sanitizeLocalReadOnlyMounts } = require('./local-ro-mounts');
+      return sanitizeLocalReadOnlyMounts(raw.localReadOnlyMounts);
+    })(),
+    // v3.x Phase 2C：受控 MCP Server 静态配置清洗（纯词法，零 I/O）
+    mcpServers: (() => {
+      const { sanitizeMcpServers } = require('./mcp-client');
+      return sanitizeMcpServers(raw.mcpServers);
+    })(),
+    // v3.x Phase 3A：外勤工作台三重硬熔断配置清洗（超界硬钳而非回退，便于用户调优边界）
+    excursionMaxTokens: (() => {
+      if (typeof raw.excursionMaxTokens !== 'number' || !Number.isFinite(raw.excursionMaxTokens)) return DEFAULTS.excursionMaxTokens;
+      return Math.max(5000, Math.min(50000, Math.floor(raw.excursionMaxTokens)));
+    })(),
+    excursionMaxSteps: (() => {
+      if (typeof raw.excursionMaxSteps !== 'number' || !Number.isFinite(raw.excursionMaxSteps)) return DEFAULTS.excursionMaxSteps;
+      return Math.max(1, Math.min(15, Math.floor(raw.excursionMaxSteps)));
+    })(),
+    excursionMaxWallClockMs: (() => {
+      if (typeof raw.excursionMaxWallClockMs !== 'number' || !Number.isFinite(raw.excursionMaxWallClockMs)) return DEFAULTS.excursionMaxWallClockMs;
+      return Math.max(10000, Math.min(600000, Math.floor(raw.excursionMaxWallClockMs)));
     })(),
     // 丙：强度门限 0~1；渐褪截断字数 20~4000（下界保证「能读出一件事」，上界防它退化成全文投影）
     memoryActiveThreshold: finiteNumber(raw.memoryActiveThreshold, DEFAULTS.memoryActiveThreshold, 0.05, 0.99),

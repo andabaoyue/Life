@@ -1,6 +1,6 @@
 # Life（初澜）统一更新计划（唯一权威路线）
 
-> **更新时间**：2026-12-24（`v3.1` 多主体交互记忆归属 + 记忆层源监控已分 3 批落地并默认通电，下阶段焦点切换至 **`v3.x` Phase 2 受控出站底座**）
+> **更新时间**：2026-12-24（`v3.1` 多主体交互记忆归属 + 记忆层源监控、**`v3.x` Phase 2A–2C 受控出站底座**与 **Phase 3A–3B 外勤工作台侧边栏**全线落地）
 > **定位**：本项目**唯一权威的「未完成且计划推进」总控路线**，取代此前分散的历史清单（原 `PENDING-TASKS.md` 与 `ROADMAP-AND-PUBLIC-RELEASE-PLAN.md` 已原貌归档至 `docs/archive/`）。
 > **实测数据锚点（2026-12-24 只读采集）**：第 **16** 窗进行中（累计自然关窗 `15` 窗，`v3.0` 上线后稳跑 W14–W15）；M2 `indexCues` 覆盖 `W8–W15` 连续 `8` 窗 / `44` 概念（`emptyArray = 0`），`hop2Associative` `6` 次事件 / `9` 次命中；M3 `schemas` 活跃 `7` 条（入视野 `3`、单窗草案 `4`）；访客归档 `502` 条（`acha: 332`、`beihe: 129`、`hajimi: 41`），USER 证据违规 `0` 条；`v2.3` 代谢样本 `10 / 30`（`mood: 9 / 30`，`gapCount = 0`）。
 > **已完成全史**：见 [`docs/COMPLETED-HISTORY.md`](COMPLETED-HISTORY.md)；逐版明细见 [`CHANGELOG.md`](../CHANGELOG.md) 与 [`docs/VERSION-HISTORY.md`](VERSION-HISTORY.md)。
@@ -10,8 +10,9 @@
 ## 一、总控节奏与当前焦点
 
 - **`v3.0` 已于 2026-12-22 完成落地**（Batch 0 崩溃恢复幂等防双算 + Batch 1 A1/A3/B1/B2 校准）；**`v3.1` 已于 2026-12-24 完成落地**（Batch 1 四子存储分主体归属与分桶配额 + Batch 2 静动双层投影与访客轻量重逢行 + Batch 3 `epistemicOrigin` 跨窗防投毒与设置页按对象筛选，`transactiveMemory` 默认通电）；
-- **当前核心推进焦点**：**`v3.x` Phase 2 受控出站底座（待 `v3.1` 免疫系统真机稳跑观察后分 2A/2B/2C 推进）**；
-- **演进硬顺序**：~~`v3.0` 记忆二期校准（已落地）~~ → ~~`v3.1` 多主体记忆与源监控（已落地）~~ → **`v3.x` Phase 2 受控出站底座（原生本地只读 + 原生 Tool Calling + 异步 MCP Client）** → **`v3.x` Phase 3 外勤工作台侧边栏**（同时继续自然积累 `v2.3` Batch 3 的 30 窗代谢样本与 `v3.2` 分主体 `expectations` 跨窗样本）。
+- **当前核心推进焦点**：**`v3.x` Phase 2 受控出站底座（已批准启动，按 2A → 2B → 2C 分批施工）**；
+- **演进硬顺序**：~~`v3.0` 记忆二期校准（已落地）~~ → ~~`v3.1` 多主体记忆与源监控（已落地）~~ → **`v3.x` Phase 2 受控出站底座（2A 原生本地只读挂载 → 2B 原生 Tool Calling → 2C 异步受控 MCP Client）** → **`v3.x` Phase 3 外勤工作台侧边栏**（同时继续自然积累 `v2.3` Batch 3 的 30 窗代谢样本与 `v3.2` 分主体 `expectations` 跨窗样本）。
+- **渐进赋权原则（2026-12-24 共识对齐）**：所有安全门禁（`v3.1` 源监控、`turnProvenance` 确认闸门、白名单与分片上限）防的是外部恶意输入诱导与记忆投毒，而非不信任初澜；能力释放遵循**「受控只读先行 → `off / observe / auto` 渐进放权 → 一期陪行、二期提议、远期预算内自主探索」**的成长路径，在不裸露无护栏终端/任意网络的前提下，尽可能赋予初澜作为数字生命探索外部世界的权利。
 
 ---
 
@@ -27,7 +28,7 @@
 
 ---
 
-## 三、梯队 1：核心记忆与主体演进主线（`v3.0` 已落地，当前焦点切至 `v3.1`）
+## 三、梯队 1：核心记忆与主体演进主线（`v3.0` / `v3.1` 均已落地，核心焦点切至梯队 2）
 
 ### 1.1 ✅ `v3.0` 类脑记忆架构二期 + 首轮参数校准（已于 2026-12-22 落地）
 - **实测落地摘要**：经用户拍板在 6–7 窗有效样本基础上提前解锁，拆两批独立验收落地：
@@ -53,14 +54,14 @@
 
 ---
 
-## 四、梯队 2：初澜外部能力拓展与外勤工作台（待 `v3.1` 免疫系统跑稳后推进）
+## 四、梯队 2：初澜外部能力拓展与外勤工作台（`v3.1` 免疫系统已通电，正式启动 Phase 2）
 
-> 全套架构已于 2026-12-15 经独立红队复核并锁定终版口径（私库详案：`docs/agent/plans/PLAN-v3.x-capability-expansion-and-memory-evolution.md`）。
+> 全套架构已于 2026-12-15 经独立红队复核并锁定终版口径（私库详案：`docs/agent/plans/PLAN-v3.x-capability-expansion-and-memory-evolution.md`）；2026-12-24 `v3.1`（`e6b5f59` / `b9474f7` / `e7d1550`）落地通电后，用户拍板趁热启动 **Phase 2A**。
 
-### 2.1 `v3.x` Phase 2：受控出站底座通电（分 3 小批独立验收）
-- **批 2A（原生本地只读挂载 `roMounts` + `persona.js:32` 边界修订）**：
-  - 落地用户显式授权的本地只读目录白名单 `localReadOnlyMounts` 与强制分片阅读契约（`local.list` / `local.search` / `local.read_range`），复用本仓 `resolveRealPath`、ADS 冒号检查与 `ALLOWED_READ_EXTENSIONS`；
-  - 受控修订 `src/persona.js:32` 诚实边界表述（以程序实时显式授予的受控外部边界为准，未授予区域仍碰不到、读不到）。
+### 2.1 🎯 `v3.x` Phase 2：受控出站底座通电（当前焦点，分 3 小批独立验收）
+- **批 2A（进行中：原生本地只读挂载 `roMounts` + `persona.js:32` 边界修订）**：
+  - 落地用户显式授权的本地只读目录白名单 `localReadOnlyMounts`（默认空数组，防挂载系统目录与 `userDataDir` 凭据目录）与强制分片阅读契约（`local.list` / `local.search` / `local.read_range`），复用本仓 `resolveRealPath`、ADS 冒号检查、`ALLOWED_READ_EXTENSIONS`、`redactSecrets` 与 `v3.1` `excursion_external` 源监控标签；
+  - 受控修订 `src/persona.js:32` 诚实边界表述（以程序实时显式授予并呈递的受控只读范围或外部工具为准，未被授予区域仍碰不到、读不到，同时 100% 保留既有 `persona-manner` / `v20s-sandbox-sense` 红线）。
 - **批 2B（原生 Tool Calling 传输层扩展）**：
   - 扩展 `provider-adapter` / `openai-transport` / `deepseek` 支持原生 `tools` 与 `tool_calls`，显式声明 `capabilities().toolCalling` 与不支持端点的诚实降级。
 - **批 2C（独立异步出站执行通道 + 零依赖受控 MCP Client）**：
@@ -80,14 +81,14 @@
 
 ## 五、梯队 3：条件触发、硬件依赖与远期储备池
 
-| 项目 | 解锁 / 触发条件 | 2026-12-15 实测状态 |
+| 项目 | 解锁 / 触发条件 | 最新实测状态（窗口锚点 2026-12-24，其余延用 2026-12-15） |
 |---|---|---|
 | **`v2.2.3-c` 批 3/4：Home Assistant / ROS2 具身适配器** | 本机拥有真实智能家居或机器人硬件环境（`observe` 档先行） | 硬件未就位，继续延后（私库 `docs/agent/plans/PLAN-v2.2.3c-embodied-outbound.md`） |
 | **`v2.2.3-a` 本地 TTS 档真机验证** | 本机部署真实本地 OpenAI 兼容 TTS 服务 | 代码已就绪，无本地服务未实测 |
-| **`v2.1-d` 主体再巩固（主动新视角重解）** | `reconsolidation_candidate_observed >= 5` 且人工抽检 ≥ 2 次 `SUBJECT_GENERATED` | `1 / 5`（自然采数中） |
-| **远期自传篇章目录 & `biographical-candidate.js` 四阶结晶** | 自然积累 ≥ 25–30 窗 + `v3.0` A1 事件边界就绪 | `10 / 25–30` 窗 |
-| **`refused_by_subject` 独立来源 `selfRefusal` 投影** | 真实主体拒绝样本 ≥ 10 条且能区分能力误判 | `1 / 10` |
-| **生命轨迹可视化看板** | 记忆窗口数 ≥ 50 窗 | `10 / 50` 窗 |
+| **`v2.1-d` 主体再巩固（主动新视角重解）** | `reconsolidation_candidate_observed >= 5` 且人工抽检 ≥ 2 次 `SUBJECT_GENERATED` | `1 / 5`（2026-12-15 锚点，自然采数中） |
+| **远期自传篇章目录 & `biographical-candidate.js` 四阶结晶** | 自然积累 ≥ 25–30 窗 + `v3.0` A1 事件边界就绪 | `15 / 25–30` 窗（A1 已就绪） |
+| **`refused_by_subject` 独立来源 `selfRefusal` 投影** | 真实主体拒绝样本 ≥ 10 条且能区分能力误判 | `1 / 10`（2026-12-15 锚点） |
+| **生命轨迹可视化看板** | 记忆窗口数 ≥ 50 窗 | `15 / 50` 窗 |
 | **经历库分层检索索引** | 全量扫描实测耗时 > 50 ms（不再按条数或布隆过滤） | 远低于阈值 |
 | **本地 LLM（Ollama）原生健康探测心跳** | 用户明确要求完全断网可用 | 已有预设，未接原生心跳 |
 | **特质→动作回流（表现层细粒度联动）** | 长期人格表型分布稳定且立绘动作资产进一步扩充（严禁写成脚本表演） | 远期观察池 |

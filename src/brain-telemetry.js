@@ -142,6 +142,8 @@ class TelemetryTracker {
       if (summary) {
         if (bucket === 'summary') {
           b.stats.summaryCalls = (b.stats.summaryCalls || 0) + 1;
+        } else if (bucket === 'excursion') {
+          b.stats.excursionCalls = (b.stats.excursionCalls || 0) + 1;
         }
       } else {
         b.stats.requests++;
@@ -225,9 +227,11 @@ class TelemetryTracker {
 
     if (costKnown) b.stats.cost += c;
     if (summary) {
-      // v0.9.9: 计数按桶如实分账 —— summaryCalls 只数「summary」小结调用
+      // v0.9.9: 计数按桶如实分账 —— summaryCalls 只数「summary」小结调用；v3.x Phase 3A 新增 excursion 分桶
       if (bucket === 'summary') {
         b.stats.summaryCalls = (b.stats.summaryCalls || 0) + 1;
+      } else if (bucket === 'excursion') {
+        b.stats.excursionCalls = (b.stats.excursionCalls || 0) + 1;
       }
       b.stats[bucket + 'PromptTokens'] = (b.stats[bucket + 'PromptTokens'] || 0)
         + (normalized.promptTokens != null ? normalized.promptTokens : (hit + miss));
@@ -263,6 +267,8 @@ class TelemetryTracker {
       growthCost: +(b.stats.growthCost || 0).toFixed(4),
       summaryCost: +(b.stats.summaryCost || 0).toFixed(4),
       mergeCost: +(b.stats.mergeCost || 0).toFixed(4),
+      excursionCalls: b.stats.excursionCalls || 0,
+      excursionCost: +(b.stats.excursionCost || 0).toFixed(4),
       peak: isPeakHour(),
       model: b.cfg.model,
 

@@ -18,6 +18,7 @@ const {
   validateAdapterContract,
   providerTypeFor,
   assertCapability,
+  resolveToolCallingCapability,
   toUnifiedError
 } = require('../provider-adapter');
 
@@ -44,19 +45,28 @@ function createDeepSeekAdapter(cfg = {}) {
       return { ok: problems.length === 0, problems };
     },
 
-    /** 只声明真实实现的能力；vision/tools/jsonMode 未实现 -> false（绝不虚报） */
+    /** 只声明真实实现的能力；vision/jsonMode 未实现 -> false，tools/toolCalling 按模型判定 */
     capabilities() {
+      const tc = resolveToolCallingCapability({
+        providerId: 'deepseek',
+        providerType: providerTypeFor(client.cfg && client.cfg.baseURL),
+        cfg: client.cfg
+      });
       return {
         streaming: true,
         usage: true,
         systemMessage: true,
         vision: false,
-        tools: false,
+        tools: tc,
+        toolCalling: tc,
         jsonMode: false
       };
     },
 
     async complete(messages, opts = {}) {
+      if (opts && opts.tools !== undefined && opts.tools !== null) {
+        assertCapability(adapter, 'toolCalling');
+      }
       try {
         const res = await client.complete(messages, opts);
         lastUsage = res && res.usage ? res.usage : lastUsage;
@@ -69,6 +79,9 @@ function createDeepSeekAdapter(cfg = {}) {
     async stream(messages, onDelta, opts = {}) {
       // capability fail-closed：未声明支持则调用前拒绝、不发网络请求
       assertCapability(adapter, 'streaming');
+      if (opts && opts.tools !== undefined && opts.tools !== null) {
+        assertCapability(adapter, 'toolCalling');
+      }
       try {
         const res = await client.stream(messages, onDelta, opts);
         lastUsage = res && res.usage ? res.usage : lastUsage;

@@ -128,8 +128,8 @@ const baseCfg = () => ({ baseURL: 'https://api.deepseek.com', apiKey: KEY, model
   /* ============ 7. capabilities 声明 ============ */
   {
     const caps = createDeepSeekAdapter(baseCfg()).capabilities();
-    check('capabilities() 正确声明已实现能力', caps.streaming === true && caps.usage === true && caps.systemMessage === true);
-    check('capabilities() 未实现能力不虚报', caps.vision === false && caps.tools === false && caps.jsonMode === false);
+    check('capabilities() 正确声明已实现能力', caps.streaming === true && caps.usage === true && caps.systemMessage === true && caps.tools === true && caps.toolCalling === true);
+    check('capabilities() 未实现能力不虚报', caps.vision === false && caps.jsonMode === false);
   }
 
   /* ============ 8. capability fail-closed ============ */

@@ -68,6 +68,238 @@ const MAX_STREAM_TEXT_CHARS = 500 * 1024;      // stream 累计文本 500K 字�
 const MAX_SSE_BUFFER_BYTES = 1 * 1024 * 1024;  // SSE 未解析 buffer 1MB
 const MAX_ERROR_BODY_BYTES = 64 * 1024; // error body 64KB：足够提取安全摘要，绝不无界读取
 
+/* ---- v3.x Phase 2B: 原生 Tool Calling 传输层共享硬上限与校验 ---- */
+const MAX_TOOLS_PER_REQUEST = 32;
+const MAX_TOOL_CALLS_PER_RESPONSE = 16;
+const MAX_TOOL_ARGUMENTS_CHARS = 64 * 1024;
+const TOOL_NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const DANGEROUS_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isPlainObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function hasDangerousProtoKey(val, seen = new WeakSet()) {
+  if (!val || typeof val !== 'object') return false;
+  if (seen.has(val)) return false;
+  seen.add(val);
+  if (Array.isArray(val)) {
+    for (let i = 0; i < val.length; i++) {
+      if (hasDangerousProtoKey(val[i], seen)) return true;
+    }
+    return false;
+  }
+  const keys = Object.keys(val);
+  for (const k of keys) {
+    if (DANGEROUS_PROTO_KEYS.has(k)) return true;
+    if (hasDangerousProtoKey(val[k], seen)) return true;
+  }
+  if (Object.prototype.hasOwnProperty.call(val, '__proto__')) return true;
+  return false;
+}
+
+function stripDangerousProtoKeys(val) {
+  if (Array.isArray(val)) {
+    return val.map((item) => stripDangerousProtoKeys(item));
+  }
+  if (isPlainObject(val)) {
+    const out = {};
+    for (const k of Object.keys(val)) {
+      if (DANGEROUS_PROTO_KEYS.has(k)) continue;
+      out[k] = stripDangerousProtoKeys(val[k]);
+    }
+    return out;
+  }
+  return val;
+}
+
+function makeInvalidToolsError(detail) {
+  return makeProviderError({
+    status: null,
+    provider: 'transport',
+    requestStage: 'request_validation',
+    errorType: 'invalid_tools',
+    retryable: false,
+    safeDetail: detail || 'invalid tools definition'
+  });
+}
+
+/**
+ * 校验并浅拷贝 tools / toolChoice（绝不修改调用方入参，非法一律 fail-closed）。
+ */
+function normalizeRequestTools(tools, toolChoice) {
+  if ((tools === undefined || tools === null) && (toolChoice === undefined || toolChoice === null)) {
+    return { hasTools: false };
+  }
+  if (tools === undefined || tools === null) {
+    throw makeInvalidToolsError('toolChoice requires tools');
+  }
+  if (!Array.isArray(tools) || tools.length === 0 || tools.length > MAX_TOOLS_PER_REQUEST) {
+    throw makeInvalidToolsError('tools must be a non-empty array of at most ' + MAX_TOOLS_PER_REQUEST + ' items');
+  }
+  const seenNames = new Set();
+  const cleanTools = [];
+  for (let i = 0; i < tools.length; i++) {
+    const item = tools[i];
+    if (!isPlainObject(item) || item.type !== 'function' || !isPlainObject(item.function)) {
+      throw makeInvalidToolsError('tool entry must have type="function" and a function object');
+    }
+    const fn = item.function;
+    if (typeof fn.name !== 'string' || !TOOL_NAME_RE.test(fn.name)) {
+      throw makeInvalidToolsError('tool function.name invalid');
+    }
+    if (seenNames.has(fn.name)) {
+      throw makeInvalidToolsError('duplicate tool name: ' + fn.name);
+    }
+    seenNames.add(fn.name);
+    if (fn.description !== undefined && typeof fn.description !== 'string') {
+      throw makeInvalidToolsError('tool function.description must be a string');
+    }
+    if (fn.parameters !== undefined) {
+      if (!isPlainObject(fn.parameters) || hasDangerousProtoKey(fn.parameters)) {
+        throw makeInvalidToolsError('tool function.parameters must be a safe plain object');
+      }
+    }
+    const cleanFn = { name: fn.name };
+    if (fn.description !== undefined) cleanFn.description = fn.description;
+    if (fn.parameters !== undefined) cleanFn.parameters = fn.parameters;
+    cleanTools.push({ type: 'function', function: cleanFn });
+  }
+
+  let cleanToolChoice;
+  if (toolChoice !== undefined && toolChoice !== null) {
+    if (toolChoice === 'auto' || toolChoice === 'none' || toolChoice === 'required') {
+      cleanToolChoice = toolChoice;
+    } else if (
+      isPlainObject(toolChoice) &&
+      toolChoice.type === 'function' &&
+      isPlainObject(toolChoice.function) &&
+      typeof toolChoice.function.name === 'string' &&
+      seenNames.has(toolChoice.function.name)
+    ) {
+      cleanToolChoice = { type: 'function', function: { name: toolChoice.function.name } };
+    } else {
+      throw makeInvalidToolsError('invalid toolChoice');
+    }
+  }
+
+  const out = { hasTools: true, tools: cleanTools };
+  if (cleanToolChoice !== undefined) out.toolChoice = cleanToolChoice;
+  return out;
+}
+
+function parseToolCallArguments(rawStr) {
+  const argumentsRaw = typeof rawStr === 'string' ? rawStr : (rawStr == null ? '' : String(rawStr));
+  let parsed;
+  try {
+    parsed = JSON.parse(argumentsRaw);
+  } catch {
+    return { argumentsRaw, arguments: null, parseError: 'INVALID_TOOL_ARGUMENTS_JSON' };
+  }
+  if (!isPlainObject(parsed)) {
+    return { argumentsRaw, arguments: null, parseError: 'TOOL_ARGUMENTS_NON_OBJECT' };
+  }
+  return { argumentsRaw, arguments: stripDangerousProtoKeys(parsed), parseError: null };
+}
+
+/**
+ * 解析非流式 message.tool_calls，返回归一化 ToolCall[]。
+ */
+function parseCompletionToolCalls(message) {
+  const rawList = message && Array.isArray(message.tool_calls) ? message.tool_calls : null;
+  if (!rawList || rawList.length === 0) return [];
+  if (rawList.length > MAX_TOOL_CALLS_PER_RESPONSE) {
+    throw makeResponseTooLargeError(MAX_TOOL_CALLS_PER_RESPONSE, 'response');
+  }
+  const out = [];
+  for (let i = 0; i < rawList.length; i++) {
+    const tc = rawList[i];
+    const fn = (tc && isPlainObject(tc.function)) ? tc.function : {};
+    const rawArg = typeof fn.arguments === 'string' ? fn.arguments : (fn.arguments == null ? '' : String(fn.arguments));
+    if (rawArg.length > MAX_TOOL_ARGUMENTS_CHARS) {
+      throw makeResponseTooLargeError(MAX_TOOL_ARGUMENTS_CHARS, 'response');
+    }
+    const parsed = parseToolCallArguments(rawArg);
+    const id = (tc && typeof tc.id === 'string' && tc.id.trim()) ? tc.id.trim() : ('call_' + i);
+    const name = (typeof fn.name === 'string') ? fn.name.trim() : '';
+    out.push({
+      id,
+      type: 'function',
+      name,
+      argumentsRaw: parsed.argumentsRaw,
+      arguments: parsed.arguments,
+      parseError: parsed.parseError
+    });
+  }
+  return out;
+}
+
+/**
+ * 流式 SSE delta.tool_calls 按 index 增量聚合器。
+ */
+function createToolCallStreamAccumulator() {
+  const slots = new Map();
+  return {
+    feed(deltaToolCalls) {
+      if (!Array.isArray(deltaToolCalls) || deltaToolCalls.length === 0) return [];
+      const deltas = [];
+      for (let i = 0; i < deltaToolCalls.length; i++) {
+        const item = deltaToolCalls[i];
+        const idx = (item && item.index !== undefined) ? item.index : 0;
+        if (!Number.isInteger(idx) || idx < 0 || idx >= MAX_TOOL_CALLS_PER_RESPONSE) {
+          throw makeResponseTooLargeError(MAX_TOOL_CALLS_PER_RESPONSE, 'stream');
+        }
+        let slot = slots.get(idx);
+        if (!slot) {
+          if (slots.size >= MAX_TOOL_CALLS_PER_RESPONSE) {
+            throw makeResponseTooLargeError(MAX_TOOL_CALLS_PER_RESPONSE, 'stream');
+          }
+          slot = { index: idx, id: '', name: '', argumentsRaw: '' };
+          slots.set(idx, slot);
+        }
+        if (item && typeof item.id === 'string' && item.id.trim()) {
+          slot.id = item.id.trim();
+        }
+        const fn = (item && isPlainObject(item.function)) ? item.function : null;
+        if (fn && typeof fn.name === 'string' && fn.name.length > 0) {
+          if (slot.name.length + fn.name.length > 256) {
+            throw makeResponseTooLargeError(256, 'stream');
+          }
+          slot.name += fn.name;
+        }
+        const argChunk = (fn && typeof fn.arguments === 'string') ? fn.arguments : '';
+        if (argChunk.length > 0) {
+          if (slot.argumentsRaw.length + argChunk.length > MAX_TOOL_ARGUMENTS_CHARS) {
+            throw makeResponseTooLargeError(MAX_TOOL_ARGUMENTS_CHARS, 'stream');
+          }
+          slot.argumentsRaw += argChunk;
+        }
+        deltas.push({
+          index: idx,
+          id: slot.id || ('call_' + idx),
+          name: slot.name.trim(),
+          argumentsDelta: argChunk
+        });
+      }
+      return deltas;
+    },
+    finalize() {
+      const sorted = Array.from(slots.values()).sort((a, b) => a.index - b.index);
+      return sorted.map((slot) => {
+        const parsed = parseToolCallArguments(slot.argumentsRaw);
+        return {
+          id: slot.id || ('call_' + slot.index),
+          type: 'function',
+          name: slot.name.trim(),
+          argumentsRaw: parsed.argumentsRaw,
+          arguments: parsed.arguments,
+          parseError: parsed.parseError
+        };
+      });
+    }
+  };
+}
+
 function makeResponseTooLargeError(limit, stage) {
   const err = new Error('response body exceeds ' + limit + ' bytes');
   err.name = 'ResponseTooLargeError';
@@ -324,6 +556,13 @@ module.exports = {
   MAX_STREAM_TEXT_CHARS,
   MAX_SSE_BUFFER_BYTES,
   MAX_ERROR_BODY_BYTES,
+  MAX_TOOLS_PER_REQUEST,
+  MAX_TOOL_CALLS_PER_RESPONSE,
+  MAX_TOOL_ARGUMENTS_CHARS,
+  TOOL_NAME_RE,
+  normalizeRequestTools,
+  parseCompletionToolCalls,
+  createToolCallStreamAccumulator,
   normalizeBaseURL,
   resolveChatCompletionsURL,
   classifyProviderHttpError,

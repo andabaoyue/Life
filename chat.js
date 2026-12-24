@@ -829,6 +829,43 @@ window.addEventListener('focus', () => { syncMicState(); });
 // 首次装载时同步一次（窗口可能带着旧配置打开）
 syncMicState();
 
+// v3.x Phase 3B：外勤工作台可折叠侧边栏接线（默认折叠，点击按钮显式展开）
+const excursionToggle = document.getElementById('excursionToggle');
+const excursionSidebar = document.getElementById('excursionSidebar');
+let excursionCtrl = null;
+if (excursionSidebar && window.ExcursionPanel && typeof window.ExcursionPanel.createExcursionSidebarController === 'function') {
+  excursionCtrl = window.ExcursionPanel.createExcursionSidebarController({
+    root: excursionSidebar,
+    api,
+    t: (k, fb) => (typeof t === 'function' ? t(k, fb) : (fb || k)),
+    onHandbackNotice: () => {
+      if (!chatList) return;
+      const row = document.createElement('div');
+      row.className = 'b-row b-note';
+      const txt = document.createElement('div');
+      txt.className = 'b-text';
+      txt.textContent = (typeof t === 'function')
+        ? t('excursion.handback.notice', '初澜刚结束了外勤 · 点开右上角工作台查看过程与草稿')
+        : '初澜刚结束了外勤 · 点开右上角工作台查看过程与草稿';
+      row.appendChild(txt);
+      chatList.appendChild(row);
+      chatList.scrollTop = chatList.scrollHeight;
+    }
+  });
+}
+if (excursionToggle && excursionSidebar) {
+  excursionToggle.addEventListener('click', async () => {
+    const nextOpen = excursionSidebar.classList.contains('hidden');
+    excursionSidebar.classList.toggle('hidden', !nextOpen);
+    if (api && typeof api.chatExcursionSidebar === 'function') {
+      try { await api.chatExcursionSidebar(nextOpen); } catch {}
+    }
+    if (nextOpen && excursionCtrl && typeof excursionCtrl.refresh === 'function') {
+      excursionCtrl.refresh();
+    }
+  });
+}
+
 // 关闭语义（拍板）：× / ESC / 右键 —— 只隐藏不销毁（主进程拦截 close 落 hide）
 if (chatClose) chatClose.addEventListener('click', () => api && api.chatWindowClose && api.chatWindowClose());
 window.addEventListener('keydown', (e) => {

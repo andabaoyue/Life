@@ -57,6 +57,7 @@ const RUNTIME_SOURCES = Object.freeze([
   'ui-settings.js',
   'ui-research.js',
   'ui-tts-player.js',
+  'ui-excursion-panel.js',
   'vision-picker-preload.js',
   'vision-picker.html',
   'vision-picker.js',

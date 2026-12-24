@@ -518,6 +518,7 @@ function releaseActiveCard(proposalId) {
 }
 
 async function onProposalSignal(payload) {
+  if (payload && payload.excursionId) return;
   let id = null;
   try {
     id = payload && payload.proposalId;

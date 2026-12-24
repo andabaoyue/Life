@@ -32,6 +32,25 @@ function makeLocalFallbackDeferredError(cause = null) {
   return err;
 }
 
+function secondarySupportsToolCalling(secondary) {
+  try {
+    return Boolean(secondary && typeof secondary.capabilities === 'function' && secondary.capabilities().toolCalling === true);
+  } catch {
+    return false;
+  }
+}
+
+function makeFallbackUnsupportedToolCallingError(cause = null) {
+  const err = new Error('FALLBACK_UNSUPPORTED_TOOL_CALLING');
+  err.name = 'UnsupportedCapabilityError';
+  err.code = 'FALLBACK_UNSUPPORTED_TOOL_CALLING';
+  err.errorType = 'unsupported_capability';
+  err.requestStage = 'capability';
+  err.retryable = false;
+  err.primaryError = cause || null;
+  return err;
+}
+
 /**
  * 回落判据（单一真源）
  *
@@ -206,6 +225,8 @@ function createFallbackAdapter({
        *    （离线轻陪伴），那里要的是"她还能说话"，不是"她写下的东西进档案"。
        */
       const blockLocalFallback = Boolean(isSecondaryLocal && !(opts && opts.allowLocalFallback === true));
+      const hasTools = Boolean(opts && opts.tools !== undefined && opts.tools !== null);
+      const blockToolFallback = Boolean(hasTools && !secondarySupportsToolCalling(secondary));
 
       // 未配置备用：退化为纯熔断保护（快速失败，不改变既有单端点行为）
       if (!secondary) {
@@ -252,6 +273,9 @@ function createFallbackAdapter({
           if (blockLocalFallback) {
             throw makeLocalFallbackDeferredError(err);
           }
+          if (blockToolFallback) {
+            throw err;
+          }
           return await doFallbackComplete(err, msgs, opts);
         } finally {
           if (!settled && typeof activeBreaker.releaseHalfOpenProbe === 'function') {
@@ -260,7 +284,10 @@ function createFallbackAdapter({
         }
       }
 
-      // 主端点熔断中（open）：直接走备用端点（若本地兜底守卫拦截，则延后不降级小模型）
+      // 主端点熔断中（open）：直接走备用端点（若不支持 toolCalling 优先报精确原因，其次走本地兜底守卫）
+      if (blockToolFallback) {
+        throw makeFallbackUnsupportedToolCallingError(null);
+      }
       if (blockLocalFallback) {
         throw makeLocalFallbackDeferredError(null);
       }
@@ -273,6 +300,11 @@ function createFallbackAdapter({
         emitted++;
         if (typeof onDelta === 'function') onDelta(d);
       };
+      const wrappedOpts = (opts && typeof opts.onToolCallDelta === 'function')
+        ? { ...opts, onToolCallDelta: (td) => { emitted++; opts.onToolCallDelta(td); } }
+        : opts;
+      const hasTools = Boolean(opts && opts.tools !== undefined && opts.tools !== null);
+      const blockToolFallback = Boolean(hasTools && !secondarySupportsToolCalling(secondary));
 
       // 未配置备用：退化为纯熔断保护
       if (!secondary) {
@@ -283,7 +315,7 @@ function createFallbackAdapter({
         }
         let settled = false;
         try {
-          const r = await primary.stream(msgs, countingDelta, opts);
+          const r = await primary.stream(msgs, countingDelta, wrappedOpts);
           activeBreaker.recordSuccess();
           settled = true;
           if (r && r.usage) lastUsage = r.usage;
@@ -305,7 +337,7 @@ function createFallbackAdapter({
       if (activeBreaker.allowAttempt()) {
         let settled = false;
         try {
-          const r = await primary.stream(msgs, countingDelta, opts);
+          const r = await primary.stream(msgs, countingDelta, wrappedOpts);
           activeBreaker.recordSuccess();
           settled = true;
           if (r && r.usage) lastUsage = r.usage;
@@ -324,6 +356,9 @@ function createFallbackAdapter({
           if (!shouldFallback(err, opts && opts.signal)) {
             throw err;
           }
+          if (blockToolFallback) {
+            throw err;
+          }
           return await doFallbackStream(err, msgs, onDelta, opts);
         } finally {
           if (!settled && typeof activeBreaker.releaseHalfOpenProbe === 'function') {
@@ -333,6 +368,9 @@ function createFallbackAdapter({
       }
 
       // 主端点熔断中（open）：直接走备用端点
+      if (blockToolFallback) {
+        throw makeFallbackUnsupportedToolCallingError(null);
+      }
       return await doFallbackStream(null, msgs, onDelta, opts);
     }
   };

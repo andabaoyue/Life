@@ -160,6 +160,27 @@ contextBridge.exposeInMainWorld('deskpet', {
   menuClose: () => ipcRenderer.send('menu-close'),
   onMenuAction: (cb) => sub('menu-action', (e, act) => cb(act)),
 
+  // v3.x Phase 3B：外勤工作台侧边栏几何与只读/受控 IPC（零凭据、零任意路径）
+  chatExcursionSidebar: (open, sidebarWidth) => ipcRenderer.invoke('chat-excursion-sidebar', {
+    open: Boolean(open),
+    sidebarWidth
+  }),
+  excursion: {
+    status: () => ipcRenderer.invoke('excursion:status'),
+    start: (goal) => ipcRenderer.invoke('excursion:start', { goal }),
+    stop: () => ipcRenderer.invoke('excursion:stop'),
+    confirm: (payload) => ipcRenderer.invoke('excursion:confirm', {
+      excursionId: payload && payload.excursionId,
+      proposalId: payload && payload.proposalId,
+      decision: payload && payload.decision
+    }),
+    logs: (limit) => ipcRenderer.invoke('excursion:logs', { limit }),
+    logDetail: (excursionId) => ipcRenderer.invoke('excursion:log-detail', { excursionId }),
+    dismissHandback: (handbackId) => ipcRenderer.invoke('excursion:dismiss-handback', { handbackId }),
+    openWorkbench: (excursionId) => ipcRenderer.invoke('excursion:open-workbench', { excursionId }),
+    onEvent: (cb) => sub('excursion:event', (e, ev) => cb(ev))
+  },
+
   // Agent 治理 + 受控执行通道（D-1 建管道 / D-3 加确认 / D-4 加执行）。
   // 🔒 execute 存在，但它**不是万能钥匙**：主进程侧是三重默认关闭
   //   （killSwitch=true + allowed=[] + 无 scope 根），默认状态下必然被拒。

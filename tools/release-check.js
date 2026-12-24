@@ -358,7 +358,7 @@ const RUNTIME_ENTRIES = [
   'pet.js', 'chat.js',
   'ui-i18n.js', 'ui-chat-store.js', 'ui-chat-render.js',
   'ui-provider-presets.js', 'ui-outfit-complete.js', 'ui-agent-confirm.js',
-  'ui-pet-stage.js', 'ui-wardrobe.js', 'ui-settings.js', 'ui-research.js', 'ui-tts-player.js',
+  'ui-pet-stage.js', 'ui-wardrobe.js', 'ui-settings.js', 'ui-research.js', 'ui-tts-player.js', 'ui-excursion-panel.js',
   'src/**', 'assets/**', 'package.json'
 ];
 function checkBuilderClosure() {

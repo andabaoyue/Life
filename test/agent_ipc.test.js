@@ -143,10 +143,10 @@ console.log('--- D-1 Agent IPC 治理通道门禁 ---');
     stat.policy.killSwitch === false &&
     Array.isArray(stat.registeredCapabilities));
 
-  // v2.0-s2 配对更新：CAPABILITIES 新增沙盒结构能力 mkdir/move/remove（共 8 项；network.request 仍硬封死）。
+  // v3.x Phase 2A 配对更新：CAPABILITIES 新增本地只读挂载三能力 local.list/local.search/local.read_range（共 11 项；network.request 仍硬封死）。
   const caps = h.call('agent:get-capabilities', h.trustedEvent);
   check('D1-3 get-capabilities 只读返回元数据，network.request 标记为硬封死',
-    caps && caps.ok === true && caps.capabilities.length === 8 &&
+    caps && caps.ok === true && caps.capabilities.length === 11 &&
     caps.capabilities.some((c) => c.name === 'network.request' && c.hardDenied === true));
 
   const audit = h.call('agent:get-audit-log', h.trustedEvent);

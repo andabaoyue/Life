@@ -99,7 +99,10 @@ const {
   makeResponseTooLargeError,
   MAX_RESPONSE_BYTES,
   MAX_STREAM_TEXT_CHARS,
-  MAX_SSE_BUFFER_BYTES
+  MAX_SSE_BUFFER_BYTES,
+  normalizeRequestTools,
+  parseCompletionToolCalls,
+  createToolCallStreamAccumulator
 } = require('./openai-transport'); // SEC-03: 与 Generic 共用同一套响应大小硬上限
 
 class DeepSeek {
@@ -146,7 +149,8 @@ class DeepSeek {
     }
 
     try {
-      const res = await this.raw({
+      const normTools = normalizeRequestTools(opts.tools, opts.toolChoice);
+      const reqBody = {
         model: this.cfg.model,
         messages,
         stream: false,
@@ -155,7 +159,12 @@ class DeepSeek {
         thinking: { type: 'disabled' },
         temperature: opts.temperature ?? 0.3,
         max_tokens: opts.maxTokens ?? 400
-      }, ctrl.signal);
+      };
+      if (normTools.hasTools) {
+        reqBody.tools = normTools.tools;
+        if (normTools.toolChoice !== undefined) reqBody.tool_choice = normTools.toolChoice;
+      }
+      const res = await this.raw(reqBody, ctrl.signal);
       let j;
       try {
         // SEC-03: 流式有界读取 —— JSON.parse 前即限制原始 body；超限 fail-closed 不触发 retry
@@ -178,11 +187,17 @@ class DeepSeek {
           cause: parseErr
         });
       }
+      const choice = j.choices?.[0];
+      const finishReason = (choice && typeof choice.finish_reason === 'string' && choice.finish_reason)
+        ? choice.finish_reason : null;
+      const toolCalls = parseCompletionToolCalls(choice && choice.message);
       return this._markProviderRuntimeResponse({
-        text: (j.choices?.[0]?.message?.content || '').trim(),
+        text: (choice?.message?.content || '').trim(),
         usage: j.usage || {},
         observedModel: (typeof j.model === 'string' && j.model.trim()) ? j.model.trim() : null,
-        attempts: res.attempts || 1
+        attempts: res.attempts || 1,
+        toolCalls,
+        finishReason
       }, { adapter: 'deepseek' });
     } catch (err) {
       if (err.message === 'request timeout') {
@@ -225,9 +240,12 @@ class DeepSeek {
     let full = '';
     let usage = {};
     let observedModel = null;
+    let finishReason = null;
+    const toolAcc = createToolCallStreamAccumulator();
 
     try {
-      const res = await this.raw({
+      const normTools = normalizeRequestTools(opts.tools, opts.toolChoice);
+      const reqBody = {
         model: this.cfg.model,
         messages,
         stream: true,
@@ -244,7 +262,12 @@ class DeepSeek {
         // 600 对日常对话偏紧：一句完整回复常在 300~600 token 之间，
         // 偶遇长回复就会被无声切掉半截。放宽到 1200 留足余量。
         max_tokens: opts.maxTokens ?? 1200
-      }, ctrl.signal);
+      };
+      if (normTools.hasTools) {
+        reqBody.tools = normTools.tools;
+        if (normTools.toolChoice !== undefined) reqBody.tool_choice = normTools.toolChoice;
+      }
+      const res = await this.raw(reqBody, ctrl.signal);
 
       reader = res.body.getReader();
       const sseParser = createSSEParser({
@@ -266,7 +289,24 @@ class DeepSeek {
             return;
           }
           if (j.usage) usage = j.usage;
-          const d = j.choices?.[0]?.delta?.content;
+          const choice0 = j.choices?.[0];
+          if (choice0 && typeof choice0.finish_reason === 'string' && choice0.finish_reason) {
+            finishReason = choice0.finish_reason;
+          }
+          const tcDelta = choice0?.delta?.tool_calls;
+          if (Array.isArray(tcDelta) && tcDelta.length > 0) {
+            try {
+              const deltas = toolAcc.feed(tcDelta);
+              if (typeof opts.onToolCallDelta === 'function') {
+                for (const td of deltas) opts.onToolCallDelta(td);
+              }
+            } catch (tcErr) {
+              ctrl.abort(tcErr);
+              streamError = tcErr;
+              return;
+            }
+          }
+          const d = choice0?.delta?.content;
           if (d) {
             // SEC-03: 累计文本上限 —— 追加前检查，不得先无界 full += d；走 streamError 出口保留 partial 语义
             if (full.length + d.length > MAX_STREAM_TEXT_CHARS) {
@@ -372,7 +412,15 @@ class DeepSeek {
         streamError.partial = full;
         throw streamError;
       }
-      return this._markProviderRuntimeResponse({ text: full, usage, observedModel, attempts: res.attempts || 1 }, { adapter: 'deepseek' });
+      const toolCalls = toolAcc.finalize();
+      return this._markProviderRuntimeResponse({
+        text: full,
+        usage,
+        observedModel,
+        attempts: res.attempts || 1,
+        toolCalls,
+        finishReason
+      }, { adapter: 'deepseek' });
     } catch (outerErr) {
       if (reader) {
         try { await reader.cancel(); } catch {}

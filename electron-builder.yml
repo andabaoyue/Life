@@ -38,6 +38,7 @@ files:
   - "ui-settings.js"
   - "ui-research.js"
   - "ui-tts-player.js"
+  - "ui-excursion-panel.js"
   - "src/**"
   - "assets/**"
   - "package.json"
