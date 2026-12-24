@@ -25,6 +25,22 @@ const FAMILIES = {
   },
   gothic: {
     dress: 'gothic_black_01', shoes: 'black_boots_01'
+  },
+  lazy_moonwhite: {
+    dress: 'moonwhite_shirt_dress_01', shoes: 'moonwhite_slippers_01'
+  },
+  quiet_mistblue: {
+    outerwear: 'mistblue_cardigan_01', top: 'cream_cotton_tee_01',
+    bottom: 'soft_lounge_shorts_01', socks: 'slouch_socks_01'
+  },
+  bright_dawnsky: {
+    outerwear: 'dawn_sky_jacket_01', top: 'warm_ivory_top_01',
+    bottom: 'dawn_light_shorts_01', socks: 'light_ankle_socks_01',
+    shoes: 'ivory_sneakers_01'
+  },
+  wrap_oatmeal: {
+    outerwear: 'oatmeal_hood_cloak_01', dress: 'cream_knit_dress_01',
+    socks: 'warm_thick_socks_01', shoes: 'oatmeal_plush_slippers_01'
   }
 };
 

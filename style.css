@@ -953,6 +953,49 @@ body.showlog #bubble { display: none !important; }
   background: rgba(255, 255, 255, .04);
   border-color: rgba(255, 255, 255, .2);
 }
+.wd-accessories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.wd-acc-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--r-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.wd-acc-btn::after {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--text-subtle);
+  background: transparent;
+  transition: background .15s, border-color .15s;
+}
+.wd-acc-btn:hover {
+  background: rgba(255, 255, 255, .09);
+  border-color: var(--border-accent);
+}
+.wd-acc-btn.on {
+  background: rgba(126, 168, 255, 0.16);
+  border-color: var(--accent);
+  color: #f4f8ff;
+  font-weight: 600;
+}
+.wd-acc-btn.on::after {
+  border-color: var(--accent);
+  background: var(--accent);
+}
 .wd-empty {
   grid-column: 1 / -1;
   padding: 14px 12px;
@@ -1771,7 +1814,7 @@ body.showlog #bubble { display: none !important; }
 #panel, #log, #researchPanel, #wardrobe { cursor: grab; }
 #panel button, #panel input, #panel select, #panel textarea, #panel .pnav-item,
 #panel .memlist, #panel .stats,
-#wardrobe .wd-current, #wardrobe .wd-presets, #wardrobe .wd-slots,
+#wardrobe .wd-current, #wardrobe .wd-presets, #wardrobe .wd-accessories, #wardrobe .wd-slots,
 #log button, #logBody, #researchPanel button, #researchPanel select, #researchBody,
 #researchPanel .r-trait-card { cursor: auto; }
 #wardrobe button { cursor: pointer; }

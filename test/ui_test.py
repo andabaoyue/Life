@@ -208,13 +208,13 @@ with sync_playwright() as p:
     const ITEMS = {
       hair:[{id:'silver_wavy_01',name:'银白微卷长发'}],
       hairAccessory:[{id:'black_bow_01',name:'右侧黑色蝴蝶结'}],
-      top:[{id:'lace_corset_01',name:'黑色蕾丝吊带'},{id:'gray_tee_01',name:'灰色宽松T恤'}],
-      bottom:[{id:'black_shorts_01',name:'黑色短裤'},{id:'sport_shorts_01',name:'深灰运动短裤'}],
-      dress:[{id:'gothic_black_01',name:'哥特黑连衣裙'}],
-      socks:[{id:'white_thighhigh_01',name:'白色过膝袜'}],
-      shoes:[{id:'black_boots_01',name:'黑色厚底靴'},{id:'white_sneakers_01',name:'白色运动鞋'}],
-      outerwear:[{id:'white_tech_jacket_01',name:'落肩白色外套'}],
-      accessory:[{id:'choker_key_01',name:'黑色项圈（钥匙坠）'}]};
+      top:[{id:'lace_corset_01',name:'黑色蕾丝吊带'},{id:'gray_tee_01',name:'灰色宽松T恤'},{id:'cream_cotton_tee_01',name:'奶白软棉内搭'},{id:'warm_ivory_top_01',name:'暖米白短袖T恤'}],
+      bottom:[{id:'black_shorts_01',name:'黑色短裤'},{id:'sport_shorts_01',name:'深灰运动短裤'},{id:'soft_lounge_shorts_01',name:'浅雾灰宽松软短裤'},{id:'dawn_light_shorts_01',name:'浅灰蓝轻快短裤'}],
+      dress:[{id:'gothic_black_01',name:'哥特黑连衣裙'},{id:'moonwhite_shirt_dress_01',name:'月白宽大长衬衫裙'},{id:'cream_knit_dress_01',name:'米白软针织长裙'}],
+      socks:[{id:'white_thighhigh_01',name:'白色过膝袜'},{id:'slouch_socks_01',name:'奶白中筒堆堆袜'},{id:'light_ankle_socks_01',name:'浅米白短袜'},{id:'warm_thick_socks_01',name:'暖米白厚针织袜'}],
+      shoes:[{id:'black_boots_01',name:'黑色厚底靴'},{id:'white_sneakers_01',name:'白色运动鞋'},{id:'moonwhite_slippers_01',name:'月白软拖鞋'},{id:'ivory_sneakers_01',name:'暖米白轻便运动鞋'},{id:'oatmeal_plush_slippers_01',name:'燕麦毛绒软拖鞋'}],
+      outerwear:[{id:'white_tech_jacket_01',name:'落肩白色外套'},{id:'mistblue_cardigan_01',name:'雾蓝软针织长开衫'},{id:'dawn_sky_jacket_01',name:'浅晴空蓝短外套'},{id:'oatmeal_hood_cloak_01',name:'燕麦浅咖软绒兜帽斗篷'}],
+      accessory:[{id:'choker_key_01',name:'黑色项圈（钥匙坠）'},{id:'soft_gray_scarf_01',name:'浅奶灰素色软围巾'}]};
     const FILE = {};
     Object.entries(ITEMS).forEach(([s,arr]) => arr.forEach(i => {
       const dir = {hair:'hair',hairAccessory:'hair-accessories',top:'tops',bottom:'bottoms',
@@ -262,7 +262,7 @@ with sync_playwright() as p:
       },
       async wardrobeState(){
         return { catalog:{ slots:SLOTS, items:ITEMS,
-                  presets:{default:'默认白毛套装',casual:'日常休闲',gothic:'哥特风'},
+                  presets:{default:'默认白毛套装',casual:'日常休闲',gothic:'哥特风',lazy_moonwhite:'懒 · 月白衬衫',quiet_mistblue:'静 · 雾蓝开衫',bright_dawnsky:'亮 · 晴空轻快',wrap_oatmeal:'裹 · 燕麦斗篷'},
                   wipPresets:[],
                   equip:window.__wd.equip, preset:window.__wd.preset },
                  layers: layers() };
@@ -279,7 +279,7 @@ with sync_playwright() as p:
       },
       async wardrobePreset(id){
         window.__calls.push(['preset',id]);
-        if(!{default:1,casual:1,gothic:1}[id]) return {ok:false,error:'没有这个套装'};
+        if(!{default:1,casual:1,gothic:1,lazy_moonwhite:1,quiet_mistblue:1,bright_dawnsky:1,wrap_oatmeal:1}[id]) return {ok:false,error:'没有这个套装'};
         const P = {
           default:{hair:'silver_wavy_01',hairAccessory:'black_bow_01',top:'lace_corset_01',
                    bottom:'black_shorts_01',dress:null,socks:'white_thighhigh_01',
@@ -287,7 +287,18 @@ with sync_playwright() as p:
           casual:{top:'gray_tee_01',bottom:'sport_shorts_01',dress:null,
                   shoes:'white_sneakers_01',outerwear:null},
           gothic:{dress:'gothic_black_01',top:null,bottom:null,
-                  shoes:'black_boots_01',outerwear:null}}[id];
+                  shoes:'black_boots_01',outerwear:null},
+          lazy_moonwhite:{hair:'silver_wavy_01',hairAccessory:null,dress:'moonwhite_shirt_dress_01',
+                  top:null,bottom:null,socks:null,shoes:'moonwhite_slippers_01',outerwear:null},
+          quiet_mistblue:{hair:'silver_wavy_01',hairAccessory:null,outerwear:'mistblue_cardigan_01',
+                  top:'cream_cotton_tee_01',bottom:'soft_lounge_shorts_01',dress:null,
+                  socks:'slouch_socks_01',shoes:null},
+          bright_dawnsky:{hair:'silver_wavy_01',hairAccessory:null,outerwear:'dawn_sky_jacket_01',
+                  top:'warm_ivory_top_01',bottom:'dawn_light_shorts_01',dress:null,
+                  socks:'light_ankle_socks_01',shoes:'ivory_sneakers_01'},
+          wrap_oatmeal:{hair:'silver_wavy_01',hairAccessory:null,dress:'cream_knit_dress_01',
+                  top:null,bottom:null,outerwear:'oatmeal_hood_cloak_01',
+                  socks:'warm_thick_socks_01',shoes:'oatmeal_plush_slippers_01'}}[id];
         const next = {...window.__wd.equip,...P};
         const bad = validate(next);
         if(bad) return {ok:false,error:bad};
@@ -344,8 +355,8 @@ with sync_playwright() as p:
     pg2.wait_for_timeout(250)
     pg2.click('#menu div[data-act="wardrobe"]')   # v1.0：衣橱独立入菜单
     pg2.wait_for_timeout(500)
-    check("衣柜渲染出 3 个预设按钮",
-          pg2.evaluate("document.querySelectorAll('#wdPresets button').length") == 3)
+    check("衣柜渲染出 7 个预设按钮",
+          pg2.evaluate("document.querySelectorAll('#wdPresets button').length") == 7)
     check("当前预设高亮",
           pg2.evaluate("document.querySelector('#wdPresets button.on').textContent")
           == "默认白毛套装")
@@ -367,7 +378,7 @@ with sync_playwright() as p:
     check("衣柜 presets 均已解锁（无 wd-wip 与待制作后缀）",
           pg2.evaluate("""(() => {
             const btns = [...document.querySelectorAll('#wdPresets button')];
-            return btns.length === 3
+            return btns.length === 7
               && !document.querySelector('#wdPresets button.wd-wip')
               && btns.every(b => !b.textContent.includes('待制作') && !b.textContent.includes('In Progress'));
           })()"""))
@@ -417,6 +428,153 @@ with sync_playwright() as p:
           gothic_info["preset"] == "gothic" and gothic_info["top"] is None
           and gothic_info["bottom"] is None and gothic_info["hasDress"] and gothic_info["all160x200"],
           repr(gothic_info))
+
+    # Batch 1：百搭饰品轻量开关（浅奶灰围巾）+ 懒·月白衬衫切套保留围巾
+    check("衣橱百搭饰品区渲染浅奶灰围巾开关",
+          pg2.evaluate("!!document.querySelector('#wdAccessories button[data-item-id=\"soft_gray_scarf_01\"]')"))
+    pg2.evaluate("document.querySelector('#wdAccessories button[data-item-id=\"soft_gray_scarf_01\"]').click()")
+    wait_until(pg2, """() => window.__wd.equip.accessory === 'soft_gray_scarf_01'
+      && [...document.querySelectorAll('#layers img')].some(i => i.src.includes('soft_gray_scarf_01.png') && i.complete && i.naturalWidth === 160)""")
+    pg2.evaluate("[...document.querySelectorAll('#wdPresets button')].find(b => b.textContent.includes('月白衬衫')).click()")
+    wait_until(pg2, """() => {
+      const imgs = [...document.querySelectorAll('#layers img')];
+      return window.__wd.preset === 'lazy_moonwhite'
+        && imgs.some(i => i.src.includes('moonwhite_shirt_dress_01.png'))
+        && imgs.some(i => i.src.includes('moonwhite_slippers_01.png'))
+        && imgs.every(i => i.complete && i.naturalWidth > 0);
+    }""")
+    lazy_info = pg2.evaluate("""(() => {
+      const imgs = [...document.querySelectorAll('#layers img')];
+      const srcs = imgs.map(i => i.getAttribute('src') || '');
+      return {
+        preset: window.__wd.preset,
+        acc: window.__wd.equip.accessory,
+        bow: window.__wd.equip.hairAccessory,
+        hasDress: srcs.some(s => s.endsWith('dresses/moonwhite_shirt_dress_01.png')),
+        hasSlip: srcs.some(s => s.endsWith('shoes/moonwhite_slippers_01.png')),
+        hasScarf: srcs.some(s => s.endsWith('accessories/soft_gray_scarf_01.png')),
+        all160x200: imgs.every(i => i.naturalWidth === 160 && i.naturalHeight === 200),
+      };
+    })()""")
+    check("Batch 1 切到 lazy_moonwhite 加载 160x200 月白衬衫与软拖、摘黑蝴蝶结且保留已戴围巾",
+          lazy_info["preset"] == "lazy_moonwhite" and lazy_info["acc"] == "soft_gray_scarf_01"
+          and lazy_info["bow"] is None and lazy_info["hasDress"] and lazy_info["hasSlip"]
+          and lazy_info["hasScarf"] and lazy_info["all160x200"],
+          repr(lazy_info))
+
+    # Batch 2：切到 quiet_mistblue（静 · 雾蓝开衫）加载 4 件 160×200、shoes===null 且保留已戴围巾
+    pg2.evaluate("[...document.querySelectorAll('#wdPresets button')].find(b => b.textContent.includes('雾蓝开衫')).click()")
+    wait_until(pg2, """() => {
+      const imgs = [...document.querySelectorAll('#layers img')];
+      return window.__wd.preset === 'quiet_mistblue'
+        && imgs.some(i => i.src.includes('mistblue_cardigan_01.png'))
+        && imgs.some(i => i.src.includes('cream_cotton_tee_01.png'))
+        && imgs.some(i => i.src.includes('soft_lounge_shorts_01.png'))
+        && imgs.some(i => i.src.includes('slouch_socks_01.png'))
+        && imgs.every(i => i.complete && i.naturalWidth > 0);
+    }""")
+    quiet_info = pg2.evaluate("""(() => {
+      const imgs = [...document.querySelectorAll('#layers img')];
+      const srcs = imgs.map(i => i.getAttribute('src') || '');
+      return {
+        preset: window.__wd.preset,
+        acc: window.__wd.equip.accessory,
+        shoes: window.__wd.equip.shoes,
+        dress: window.__wd.equip.dress,
+        bow: window.__wd.equip.hairAccessory,
+        hasCard: srcs.some(s => s.endsWith('outerwear/mistblue_cardigan_01.png')),
+        hasTee: srcs.some(s => s.endsWith('tops/cream_cotton_tee_01.png')),
+        hasShorts: srcs.some(s => s.endsWith('bottoms/soft_lounge_shorts_01.png')),
+        hasSocks: srcs.some(s => s.endsWith('socks/slouch_socks_01.png')),
+        hasScarf: srcs.some(s => s.endsWith('accessories/soft_gray_scarf_01.png')),
+        all160x200: imgs.every(i => i.naturalWidth === 160 && i.naturalHeight === 200),
+      };
+    })()""")
+    check("Batch 2 切到 quiet_mistblue 加载 4 件 160x200（shoes=null 堆堆袜）且保留已戴围巾",
+          quiet_info["preset"] == "quiet_mistblue" and quiet_info["acc"] == "soft_gray_scarf_01"
+          and quiet_info["shoes"] is None and quiet_info["dress"] is None and quiet_info["bow"] is None
+          and quiet_info["hasCard"] and quiet_info["hasTee"] and quiet_info["hasShorts"]
+          and quiet_info["hasSocks"] and quiet_info["hasScarf"] and quiet_info["all160x200"],
+          repr(quiet_info))
+
+    # Batch 3：切到 bright_dawnsky（亮 · 晴空轻快）加载 5 件 160×200 且保留已戴围巾
+    pg2.evaluate("[...document.querySelectorAll('#wdPresets button')].find(b => b.textContent.includes('晴空轻快')).click()")
+    wait_until(pg2, """() => {
+      const imgs = [...document.querySelectorAll('#layers img')];
+      return window.__wd.preset === 'bright_dawnsky'
+        && imgs.some(i => i.src.includes('dawn_sky_jacket_01.png'))
+        && imgs.some(i => i.src.includes('warm_ivory_top_01.png'))
+        && imgs.some(i => i.src.includes('dawn_light_shorts_01.png'))
+        && imgs.some(i => i.src.includes('light_ankle_socks_01.png'))
+        && imgs.some(i => i.src.includes('ivory_sneakers_01.png'))
+        && imgs.every(i => i.complete && i.naturalWidth > 0);
+    }""")
+    bright_info = pg2.evaluate("""(() => {
+      const imgs = [...document.querySelectorAll('#layers img')];
+      const srcs = imgs.map(i => i.getAttribute('src') || '');
+      return {
+        preset: window.__wd.preset,
+        acc: window.__wd.equip.accessory,
+        dress: window.__wd.equip.dress,
+        bow: window.__wd.equip.hairAccessory,
+        hasJac: srcs.some(s => s.endsWith('outerwear/dawn_sky_jacket_01.png')),
+        hasTop: srcs.some(s => s.endsWith('tops/warm_ivory_top_01.png')),
+        hasShorts: srcs.some(s => s.endsWith('bottoms/dawn_light_shorts_01.png')),
+        hasSocks: srcs.some(s => s.endsWith('socks/light_ankle_socks_01.png')),
+        hasShoes: srcs.some(s => s.endsWith('shoes/ivory_sneakers_01.png')),
+        hasScarf: srcs.some(s => s.endsWith('accessories/soft_gray_scarf_01.png')),
+        all160x200: imgs.every(i => i.naturalWidth === 160 && i.naturalHeight === 200),
+      };
+    })()""")
+    check("Batch 3 切到 bright_dawnsky 加载 5 件 160x200 且保留已戴围巾",
+          bright_info["preset"] == "bright_dawnsky" and bright_info["acc"] == "soft_gray_scarf_01"
+          and bright_info["dress"] is None and bright_info["bow"] is None
+          and bright_info["hasJac"] and bright_info["hasTop"] and bright_info["hasShorts"]
+          and bright_info["hasSocks"] and bright_info["hasShoes"] and bright_info["hasScarf"]
+          and bright_info["all160x200"],
+          repr(bright_info))
+
+    # Batch 4：切到 wrap_oatmeal（裹 · 燕麦斗篷）加载 4 件 160×200（dress+outerwear 合法叠穿）且保留已戴围巾
+    pg2.evaluate("[...document.querySelectorAll('#wdPresets button')].find(b => b.textContent.includes('燕麦斗篷')).click()")
+    wait_until(pg2, """() => {
+      const imgs = [...document.querySelectorAll('#layers img')];
+      return window.__wd.preset === 'wrap_oatmeal'
+        && imgs.some(i => i.src.includes('oatmeal_hood_cloak_01.png'))
+        && imgs.some(i => i.src.includes('cream_knit_dress_01.png'))
+        && imgs.some(i => i.src.includes('warm_thick_socks_01.png'))
+        && imgs.some(i => i.src.includes('oatmeal_plush_slippers_01.png'))
+        && imgs.every(i => i.complete && i.naturalWidth === 160 && i.naturalHeight === 200);
+    }""")
+    wrap_info = pg2.evaluate("""(() => {
+      const imgs = [...document.querySelectorAll('#layers img')];
+      const srcs = imgs.map(i => i.src);
+      return {
+        preset: window.__wd.preset,
+        acc: window.__wd.equip.accessory,
+        top: window.__wd.equip.top,
+        bottom: window.__wd.equip.bottom,
+        bow: window.__wd.equip.hairAccessory,
+        hasCloak: srcs.some(s => s.endsWith('outerwear/oatmeal_hood_cloak_01.png')),
+        hasDress: srcs.some(s => s.endsWith('dresses/cream_knit_dress_01.png')),
+        hasSocks: srcs.some(s => s.endsWith('socks/warm_thick_socks_01.png')),
+        hasShoes: srcs.some(s => s.endsWith('shoes/oatmeal_plush_slippers_01.png')),
+        hasScarf: srcs.some(s => s.endsWith('accessories/soft_gray_scarf_01.png')),
+        all160x200: imgs.every(i => i.naturalWidth === 160 && i.naturalHeight === 200),
+      };
+    })()""")
+    check("Batch 4 切到 wrap_oatmeal 加载 4 件 160x200（dress+outerwear 合法叠穿）且保留已戴围巾",
+          wrap_info["preset"] == "wrap_oatmeal" and wrap_info["acc"] == "soft_gray_scarf_01"
+          and wrap_info["top"] is None and wrap_info["bottom"] is None and wrap_info["bow"] is None
+          and wrap_info["hasCloak"] and wrap_info["hasDress"]
+          and wrap_info["hasSocks"] and wrap_info["hasShoes"] and wrap_info["hasScarf"]
+          and wrap_info["all160x200"],
+          repr(wrap_info))
+
+    pg2.evaluate("document.querySelector('#wdAccessories button[data-item-id=\"soft_gray_scarf_01\"]').click()")
+    wait_until(pg2, """() => window.__wd.equip.accessory === null
+      && ![...document.querySelectorAll('#layers img')].some(i => i.src.includes('soft_gray_scarf_01.png'))""")
+    check("Batch 1 再次点击浅奶灰围巾开关一键摘下",
+          pg2.evaluate("window.__wd.equip.accessory === null"))
 
     # 复位回 default 套装，保持后续用例基线隔离
     pg2.evaluate("[...document.querySelectorAll('#wdPresets button')].find(b => b.textContent.trim() === '默认白毛套装').click()")
@@ -829,12 +987,15 @@ with sync_playwright() as p:
       c.tick(t + 16);
       const sleepAfterClean = allLayersClean();
 
-      // 2. SIT across default / casual / gothic
+      // 2. SIT across default / casual / gothic / quiet_mistblue / bright_dawnsky / wrap_oatmeal
       const sitResults = {};
       for (const [preset, needle, checkSlot] of [
         ['default', 'white_tech_jacket_01.png', 'outerwear'],
         ['casual', 'gray_tee_01.png', 'top'],
         ['gothic', 'gothic_black_01.png', 'dress'],
+        ['quiet_mistblue', 'mistblue_cardigan_01.png', 'outerwear'],
+        ['bright_dawnsky', 'dawn_sky_jacket_01.png', 'outerwear'],
+        ['wrap_oatmeal', 'oatmeal_hood_cloak_01.png', 'outerwear'],
       ]) {
         await waitPresetApplied(preset, needle);
         c.playAction('sit', { duration: 12000, reason: 'e2e_sit_' + preset });
@@ -844,10 +1005,13 @@ with sync_playwright() as p:
         const cf0 = await waitImg('#layers img[data-slot="posePropFront"]');
         const bEl = document.querySelector('#layers img[data-slot="base"]');
         const uEl = document.querySelector(`#layers img[data-slot="${checkSlot}"]`);
-        const hiddenLegs = ['socks', 'shoes'].concat(preset === 'gothic' ? [] : ['bottom']).every(slot => {
+        const legSlots = (preset === 'gothic' || preset === 'wrap_oatmeal') ? ['socks', 'shoes']
+          : preset === 'quiet_mistblue' ? ['socks', 'bottom']
+          : ['socks', 'shoes', 'bottom'];
+        const hiddenLegs = legSlots.every(slot => {
           const el = document.querySelector(`#layers img[data-slot="${slot}"]`);
           return el && el.style.display === 'none';
-        });
+        }) && (preset !== 'quiet_mistblue' || !document.querySelector('#layers img[data-slot="shoes"]'));
         const baseClip = bEl?.style.clipPath;
         const baseTrans = bEl?.style.transform;
         const upperClip = uEl?.style.clipPath;
@@ -905,7 +1069,7 @@ with sync_playwright() as p:
           and cozy_check["sleepAfterClean"]["fx"] == 0
           and cozy_check["sleepAfterClean"]["clean"],
           repr(cozy_check["sleepSnap0"]))
-    check("P2-② SIT 抱枕坐歇跨 default/casual/gothic(160×200) 裁33%下沉15% + 受戳零残留复原",
+    check("P2-② SIT 抱枕坐歇跨 default/casual/gothic/quiet_mistblue/bright_dawnsky/wrap_oatmeal(160×200) 裁33%下沉15% + 受戳零残留复原",
           all(
               "props/sit_cushion_back.png" in (cozy_check["sitResults"][p]["backSrc"] or "")
               and cozy_check["sitResults"][p]["backZ"] == "0"
@@ -921,7 +1085,7 @@ with sync_playwright() as p:
               and cozy_check["sitResults"][p]["hiddenLegs"]
               and cozy_check["sitResults"][p]["afterClean"]["props"] == 0
               and cozy_check["sitResults"][p]["afterClean"]["clean"]
-              for p in ("default", "casual", "gothic")
+              for p in ("default", "casual", "gothic", "quiet_mistblue", "bright_dawnsky", "wrap_oatmeal")
           ),
           repr(cozy_check["sitResults"]))
 

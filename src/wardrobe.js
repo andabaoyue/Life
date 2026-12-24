@@ -112,6 +112,46 @@ const CATALOG = {
   white_tech_jacket_01: { slot: 'outerwear', name: '落肩白色外套', file: 'outerwear/white_tech_jacket_01.png',
                           tags: ['默认', '白色', '外套'] },
 
+  /* Batch 1 新衣（追加在既有 12 条条目之后，保护首项索引不变式） */
+  moonwhite_shirt_dress_01: { slot: 'dress', name: '月白宽大长衬衫裙', file: 'dresses/moonwhite_shirt_dress_01.png',
+                              tags: ['月白', '宽松', '衬衫裙', '轻省'] },
+  moonwhite_slippers_01: { slot: 'shoes', name: '月白软拖鞋', file: 'shoes/moonwhite_slippers_01.png',
+                           tags: ['月白', '居家', '软拖鞋'] },
+  soft_gray_scarf_01: { slot: 'accessory', name: '浅奶灰素色软围巾', file: 'accessories/soft_gray_scarf_01.png',
+                        tags: ['围巾', '浅奶灰', '百搭', '可选外饰'] },
+
+  /* Batch 2 新衣（quiet_mistblue 静 · 雾蓝开衫） */
+  mistblue_cardigan_01: { slot: 'outerwear', name: '雾蓝软针织长开衫', file: 'outerwear/mistblue_cardigan_01.png',
+                          tags: ['雾蓝', '针织', '开衫', '宽松'] },
+  cream_cotton_tee_01: { slot: 'top', name: '奶白软棉内搭', file: 'tops/cream_cotton_tee_01.png',
+                         tags: ['奶白', '软棉', '素色', '内搭'] },
+  soft_lounge_shorts_01: { slot: 'bottom', name: '浅雾灰宽松软短裤', file: 'bottoms/soft_lounge_shorts_01.png',
+                           tags: ['浅雾灰', '宽松', '居家', '软短裤'] },
+  slouch_socks_01: { slot: 'socks', name: '奶白中筒堆堆袜', file: 'socks/slouch_socks_01.png',
+                     tags: ['奶白', '堆堆袜', '居家'] },
+
+  /* Batch 3 新衣（bright_dawnsky 亮 · 晴空轻快） */
+  dawn_sky_jacket_01: { slot: 'outerwear', name: '浅晴空蓝短外套', file: 'outerwear/dawn_sky_jacket_01.png',
+                        tags: ['晴空蓝', '短外套', '轻快', '利落'] },
+  warm_ivory_top_01: { slot: 'top', name: '暖米白短袖T恤', file: 'tops/warm_ivory_top_01.png',
+                       tags: ['暖米白', '短袖', 'T恤', '轻快'] },
+  dawn_light_shorts_01: { slot: 'bottom', name: '浅灰蓝轻快短裤', file: 'bottoms/dawn_light_shorts_01.png',
+                          tags: ['浅灰蓝', '短裤', '轻快', '利落'] },
+  light_ankle_socks_01: { slot: 'socks', name: '浅米白短袜', file: 'socks/light_ankle_socks_01.png',
+                          tags: ['浅米白', '短袜', '齐踝'] },
+  ivory_sneakers_01: { slot: 'shoes', name: '暖米白轻便运动鞋', file: 'shoes/ivory_sneakers_01.png',
+                       tags: ['暖米白', '运动鞋', '轻便'] },
+
+  /* Batch 4 新衣（wrap_oatmeal 裹 · 燕麦斗篷） */
+  oatmeal_hood_cloak_01: { slot: 'outerwear', name: '燕麦浅咖软绒兜帽斗篷', file: 'outerwear/oatmeal_hood_cloak_01.png',
+                           tags: ['燕麦色', '斗篷', '软绒', '冬日'] },
+  cream_knit_dress_01: { slot: 'dress', name: '米白软针织长裙', file: 'dresses/cream_knit_dress_01.png',
+                         tags: ['米白', '针织', '长裙', '保暖'] },
+  warm_thick_socks_01: { slot: 'socks', name: '暖米白厚针织袜', file: 'socks/warm_thick_socks_01.png',
+                         tags: ['暖米白', '厚袜', '针织'] },
+  oatmeal_plush_slippers_01: { slot: 'shoes', name: '燕麦毛绒软拖鞋', file: 'shoes/oatmeal_plush_slippers_01.png',
+                               tags: ['燕麦色', '毛绒', '软拖鞋', '居家'] },
+
 };
 
 /* ---------- 预设套装 ----------
@@ -140,6 +180,41 @@ const PRESETS = {
       dress: 'gothic_black_01', top: null, bottom: null,
       shoes: 'black_boots_01', outerwear: null
     }
+  },
+  lazy_moonwhite: {
+    name: '懒 · 月白衬衫',
+    equip: {
+      hair: 'silver_wavy_01', hairAccessory: null,
+      dress: 'moonwhite_shirt_dress_01', top: null, bottom: null,
+      socks: null, shoes: 'moonwhite_slippers_01', outerwear: null
+    }
+  },
+  quiet_mistblue: {
+    name: '静 · 雾蓝开衫',
+    equip: {
+      hair: 'silver_wavy_01', hairAccessory: null,
+      outerwear: 'mistblue_cardigan_01', top: 'cream_cotton_tee_01',
+      bottom: 'soft_lounge_shorts_01', dress: null,
+      socks: 'slouch_socks_01', shoes: null
+    }
+  },
+  bright_dawnsky: {
+    name: '亮 · 晴空轻快',
+    equip: {
+      hair: 'silver_wavy_01', hairAccessory: null,
+      outerwear: 'dawn_sky_jacket_01', top: 'warm_ivory_top_01',
+      bottom: 'dawn_light_shorts_01', dress: null,
+      socks: 'light_ankle_socks_01', shoes: 'ivory_sneakers_01'
+    }
+  },
+  wrap_oatmeal: {
+    name: '裹 · 燕麦斗篷',
+    equip: {
+      hair: 'silver_wavy_01', hairAccessory: null,
+      dress: 'cream_knit_dress_01', top: null, bottom: null,
+      outerwear: 'oatmeal_hood_cloak_01',
+      socks: 'warm_thick_socks_01', shoes: 'oatmeal_plush_slippers_01'
+    }
   }
 };
 
@@ -161,6 +236,26 @@ const STYLE_AFFINITIES = {
     name: '默认白毛套装',
     affinities: { attachment_need: 0.7, quiet_preference: 0.2 },
     mood: '偏好被宽大外套包裹的温暖与依恋，温柔而有安全感'
+  },
+  lazy_moonwhite: {
+    name: '懒 · 月白衬衫',
+    affinities: { quiet_preference: 0.55, vitality: -0.75, social_initiative: -0.3 },
+    mood: '偏好轻省宽松、不被催促的松弛感'
+  },
+  quiet_mistblue: {
+    name: '静 · 雾蓝开衫',
+    affinities: { quiet_preference: 0.65, self_continuity: 0.5, attachment_need: 0.35, philosophical_curiosity: 0.25 },
+    mood: '偏好深夜独处看窗外、裹着柔软针织发呆的安宁'
+  },
+  bright_dawnsky: {
+    name: '亮 · 晴空轻快',
+    affinities: { vitality: 0.7, social_initiative: 0.65, meaning_presence: 0.45 },
+    mood: '偏好天亮刚醒、轻快不拖沓的清朗感'
+  },
+  wrap_oatmeal: {
+    name: '裹 · 燕麦斗篷',
+    affinities: { attachment_need: 0.6, quiet_preference: 0.5, vitality: -0.5 },
+    mood: '偏好冬日裹严实、温暖依赖窝起来的安稳感'
   }
 };
 

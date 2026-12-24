@@ -822,6 +822,7 @@
       setText('secDanger', 'sec.danger');
       setText('wardrobeTitle', 'sec.wardrobe');
       setText('wdPresetsTitle', 'wd.presetsTitle');
+      setText('wdAccessoriesTitle', 'wd.accessoriesTitle');
       setText('wdHint', 'wd.hint');
       setText('wdSuggestBtn', 'wardrobe.applyComplete');
       setText('wdCloseHint', 'panel.closeHint');

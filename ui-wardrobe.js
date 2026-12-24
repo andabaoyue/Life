@@ -85,9 +85,12 @@
 
     async function refreshWardrobe() {
       const presetBox = document.getElementById('wdPresets');
+      const accBox = document.getElementById('wdAccessories');
+      const accTitle = document.getElementById('wdAccessoriesTitle');
       const slotBox = document.getElementById('wdSlots');
       const nowBox = document.getElementById('wdCurrent');
       presetBox.textContent = '';
+      if (accBox) accBox.textContent = '';
       slotBox.textContent = '';
       if (nowBox) nowBox.textContent = '';
       if (!api) {
@@ -173,6 +176,32 @@
           refreshWardrobe();
         });
         presetBox.appendChild(b);
+      }
+
+      if (accBox) {
+        const accItems = (cat.items && cat.items.accessory) || [];
+        const curAcc = cat.equip ? cat.equip.accessory : null;
+        if (accTitle) accTitle.classList.toggle('hidden', accItems.length === 0);
+        accBox.classList.toggle('hidden', accItems.length === 0);
+        for (const it of accItems) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          const isOn = curAcc === it.id;
+          b.className = 'wd-acc-btn' + (isOn ? ' on' : '');
+          b.dataset.itemId = it.id;
+          b.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+          b.textContent = t('wardrobe.item.' + it.id, it.name);
+          b.addEventListener('click', async () => {
+            wdAnchor = null;
+            const nextVal = isOn ? null : it.id;
+            const r = await api.wardrobeSet('accessory', nextVal);
+            if (!r || !r.ok) {
+              say((nextVal ? t('wardrobe.putOnFailed') : t('wardrobe.offFailed')) + ((r && r.error) || ''));
+            }
+            refreshWardrobe();
+          });
+          accBox.appendChild(b);
+        }
       }
 
       for (const slot of cat.slots) {

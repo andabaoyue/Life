@@ -77,7 +77,7 @@
 | 银白与冰蓝发/眼 | `#FFFFFF` / `#F2F5FC` / `#E2E8F4` / `#A0D0F5` / `#A5C2E6` / `#6EA5E1` / `#324C78` / `#4178B4` / `#203250` | 纯白高光 / 银白主发 / 冰蓝眼与三阶发尾 |
 | 黑白灰服饰与道具 | `#D0D8E8` / `#A9B4C8` / `#7E8494` / `#555A68` / `#3A3E48` / `#1A1820` | 白色冷阴影 / 中浅灰固有色 / 亮侧描边 / 深褶 / 暗侧描边与项圈 / 曜石黑蝴蝶结与靴 |
 
-> 全套 `160×200` 素体、14 件衣柜散件、FX 与姿态道具严格锁死在 `Chulan 32`（`chulan_32.gpl`）色板内，单图与全量资产均不得引入色板外杂色。
+> 全套 `160×200` 素体、原始 14 件基础衣柜散件、FX 与姿态道具严格锁死在 `Chulan 32`（`chulan_32.gpl`）色板内；新衣扩展资产（`lazy_moonwhite`、`quiet_mistblue`、`bright_dawnsky`、`wrap_oatmeal` 与 `soft_gray_scarf_01` 共 16 件）允许使用共享扩展色板 `chulan_wardrobe_ext.gpl`（`Chulan 32` + 14 色暖白/雾蓝/燕麦共享增补，共 46 色），且**任意整装合成图（含叠戴围巾）仍严格锁定 `C1_colors ≤ 32` 色、0 离线杂色**。
 
 ---
 
@@ -94,8 +94,8 @@
 | **紧凑桌宠窗口** | **256 × 320**（透明无边框，维持 `ASPECT = 1.25`） | 紧凑窗下 `#pet { bottom: 0px; }` 在 `96×120` 下保留 154px 顶部气泡空间，在 `128×160` 原味 1:1 下保留 114px 空间 |
 | **透明通道** | **32-bit RGBA，1-bit 二值化 Alpha（仅 0 或 255）** | **0 颗半透明像素**（`α ∈ [1, 254]` 一律判 FAIL） |
 
-> **✅ 现役资产迁移完成注记（64×80 → 160×200）**：  
-> `assets/character/` 下全部活跃立绘、L2 表情/动作差分、14 件衣柜散件、`fx/` 与 `props/` 共 43 张图（含 `assets/pet.png` 共 44 张活跃 PNG）已全部统一切换至 **`160×200`、`BASE_y = 185`（泪痣 `(89, 63)` `#A86E6A`）**，0 件遗留现役部件混入旧 `64×80`（`y=79`）体系；后续新增部件须严守同一 `160×200` 坐标系。
+> **✅ 现役资产迁移与新衣扩展完成注记（64×80 → 160×200）**：  
+> `assets/character/` 下全部活跃立绘、L2 表情/动作差分、30 张衣柜 PNG（原始 14 件 + 新衣扩展 16 件）、`fx/` 与 `props/` 共 59 张图（含 `assets/pet.png` 共 **60 张活跃 PNG**）已全部统一切换至 **`160×200`、`BASE_y = 185`（泪痣 `(89, 63)` `#A86E6A`）**，0 件遗留现役部件混入旧 `64×80`（`y=79`）体系；后续新增部件须严守同一 `160×200` 坐标系。
 
 ### 2.2 真实代码目录与 14 级全正数 Z 序（对齐 `src/wardrobe.js` & `pet.js`）
 
@@ -135,7 +135,7 @@
 |---|---|---|
 | **素体 `base_pixel_chibi.png`** | **✅ 已实装（`160×200`）** | 纯净无衣带双臂素体（`BASE_y = 185`、泪痣 `(89, 63)` `#A86E6A`、`Chulan 32`） |
 | **L2 眨眼 / 8 态情绪 / 6 态动作差分** | **✅ 已实装（14 张）** | `blink_{half,closed}`、`expr_{happy,embarrassed,sad,annoyed,curious,thinking}` 与 `action_{poked_squint,dragged,yawn,look_left,look_right,sleep}` |
-| **14 件衣柜部件与 3 套预设** | **✅ 已实装（`160×200`）** | `default`、`casual`、`gothic` 全部升级为 `160×200` 并解锁，含双层 `hair_back` / `hair_front` |
+| **30 张衣柜 PNG 与 7 套预设** | **✅ 已实装（`160×200`）** | `default`、`casual`、`gothic`、`lazy_moonwhite`、`quiet_mistblue`、`bright_dawnsky`、`wrap_oatmeal` 共 7 套预设 + 2 件百搭 `accessory`（`choker_key_01` / `soft_gray_scarf_01`），含双层 `hair_back` / `hair_front` 与共享扩展色板 `chulan_wardrobe_ext.gpl` |
 | **`z=70` FX 与 `z=0/46` 姿态道具** | **✅ 已实装（14 张）** | `fx/{sleep_zzz,poke_spark,drag_fluster}` 与 `props/{sleep_pillow/quilt,sit_cushion}` 均通过零残留验收 |
 | **像素模式跨屏渲染与缩放锁** | **✅ 已实装** | `DomAnimationRenderer({ pixelSnap: true })` 按 DPR 吸附整像素位移；`src/pet-display-size.js` 按屏幕可用区计算尺寸并智能切换 `pixel-crisp` |
 | **双腿反相行走精灵帧（L1 步态）** | **可选拓展项** | 当前 `WALK` 采用方案 A（正面不镜像 + 整像素弹跳步态），后续可按同坐标系平滑拓展 |

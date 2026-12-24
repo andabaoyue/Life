@@ -217,7 +217,7 @@ const cat = w.catalog();
 check('catalog 返回 9 槽位与 9 组条目',
   cat.slots.length === 9 && Object.keys(cat.items).length === 9);
 check('catalog 带当前 equip 与预设名表',
-  !!cat.equip && Object.keys(cat.presets).length === 3);
+  !!cat.equip && Object.keys(cat.presets).length === 7);
 check('每个条目有 id/name/tags（UI 渲染依赖）',
   Object.values(cat.items).flat().every(i => i.id && i.name && Array.isArray(i.tags)));
 
@@ -324,8 +324,8 @@ check('promptBlock(null) 保持经典向下兼容', (() => {
     const sz = readPngSize(fp);
     if (sz.w !== 160 || sz.h !== 200) badSizes.push(`${rel}:${sz.w}x${sz.h}`);
   }
-  check('P1-② CATALOG 全部 14 个衣柜 PNG 均存在且严格为 160×200',
-    files.size === 14 && badSizes.length === 0,
+  check('Batch 4 CATALOG 全部 30 个衣柜 PNG 均存在且严格为 160×200',
+    files.size === 30 && badSizes.length === 0,
     `files=${files.size} bad=${JSON.stringify(badSizes)}`);
 
   const w2 = new Wardrobe(tmp());
@@ -340,6 +340,86 @@ check('promptBlock(null) 保持经典向下兼容', (() => {
     && w2.equip.top === null && w2.equip.bottom === null;
   check('P1-② casual 3 件套与 gothic 连衣裙预设图层路径解析正确且互通不冲突',
     casualOk && gothicOk);
+
+  // Batch 1: lazy_moonwhite 预设切换、互斥与围巾跨套保留 + 特质偏好象限
+  w2.setEquip('accessory', 'soft_gray_scarf_01');
+  const rLazy = w2.applyPreset('lazy_moonwhite');
+  const lazySrcs = w2.layers().map(l => l.src);
+  check('Batch 1 lazy_moonwhite 切换正确且省略 accessory 保留已戴围巾',
+    rLazy.ok === true
+    && w2.equip.dress === 'moonwhite_shirt_dress_01'
+    && w2.equip.shoes === 'moonwhite_slippers_01'
+    && w2.equip.hairAccessory === null && w2.equip.socks === null
+    && w2.equip.top === null && w2.equip.bottom === null
+    && w2.equip.accessory === 'soft_gray_scarf_01'
+    && lazySrcs.includes('assets/character/dresses/moonwhite_shirt_dress_01.png')
+    && lazySrcs.includes('assets/character/shoes/moonwhite_slippers_01.png')
+    && lazySrcs.includes('assets/character/accessories/soft_gray_scarf_01.png'));
+  check('Batch 1 犯懒低活力象限偏好 lazy_moonwhite（且既有 3 套回归不变）',
+    getSubjectPreferredPreset({ quiet_preference: 120, vitality: -180, social_initiative: -60 }).preset === 'lazy_moonwhite');
+
+  // Batch 2: quiet_mistblue 预设切换、shoes===null 光脚堆堆袜、围巾跨套保留与特质偏好象限
+  const rQuiet = w2.applyPreset('quiet_mistblue');
+  const quietSrcs = w2.layers().map(l => l.src);
+  check('Batch 2 quiet_mistblue 切换正确（shoes===null 光脚堆堆袜、省略 accessory 保留已戴围巾）',
+    rQuiet.ok === true
+    && w2.equip.outerwear === 'mistblue_cardigan_01'
+    && w2.equip.top === 'cream_cotton_tee_01'
+    && w2.equip.bottom === 'soft_lounge_shorts_01'
+    && w2.equip.socks === 'slouch_socks_01'
+    && w2.equip.shoes === null && w2.equip.dress === null && w2.equip.hairAccessory === null
+    && w2.equip.accessory === 'soft_gray_scarf_01'
+    && quietSrcs.includes('assets/character/outerwear/mistblue_cardigan_01.png')
+    && quietSrcs.includes('assets/character/tops/cream_cotton_tee_01.png')
+    && quietSrcs.includes('assets/character/bottoms/soft_lounge_shorts_01.png')
+    && quietSrcs.includes('assets/character/socks/slouch_socks_01.png')
+    && quietSrcs.includes('assets/character/accessories/soft_gray_scarf_01.png'));
+  check('Batch 2 深夜静谧自持象限偏好 quiet_mistblue',
+    getSubjectPreferredPreset({ quiet_preference: 150, self_continuity: 180, attachment_need: 80, philosophical_curiosity: 60 }).preset === 'quiet_mistblue');
+
+  // Batch 3: bright_dawnsky 预设切换、5 件齐备、围巾跨套保留与特质偏好象限
+  const rBright = w2.applyPreset('bright_dawnsky');
+  const brightSrcs = w2.layers().map(l => l.src);
+  check('Batch 3 bright_dawnsky 切换正确（5 件齐备、省略 accessory 保留已戴围巾）',
+    rBright.ok === true
+    && w2.equip.outerwear === 'dawn_sky_jacket_01'
+    && w2.equip.top === 'warm_ivory_top_01'
+    && w2.equip.bottom === 'dawn_light_shorts_01'
+    && w2.equip.socks === 'light_ankle_socks_01'
+    && w2.equip.shoes === 'ivory_sneakers_01'
+    && w2.equip.dress === null && w2.equip.hairAccessory === null
+    && w2.equip.accessory === 'soft_gray_scarf_01'
+    && brightSrcs.includes('assets/character/outerwear/dawn_sky_jacket_01.png')
+    && brightSrcs.includes('assets/character/tops/warm_ivory_top_01.png')
+    && brightSrcs.includes('assets/character/bottoms/dawn_light_shorts_01.png')
+    && brightSrcs.includes('assets/character/socks/light_ankle_socks_01.png')
+    && brightSrcs.includes('assets/character/shoes/ivory_sneakers_01.png')
+    && brightSrcs.includes('assets/character/accessories/soft_gray_scarf_01.png'));
+  check('Batch 3 清朗活力主动象限偏好 bright_dawnsky',
+    getSubjectPreferredPreset({ vitality: 160, social_initiative: 180, meaning_presence: 120 }).preset === 'bright_dawnsky');
+
+  // Batch 4: wrap_oatmeal 预设切换、dress+outerwear 合法叠穿、围巾跨套保留与特质偏好象限
+  const rWrap = w2.applyPreset('wrap_oatmeal');
+  const wrapLayers = w2.layers();
+  const wrapSrcs = wrapLayers.map(l => l.src);
+  const dressIdx = wrapLayers.findIndex(l => l.slot === 'dress');
+  const outerIdx = wrapLayers.findIndex(l => l.slot === 'outerwear');
+  check('Batch 4 wrap_oatmeal 切换正确（dress+outerwear 合法叠穿、省略 accessory 保留已戴围巾）',
+    rWrap.ok === true
+    && w2.equip.dress === 'cream_knit_dress_01'
+    && w2.equip.outerwear === 'oatmeal_hood_cloak_01'
+    && w2.equip.socks === 'warm_thick_socks_01'
+    && w2.equip.shoes === 'oatmeal_plush_slippers_01'
+    && w2.equip.top === null && w2.equip.bottom === null && w2.equip.hairAccessory === null
+    && w2.equip.accessory === 'soft_gray_scarf_01'
+    && dressIdx >= 0 && outerIdx > dressIdx
+    && wrapSrcs.includes('assets/character/outerwear/oatmeal_hood_cloak_01.png')
+    && wrapSrcs.includes('assets/character/dresses/cream_knit_dress_01.png')
+    && wrapSrcs.includes('assets/character/socks/warm_thick_socks_01.png')
+    && wrapSrcs.includes('assets/character/shoes/oatmeal_plush_slippers_01.png')
+    && wrapSrcs.includes('assets/character/accessories/soft_gray_scarf_01.png'));
+  check('Batch 4 依恋静谧低活力象限偏好 wrap_oatmeal',
+    getSubjectPreferredPreset({ attachment_need: 160, quiet_preference: 120, vitality: -120 }).preset === 'wrap_oatmeal');
 })();
 
 /* ---------- v2.0 双层头发全正数 z-index 契约（零破坏 9 槽位） ---------- */

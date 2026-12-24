@@ -125,5 +125,42 @@ check('11 P0-6 行为模拟：连续刷新衣橱不叠加 #wdSuggestBtn 监听�
   return shown && btnEl.handlers.length === 1 && btnClicks === 1;
 })());
 
+check('12 Batch 1 lazy_moonwhite 家族成套补齐（清上下装、配月白软拖、围巾永不入家族）', (() => {
+  const fam = familyOf('moonwhite_shirt_dress_01');
+  const d = completeOutfit({ top: 'lace_corset_01', bottom: 'black_shorts_01', accessory: 'soft_gray_scarf_01' }, CATALOG, 'moonwhite_shirt_dress_01');
+  return fam === 'lazy_moonwhite'
+    && familyOf('soft_gray_scarf_01') === null
+    && d && d.dress === 'moonwhite_shirt_dress_01' && d.shoes === 'moonwhite_slippers_01'
+    && d.top === null && d.bottom === null;
+})());
+
+check('13 Batch 2 quiet_mistblue 家族成套补齐（清连衣裙、配开衫/内搭/短裤/堆堆袜、省略 shoes 不判无效）', (() => {
+  const fam = familyOf('mistblue_cardigan_01');
+  const d = completeOutfit({ dress: 'moonwhite_shirt_dress_01', shoes: 'moonwhite_slippers_01', accessory: 'soft_gray_scarf_01' }, CATALOG, 'mistblue_cardigan_01');
+  return fam === 'quiet_mistblue'
+    && !Object.prototype.hasOwnProperty.call(FAMILIES.quiet_mistblue, 'shoes')
+    && d && d.outerwear === 'mistblue_cardigan_01' && d.top === 'cream_cotton_tee_01'
+    && d.bottom === 'soft_lounge_shorts_01' && d.socks === 'slouch_socks_01'
+    && d.dress === null && d.shoes === 'moonwhite_slippers_01';
+})());
+
+check('14 Batch 3 bright_dawnsky 家族成套补齐（清连衣裙、配齐晴空 5 件、不碰饰品）', (() => {
+  const fam = familyOf('dawn_sky_jacket_01');
+  const d = completeOutfit({ dress: 'moonwhite_shirt_dress_01', accessory: 'soft_gray_scarf_01' }, CATALOG, 'dawn_sky_jacket_01');
+  return fam === 'bright_dawnsky'
+    && d && d.outerwear === 'dawn_sky_jacket_01' && d.top === 'warm_ivory_top_01'
+    && d.bottom === 'dawn_light_shorts_01' && d.socks === 'light_ankle_socks_01'
+    && d.shoes === 'ivory_sneakers_01' && d.dress === null;
+})());
+
+check('15 Batch 4 wrap_oatmeal 家族成套补齐（清上下装、合法叠穿 dress+outerwear、配齐燕麦 4 件、不碰饰品）', (() => {
+  const fam = familyOf('oatmeal_hood_cloak_01');
+  const d = completeOutfit({ top: 'warm_ivory_top_01', bottom: 'dawn_light_shorts_01', accessory: 'soft_gray_scarf_01' }, CATALOG, 'oatmeal_hood_cloak_01');
+  return fam === 'wrap_oatmeal'
+    && d && d.outerwear === 'oatmeal_hood_cloak_01' && d.dress === 'cream_knit_dress_01'
+    && d.socks === 'warm_thick_socks_01' && d.shoes === 'oatmeal_plush_slippers_01'
+    && d.top === null && d.bottom === null;
+})());
+
 console.log('\n' + (failures ? failures + ' 项失败' : '全部通过'));
 process.exit(failures ? 1 : 0);
