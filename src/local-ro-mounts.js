@@ -31,7 +31,9 @@ const MAX_LABEL_CHARS = 40;
 const LOCAL_RO_CAPABILITIES = Object.freeze([
   'local.list',
   'local.search',
-  'local.read_range'
+  'local.read_range',
+  'local.find_files',
+  'local.outline'
 ]);
 
 const LOCAL_RO_READ_EXTENSIONS = Object.freeze(Array.from(new Set([
@@ -45,8 +47,28 @@ const EXTENSIONLESS_RO_ALLOWLIST = new Set([
   'readme', 'license', 'changelog', 'todo', 'notes', 'makefile', 'dockerfile'
 ]);
 
+const ENV_TEMPLATE_ALLOWLIST = new Set([
+  '.env.example', '.env.sample', '.env.template'
+]);
+
 const SENSITIVE_ENTRY_NAMES = new Set([
-  '.git', 'node_modules', '.ssh', '.gnupg', '.aws', 'life-key'
+  '.git', 'node_modules', '.ssh', '.gnupg', '.aws', '.kube', 'life-key',
+  '.git-credentials', '.credentials.yaml', '_netrc', '.netrc', '.npmrc',
+  'login data', 'cookies', 'local state'
+]);
+
+const PRIVATE_KEY_NAME_RE = /^id_(?:rsa|ed25519|ecdsa|dsa)(?:\.[^.]+)?$/i;
+
+const DEFAULT_FIND_IGNORED_DIRS = new Set([
+  '.git', 'node_modules', 'dist', 'win-unpacked', 'build', '.venv', 'venv',
+  '__pycache__', '.next', '.nuxt', 'target', 'out', '$recycle.bin',
+  'system volume information', '.ssh', '.aws', '.gnupg', '.kube'
+]);
+
+const BINARY_PACKAGE_EXTENSIONS = new Set([
+  '.exe', '.dll', '.pak', '.asar', '.zip', '.7z', '.rar', '.tar', '.gz',
+  '.iso', '.mp4', '.mkv', '.avi', '.png', '.jpg', '.jpeg', '.webp',
+  '.bin', '.dat', '.db', '.sqlite'
 ]);
 
 const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
@@ -64,23 +86,40 @@ const MAX_READ_LINES = 200;
 const DEFAULT_READ_CHARS = 3000;
 const MAX_READ_CHARS = 4000;
 const MAX_SEARCH_OUTPUT_CHARS = 4000;
+const DEFAULT_FIND_DEPTH = 6;
+const MAX_FIND_DEPTH = 8;
+const MAX_FIND_VISITED = 2000;
+const DEFAULT_FIND_MATCHES = 100;
+const MAX_FIND_MATCHES = 200;
+const DEFAULT_OUTLINE_ENTRIES = 80;
+const MAX_OUTLINE_ENTRIES = 200;
+const MAX_OUTLINE_CHARS = 4000;
 const MAX_FILE_BYTES = DEFAULT_MAX_READ_BYTES;
 
 function isSensitiveEntryName(name) {
   if (typeof name !== 'string') return true;
   const lower = name.trim().toLowerCase();
   if (!lower) return true;
+  if (ENV_TEMPLATE_ALLOWLIST.has(lower)) return false;
   if (SENSITIVE_ENTRY_NAMES.has(lower)) return true;
   if (lower === '.env' || lower.startsWith('.env.')) return true;
-  if (lower.endsWith('.key') || lower.endsWith('.pem') || lower.endsWith('.p12') || lower.endsWith('.pfx')) return true;
+  if (PRIVATE_KEY_NAME_RE.test(lower)) return true;
+  if (
+    lower.endsWith('.key') || lower.endsWith('.pem') ||
+    lower.endsWith('.p12') || lower.endsWith('.pfx') ||
+    lower.endsWith('.jks') || lower.endsWith('.kdbx')
+  ) return true;
   return false;
 }
 
 function isReadableFileName(fileName) {
+  if (typeof fileName !== 'string') return false;
+  const lower = fileName.trim().toLowerCase();
+  if (ENV_TEMPLATE_ALLOWLIST.has(lower)) return true;
   if (isSensitiveEntryName(fileName)) return false;
   const ext = path.extname(fileName).toLowerCase();
   if (!ext) {
-    return EXTENSIONLESS_RO_ALLOWLIST.has(fileName.trim().toLowerCase());
+    return EXTENSIONLESS_RO_ALLOWLIST.has(lower);
   }
   return LOCAL_RO_READ_EXT_SET.has(ext);
 }
@@ -104,26 +143,72 @@ function hasMalformedAbsoluteRoot(rawPath) {
   return false;
 }
 
-function isForbiddenRootPath(absPath) {
-  if (typeof absPath !== 'string' || !absPath.trim()) return true;
-  const resolved = path.resolve(absPath.trim());
-  const parsed = path.parse(resolved);
-  // 1. 禁止文件系统根（C:\、D:\、/）
-  if (parsed.root === resolved) return true;
-
+function isHardForbiddenTargetPath(realAbsPath, opts = {}) {
+  if (typeof realAbsPath !== 'string' || !realAbsPath.trim()) return true;
+  const resolved = path.resolve(realAbsPath.trim());
   const slashNorm = resolved.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-  // 2. 禁止高危 Windows 系统目录、裸用户主目录与 AppData 根目录
+
+  // 1. 高危 Windows 系统目录及其任意深层子路径
   if (/^[a-z]:\/(?:windows|program files|program files \(x86\)|programdata|system volume information|\$recycle\.bin)(?:\/|$)/.test(slashNorm)) {
     return true;
   }
-  if (/^[a-z]:\/users(?:\/[^/]+)?$/.test(slashNorm)) {
+  // 2. 任意深层 AppData（覆盖浏览器 Login Data / Cookies / Local State / Roaming / LocalLow / 凭据库等；
+  //    仅放行 AppData/Local/Temp/<子目录> 以兼容 Windows 临时测试工作目录，Temp 根自身仍禁）
+  if (/^[a-z]:\/users\/[^/]+\/appdata(?:\/|$)/.test(slashNorm)) {
+    if (!/^[a-z]:\/users\/[^/]+\/appdata\/local\/temp\/[^/]+/.test(slashNorm)) {
+      return true;
+    }
+  }
+  // 3. 任意位置的敏感凭据子目录或凭据文件
+  if (/(?:^|\/)(?:\.ssh|\.aws|\.gnupg|\.kube)(?:\/|$)/.test(slashNorm)) {
     return true;
   }
-  if (/^[a-z]:\/users\/[^/]+\/appdata(?:\/(?:roaming|local|locallow))?$/.test(slashNorm)) {
+  if (/(?:^|\/)\.dsh\/\.credentials\.yaml$/.test(slashNorm)) {
     return true;
   }
-  // 3. 禁止高危 POSIX 系统目录与裸主目录
+  // 4. 高危 POSIX 系统目录及其任意深层子路径
   if (/^\/(?:etc|var|usr|bin|sbin|lib|lib64|proc|sys|dev|boot|root|system|library)(?:\/|$)/.test(slashNorm)) {
+    return true;
+  }
+  // 5. 若提供 userDataDir，双向绝不允许重叠（词法 + realPath 双重防护）
+  if (opts && typeof opts.userDataDir === 'string' && opts.userDataDir.trim()) {
+    const fsImpl = opts.fs || fs;
+    const lexicalUserData = path.resolve(opts.userDataDir.trim());
+    const realUserData = safeRealPath(opts.userDataDir.trim(), fsImpl);
+    if (
+      isPathInsideRoot(resolved, lexicalUserData) ||
+      isPathInsideRoot(lexicalUserData, resolved) ||
+      isPathInsideRoot(resolved, realUserData) ||
+      isPathInsideRoot(realUserData, resolved)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isForbiddenRootPath(absPath, opts = {}) {
+  if (typeof absPath !== 'string' || !absPath.trim()) return true;
+  const resolved = path.resolve(absPath.trim());
+  const parsed = path.parse(resolved);
+  const allowDriveRoot = Boolean(opts && opts.allowDriveRoot === true);
+
+  // 1. 文件系统根：默认全拒；仅显式 allowDriveRoot: true 且为非系统数据盘根（绝非 / 与 C:\ / SystemDrive）时放行
+  if (parsed.root === resolved) {
+    if (!allowDriveRoot) return true;
+    if (/^[a-zA-Z]:[\\/]?$/.test(resolved)) {
+      const driveLetter = resolved.slice(0, 2).toUpperCase();
+      const sysDrive = String(process.env.SystemDrive || 'C:').slice(0, 2).toUpperCase();
+      if (driveLetter === 'C:' || driveLetter === sysDrive) return true;
+      return false;
+    }
+    return true;
+  }
+
+  if (isHardForbiddenTargetPath(resolved)) return true;
+
+  const slashNorm = resolved.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  if (/^[a-z]:\/users(?:\/[^/]+)?$/.test(slashNorm)) {
     return true;
   }
   if (/^\/(?:home|users)(?:\/[^/]+)?$/.test(slashNorm)) {
@@ -155,13 +240,16 @@ function sanitizeLocalReadOnlyMounts(raw) {
     const rawRoot = typeof item.rootPath === 'string' ? item.rootPath.trim() : '';
     if (hasMalformedAbsoluteRoot(rawRoot)) continue;
     const normalizedRoot = path.resolve(rawRoot);
-    if (isForbiddenRootPath(normalizedRoot)) continue;
+    const allowDriveRoot = item.allowDriveRoot === true;
+    if (isForbiddenRootPath(normalizedRoot, { allowDriveRoot })) continue;
     seenIds.add(mountId);
-    out.push({
+    const entry = {
       mountId,
       rootPath: normalizedRoot,
       label: sanitizeMountLabel(item.label, mountId)
-    });
+    };
+    if (allowDriveRoot) entry.allowDriveRoot = true;
+    out.push(entry);
   }
   return out;
 }
@@ -220,7 +308,7 @@ function resolveValidatedMount(mounts, mountId, opts = {}) {
   if (!realRoot) {
     return { ok: false, code: 'MOUNT_UNAVAILABLE', error: 'MOUNT_UNAVAILABLE' };
   }
-  if (isForbiddenRootPath(realRoot)) {
+  if (isForbiddenRootPath(realRoot, { allowDriveRoot: Boolean(found.allowDriveRoot) })) {
     return { ok: false, code: 'FORBIDDEN_MOUNT_ROOT', error: 'FORBIDDEN_MOUNT_ROOT' };
   }
 
@@ -240,6 +328,10 @@ function resolveValidatedMount(mounts, mountId, opts = {}) {
     }
   }
 
+  if (isHardForbiddenTargetPath(realRoot)) {
+    return { ok: false, code: 'HARD_FORBIDDEN_PATH', error: 'HARD_FORBIDDEN_PATH' };
+  }
+
   return {
     ok: true,
     mountId: found.mountId,
@@ -251,7 +343,7 @@ function resolveValidatedMount(mounts, mountId, opts = {}) {
 /**
  * 校验并解析挂载点内的相对目标路径（防 .. 穿越、绝对路径、ADS 冒号、保留名、敏感段、软链接逃逸）。
  */
-function resolveMountRelativeTarget(mountRealRoot, relPath, fsImpl = fs) {
+function resolveMountRelativeTarget(mountRealRoot, relPath, fsImpl = fs, opts = {}) {
   const raw = relPath == null ? '' : String(relPath).trim();
   if (!raw || raw === '.') {
     return { ok: true, relPath: '', absPath: mountRealRoot, isRoot: true };
@@ -303,6 +395,9 @@ function resolveMountRelativeTarget(mountRealRoot, relPath, fsImpl = fs) {
   } catch {
     return { ok: false, code: 'NOT_FOUND', error: 'NOT_FOUND' };
   }
+  if (isHardForbiddenTargetPath(realTarget, { userDataDir: opts && opts.userDataDir, fs: fsImpl })) {
+    return { ok: false, code: 'HARD_FORBIDDEN_PATH', error: 'HARD_FORBIDDEN_PATH' };
+  }
   if (!isPathInsideRoot(realTarget, mountRealRoot)) {
     return { ok: false, code: 'PATH_ESCAPE', error: 'PATH_ESCAPE' };
   }
@@ -335,7 +430,7 @@ function localList(mounts, params = {}, opts = {}) {
   const mv = resolveValidatedMount(mounts, params && params.mountId, opts);
   if (!mv.ok) return mv;
 
-  const target = resolveMountRelativeTarget(mv.realRoot, params && params.relPath, fsImpl);
+  const target = resolveMountRelativeTarget(mv.realRoot, params && params.relPath, fsImpl, opts);
   if (!target.ok) return target;
 
   let dirStat;
@@ -415,7 +510,7 @@ function localSearch(mounts, params = {}, opts = {}) {
   }
   const queryLower = queryRaw.toLowerCase();
 
-  const target = resolveMountRelativeTarget(mv.realRoot, params && params.relPath, fsImpl);
+  const target = resolveMountRelativeTarget(mv.realRoot, params && params.relPath, fsImpl, opts);
   if (!target.ok) return target;
 
   const rawMaxMatches = Number(params && params.maxMatches);
@@ -581,7 +676,7 @@ function localReadRange(mounts, params = {}, opts = {}) {
   if (typeof rawRel !== 'string' || !rawRel.trim()) {
     return { ok: false, code: 'MISSING_REL_PATH', error: 'MISSING_REL_PATH' };
   }
-  const target = resolveMountRelativeTarget(mv.realRoot, rawRel, fsImpl);
+  const target = resolveMountRelativeTarget(mv.realRoot, rawRel, fsImpl, opts);
   if (!target.ok) return target;
   if (target.isRoot) {
     return { ok: false, code: 'NOT_A_FILE', error: 'NOT_A_FILE' };
@@ -661,6 +756,273 @@ function localReadRange(mounts, params = {}, opts = {}) {
 }
 
 /**
+ * 纯确定性通配符匹配（仅支持 * 与 ?，合并连续 * 防止 ReDoS，长度 <=80，不区分大小写）。
+ */
+function matchSimpleGlob(name, pattern) {
+  if (!pattern || typeof pattern !== 'string') return true;
+  const trimmed = pattern.trim().slice(0, 80);
+  if (!trimmed || trimmed === '*') return true;
+  const collapsed = trimmed.replace(/\*+/g, '*');
+  const escaped = collapsed.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+  try {
+    return new RegExp('^' + escaped + '$', 'i').test(String(name || ''));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 能力 4：local.find_files — 多盘防卡死文件定位（忽略重型目录与二进制大包，深度/条目/命中 200 硬上限）。
+ */
+function localFindFiles(mounts, params = {}, opts = {}) {
+  const fsImpl = (opts && opts.fs) ? opts.fs : fs;
+  const mv = resolveValidatedMount(mounts, params && params.mountId, opts);
+  if (!mv.ok) return mv;
+
+  const target = resolveMountRelativeTarget(mv.realRoot, params && params.relPath, fsImpl, opts);
+  if (!target.ok) return target;
+
+  let dirStat;
+  try {
+    dirStat = fsImpl.lstatSync(target.absPath);
+  } catch {
+    return { ok: false, code: 'NOT_FOUND', error: 'NOT_FOUND' };
+  }
+  if (!dirStat || typeof dirStat.isDirectory !== 'function' || !dirStat.isDirectory()) {
+    return { ok: false, code: 'NOT_A_DIRECTORY', error: 'NOT_A_DIRECTORY' };
+  }
+
+  const namePattern = typeof (params && params.namePattern) === 'string' ? params.namePattern.trim().slice(0, 80) : '';
+  const extFilter = Array.isArray(params && params.extensions) && params.extensions.length > 0
+    ? new Set(params.extensions
+        .filter((e) => typeof e === 'string' && e.trim())
+        .map((e) => {
+          const s = e.trim().toLowerCase();
+          return s.startsWith('.') ? s : ('.' + s);
+        }))
+    : null;
+  const rawMaxDepth = Number(params && params.maxDepth);
+  const maxDepth = Number.isFinite(rawMaxDepth) && rawMaxDepth > 0
+    ? Math.max(1, Math.min(MAX_FIND_DEPTH, Math.floor(rawMaxDepth)))
+    : DEFAULT_FIND_DEPTH;
+  const rawMaxMatches = Number(params && params.maxMatches);
+  const maxMatches = Number.isFinite(rawMaxMatches) && rawMaxMatches > 0
+    ? Math.max(1, Math.min(MAX_FIND_MATCHES, Math.floor(rawMaxMatches)))
+    : DEFAULT_FIND_MATCHES;
+
+  const matches = [];
+  let visitedCount = 0;
+  let truncated = false;
+
+  const walk = (absDir, relDir, depth) => {
+    if (depth > maxDepth || visitedCount >= MAX_FIND_VISITED || matches.length >= maxMatches) {
+      truncated = true;
+      return;
+    }
+    let names;
+    try {
+      names = fsImpl.readdirSync(absDir);
+    } catch {
+      return;
+    }
+    const sorted = Array.isArray(names)
+      ? names.map((n) => (typeof n === 'string' ? n : (n && n.name ? String(n.name) : ''))).filter(Boolean).sort()
+      : [];
+    for (const name of sorted) {
+      if (visitedCount >= MAX_FIND_VISITED || matches.length >= maxMatches) {
+        truncated = true;
+        return;
+      }
+      const lower = name.toLowerCase();
+      if (isSensitiveEntryName(name) || WINDOWS_RESERVED_NAME_RE.test(name)) continue;
+      const childAbs = path.join(absDir, name);
+      const childRel = relDir ? (relDir + '/' + name) : name;
+      let st;
+      try {
+        st = fsImpl.lstatSync(childAbs);
+      } catch {
+        continue;
+      }
+      if (!st || (typeof st.isSymbolicLink === 'function' && st.isSymbolicLink())) continue;
+      visitedCount += 1;
+      if (typeof st.isDirectory === 'function' && st.isDirectory()) {
+        if (DEFAULT_FIND_IGNORED_DIRS.has(lower)) continue;
+        walk(childAbs, childRel, depth + 1);
+      } else if (typeof st.isFile === 'function' && st.isFile()) {
+        const ext = path.extname(name).toLowerCase();
+        if (BINARY_PACKAGE_EXTENSIONS.has(ext)) continue;
+        if (extFilter && !extFilter.has(ext)) continue;
+        if (namePattern && !matchSimpleGlob(name, namePattern)) continue;
+        let realFile;
+        try {
+          realFile = resolveRealPath(childAbs, fsImpl);
+        } catch {
+          continue;
+        }
+        if (isHardForbiddenTargetPath(realFile, { userDataDir: opts && opts.userDataDir, fs: fsImpl })) continue;
+        if (!isPathInsideRoot(realFile, mv.realRoot)) continue;
+        matches.push({
+          relPath: childRel,
+          name,
+          bytes: Number.isFinite(st.size) ? st.size : 0,
+          ext
+        });
+      }
+    }
+  };
+
+  walk(target.absPath, target.relPath, 0);
+
+  return {
+    ok: true,
+    mountId: mv.mountId,
+    relPath: target.relPath,
+    matches,
+    visitedCount,
+    truncated,
+    hint: truncated ? '结果已按深度/条目或 200 条上限截断，请指定更具体的 relPath、namePattern 或 extensions。' : null,
+    provenance: makeProvenance(mv.mountId),
+    epistemicOrigin: EPISTEMIC_ORIGINS.EXCURSION_EXTERNAL
+  };
+}
+
+/**
+ * 能力 5：local.outline — 确定性文档/代码大纲速览（Markdown 标题 / 代码签名 / 文本首尾，<=4000 字）。
+ */
+function localOutline(mounts, params = {}, opts = {}) {
+  const fsImpl = (opts && opts.fs) ? opts.fs : fs;
+  const mv = resolveValidatedMount(mounts, params && params.mountId, opts);
+  if (!mv.ok) return mv;
+
+  const rawRel = params && params.relPath;
+  if (typeof rawRel !== 'string' || !rawRel.trim()) {
+    return { ok: false, code: 'MISSING_REL_PATH', error: 'MISSING_REL_PATH' };
+  }
+  const target = resolveMountRelativeTarget(mv.realRoot, rawRel, fsImpl, opts);
+  if (!target.ok) return target;
+  if (target.isRoot) {
+    return { ok: false, code: 'NOT_A_FILE', error: 'NOT_A_FILE' };
+  }
+
+  const baseName = path.basename(target.relPath);
+  if (!isReadableFileName(baseName)) {
+    return { ok: false, code: 'DISALLOWED_EXTENSION', error: 'DISALLOWED_EXTENSION' };
+  }
+
+  let st;
+  try {
+    st = fsImpl.lstatSync(target.absPath);
+  } catch {
+    return { ok: false, code: 'NOT_FOUND', error: 'NOT_FOUND' };
+  }
+  if (!st || (typeof st.isSymbolicLink === 'function' && st.isSymbolicLink())) {
+    return { ok: false, code: 'SYMLINK_ESCAPE', error: 'SYMLINK_ESCAPE' };
+  }
+  if (typeof st.isFile !== 'function' || !st.isFile()) {
+    return { ok: false, code: 'NOT_A_FILE', error: 'NOT_A_FILE' };
+  }
+  if (!Number.isFinite(st.size) || st.size > MAX_FILE_BYTES) {
+    return { ok: false, code: 'FILE_TOO_LARGE', error: 'FILE_TOO_LARGE' };
+  }
+
+  let buf;
+  try {
+    buf = fsImpl.readFileSync(target.absPath);
+  } catch {
+    return { ok: false, code: 'READ_FAILED', error: 'READ_FAILED' };
+  }
+  const dec = decodeUtf8TextStrict(buf);
+  if (!dec.ok) {
+    return { ok: false, code: dec.reason, error: dec.reason };
+  }
+
+  const rawMaxEntries = Number(params && params.maxEntries);
+  const maxEntries = Number.isFinite(rawMaxEntries) && rawMaxEntries > 0
+    ? Math.max(10, Math.min(MAX_OUTLINE_ENTRIES, Math.floor(rawMaxEntries)))
+    : DEFAULT_OUTLINE_ENTRIES;
+  const rawMaxChars = Number(params && params.maxChars);
+  const maxChars = Number.isFinite(rawMaxChars) && rawMaxChars > 0
+    ? Math.max(256, Math.min(MAX_OUTLINE_CHARS, Math.floor(rawMaxChars)))
+    : MAX_OUTLINE_CHARS;
+
+  const lines = dec.text.split(/\r?\n/);
+  const totalLines = lines.length;
+  const ext = path.extname(baseName).toLowerCase();
+  const entries = [];
+  let usedChars = 0;
+  let truncated = false;
+
+  const pushEntry = (lineNo, kind, rawText) => {
+    if (entries.length >= maxEntries || usedChars >= maxChars) {
+      truncated = true;
+      return false;
+    }
+    let clean = redactSecrets(String(rawText || '').trim()).slice(0, 200);
+    const remain = maxChars - usedChars;
+    if (clean.length > remain) {
+      clean = clean.slice(0, remain);
+      truncated = true;
+    }
+    usedChars += clean.length;
+    entries.push({ lineNo, kind, text: clean });
+    return true;
+  };
+
+  if (ext === '.md' || ext === '.markdown') {
+    let inFence = false;
+    let fenceMarker = '';
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      const fenceMatch = /^(```+|~~~+)/.exec(trimmed);
+      if (fenceMatch) {
+        const ch = fenceMatch[1][0];
+        if (!inFence) {
+          inFence = true;
+          fenceMarker = ch;
+        } else if (ch === fenceMarker) {
+          inFence = false;
+          fenceMarker = '';
+        }
+        continue;
+      }
+      if (inFence) continue;
+      if (/^#{1,4}\s+\S/.test(trimmed)) {
+        if (!pushEntry(i + 1, 'heading', trimmed)) break;
+      }
+    }
+  } else if (ext === '.js' || ext === '.mjs' || ext === '.cjs' || ext === '.ts' || ext === '.py') {
+    const codeRe = ext === '.py'
+      ? /^\s*(?:async\s+def|def|class)\s+[A-Za-z_][A-Za-z0-9_]*\b/
+      : /^\s*(?:export\s+(?:default\s+)?)?(?:async\s+function|function|class)\s+[A-Za-z_$][A-Za-z0-9_$]*\b|^\s*module\.exports\b|^\s*export\s+(?:const|let|var|interface|type)\s+[A-Za-z_$][A-Za-z0-9_$]*\b/;
+    for (let i = 0; i < lines.length; i++) {
+      if (codeRe.test(lines[i])) {
+        if (!pushEntry(i + 1, 'symbol', lines[i])) break;
+      }
+    }
+  } else {
+    const headEnd = Math.min(10, totalLines);
+    for (let i = 0; i < headEnd; i++) {
+      if (!pushEntry(i + 1, 'head', lines[i])) break;
+    }
+    const tailStart = Math.max(headEnd, totalLines - 5);
+    for (let i = tailStart; i < totalLines; i++) {
+      if (!pushEntry(i + 1, 'tail', lines[i])) break;
+    }
+  }
+
+  return {
+    ok: true,
+    mountId: mv.mountId,
+    relPath: target.relPath,
+    totalLines,
+    entries,
+    truncated,
+    provenance: makeProvenance(mv.mountId),
+    epistemicOrigin: EPISTEMIC_ORIGINS.EXCURSION_EXTERNAL
+  };
+}
+
+/**
  * 观察档门控包装：按 config.getCapabilityMode(cfg, capability) 执行三档分流（off / observe / auto）。
  */
 function executeLocalRoAction(capability, params = {}, opts = {}) {
@@ -692,6 +1054,8 @@ function executeLocalRoAction(capability, params = {}, opts = {}) {
   };
   if (cap === 'local.list') return localList(mounts, params, execOpts);
   if (cap === 'local.search') return localSearch(mounts, params, execOpts);
+  if (cap === 'local.find_files') return localFindFiles(mounts, params, execOpts);
+  if (cap === 'local.outline') return localOutline(mounts, params, execOpts);
   return localReadRange(mounts, params, execOpts);
 }
 
@@ -701,15 +1065,24 @@ module.exports = {
   MAX_LABEL_CHARS,
   LOCAL_RO_CAPABILITIES,
   LOCAL_RO_READ_EXTENSIONS,
+  DEFAULT_FIND_IGNORED_DIRS,
+  BINARY_PACKAGE_EXTENSIONS,
   MAX_LIST_LIMIT,
   MAX_SEARCH_DEPTH,
   MAX_SEARCH_FILES,
   MAX_SEARCH_MATCHES,
   MAX_SEARCH_OUTPUT_CHARS,
+  MAX_FIND_DEPTH,
+  MAX_FIND_VISITED,
+  MAX_FIND_MATCHES,
+  MAX_OUTLINE_ENTRIES,
+  MAX_OUTLINE_CHARS,
   MAX_READ_LINES,
   MAX_READ_CHARS,
   MAX_FILE_BYTES,
   isSensitiveEntryName,
+  hasMalformedAbsoluteRoot,
+  isHardForbiddenTargetPath,
   isForbiddenRootPath,
   sanitizeLocalReadOnlyMounts,
   resolveValidatedMount,
@@ -717,5 +1090,7 @@ module.exports = {
   localList,
   localSearch,
   localReadRange,
+  localFindFiles,
+  localOutline,
   executeLocalRoAction
 };

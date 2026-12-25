@@ -294,7 +294,7 @@ function loadMutatedModule(relPath, replacer) {
       // 步数帽
       const mStep = new ExcursionManager({
         userDataDir, sandboxDir,
-        getConfig: () => sanitize({ excursionMaxSteps: 2 }),
+        getConfig: () => sanitize({ excursionHardStopMode: 'finalize', excursionMaxSteps: 2 }),
         adapterFactory: () => infiniteToolAdapter(100)
       });
       const rStep = await mStep.runExcursion({ goal: '步数测试' });
@@ -302,7 +302,7 @@ function loadMutatedModule(relPath, replacer) {
       // Token 帽
       const mTok = new ExcursionManager({
         userDataDir, sandboxDir,
-        getConfig: () => sanitize({ excursionMaxTokens: 5000, excursionMaxSteps: 10 }),
+        getConfig: () => sanitize({ excursionHardStopMode: 'finalize', excursionMaxTokens: 5000, excursionMaxSteps: 10 }),
         adapterFactory: () => infiniteToolAdapter(3000)
       });
       const rTok = await mTok.runExcursion({ goal: 'token测试' });
@@ -312,7 +312,7 @@ function loadMutatedModule(relPath, replacer) {
       const mTime = new ExcursionManager({
         userDataDir, sandboxDir,
         now: () => fakeNow,
-        getConfig: () => sanitize({ excursionMaxWallClockMs: 10000, excursionMaxSteps: 10 }),
+        getConfig: () => sanitize({ excursionHardStopMode: 'finalize', excursionMaxWallClockMs: 10000, excursionMaxSteps: 10 }),
         adapterFactory: () => infiniteToolAdapter(100, () => { fakeNow += 12000; })
       });
       const rTime = await mTime.runExcursion({ goal: '时长测试' });
@@ -321,7 +321,7 @@ function loadMutatedModule(relPath, replacer) {
       let mgrStop;
       mgrStop = new ExcursionManager({
         userDataDir, sandboxDir,
-        getConfig: () => sanitize({ excursionMaxSteps: 10 }),
+        getConfig: () => sanitize({ excursionHardStopMode: 'finalize', excursionMaxSteps: 10 }),
         adapterFactory: () => infiniteToolAdapter(100, () => { mgrStop.stop(); })
       });
       const rStop = await mgrStop.runExcursion({ goal: '叫停测试' });
@@ -618,7 +618,7 @@ function loadMutatedModule(relPath, replacer) {
       let mutCalls = 0;
       const mutMgr = new mutMod.ExcursionManager({
         userDataDir, sandboxDir,
-        getConfig: () => sanitize({ excursionMaxSteps: 2 }),
+        getConfig: () => sanitize({ excursionHardStopMode: 'finalize', excursionMaxSteps: 2 }),
         adapterFactory: () => ({
           providerId: 'deepseek',
           capabilities: () => ({ streaming: true, tools: true, toolCalling: true }),
@@ -638,7 +638,7 @@ function loadMutatedModule(relPath, replacer) {
 
       const origMgr = new ExcursionManager({
         userDataDir, sandboxDir,
-        getConfig: () => sanitize({ excursionMaxSteps: 2 }),
+        getConfig: () => sanitize({ excursionHardStopMode: 'finalize', excursionMaxSteps: 2 }),
         adapterFactory: () => ({
           providerId: 'deepseek',
           capabilities: () => ({ streaming: true, tools: true, toolCalling: true }),

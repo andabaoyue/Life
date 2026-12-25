@@ -108,19 +108,32 @@ const DEFAULTS = {
     observerJournal: 'auto',
     'workspace.read': 'auto',
     'workspace.list': 'auto',
-    // v3.x Phase 2A：原生本地只读挂载三能力默认 observe 档（渐进放权，用户可显式切 auto/off）
+    // v3.x Phase 2A / 3C Batch C：原生本地只读挂载能力默认 observe 档（渐进放权，用户可显式切 auto/off）
     'local.list': 'observe',
     'local.search': 'observe',
     'local.read_range': 'observe',
+    'local.find_files': 'observe',
+    'local.outline': 'observe',
   },
   // v3.x Phase 2A：用户显式授权的本地只读目录挂载白名单（默认空）
   localReadOnlyMounts: [],
   // v3.x Phase 2C：静态宿主受控 MCP Server 白名单配置（默认空，零子进程拉起）
   mcpServers: {},
-  // v3.x Phase 3A：外勤工作台三重硬熔断上限
+  // v3.x Phase 3A：外勤工作台三重硬熔断上限（仅在 excursionHardStopMode='finalize' 遗留模式生效）
   excursionMaxTokens: 15000,
   excursionMaxSteps: 8,
   excursionMaxWallClockMs: 180000,
+  // v3.x Phase 3C Batch A：外勤软暂停检查点与语义空转/连错检测默认配置
+  excursionHardStopMode: 'pause',
+  excursionCheckpointSteps: 0,
+  excursionCheckpointTokens: 0,
+  excursionSpinWindowSize: 10,
+  excursionSpinRepeatThreshold: 3,
+  excursionMaxConsecutiveToolErrors: 3,
+  // v3.x Phase 3C Batch B：KV-Cache 友好型大观测卸载与 Epoch Compaction 配置
+  excursionObsOffloadThresholdChars: 2400,
+  excursionCompactionTokenThreshold: 48000,
+  excursionCompactionKeepRecentTurns: 4,
 
   // 🔴 D-011（v1.2.y）：长期记忆「渐褪」的标定参数与出厂通电。
   //   决策依据（D-011 实测真实数据）：
@@ -306,6 +319,47 @@ function sanitize(raw = {}) {
     excursionMaxWallClockMs: (() => {
       if (typeof raw.excursionMaxWallClockMs !== 'number' || !Number.isFinite(raw.excursionMaxWallClockMs)) return DEFAULTS.excursionMaxWallClockMs;
       return Math.max(10000, Math.min(600000, Math.floor(raw.excursionMaxWallClockMs)));
+    })(),
+    // v3.x Phase 3C Batch A：外勤软暂停检查点与语义空转/连错检测配置清洗
+    excursionHardStopMode: (raw.excursionHardStopMode === 'pause' || raw.excursionHardStopMode === 'finalize')
+      ? raw.excursionHardStopMode
+      : DEFAULTS.excursionHardStopMode,
+    excursionCheckpointSteps: (() => {
+      if (typeof raw.excursionCheckpointSteps !== 'number' || !Number.isFinite(raw.excursionCheckpointSteps)) return DEFAULTS.excursionCheckpointSteps;
+      const n = Math.floor(raw.excursionCheckpointSteps);
+      if (n <= 0) return 0;
+      return Math.max(1, Math.min(100, n));
+    })(),
+    excursionCheckpointTokens: (() => {
+      if (typeof raw.excursionCheckpointTokens !== 'number' || !Number.isFinite(raw.excursionCheckpointTokens)) return DEFAULTS.excursionCheckpointTokens;
+      const n = Math.floor(raw.excursionCheckpointTokens);
+      if (n <= 0) return 0;
+      return Math.max(5000, Math.min(500000, n));
+    })(),
+    excursionSpinWindowSize: (() => {
+      if (typeof raw.excursionSpinWindowSize !== 'number' || !Number.isFinite(raw.excursionSpinWindowSize)) return DEFAULTS.excursionSpinWindowSize;
+      return Math.max(4, Math.min(30, Math.floor(raw.excursionSpinWindowSize)));
+    })(),
+    excursionSpinRepeatThreshold: (() => {
+      if (typeof raw.excursionSpinRepeatThreshold !== 'number' || !Number.isFinite(raw.excursionSpinRepeatThreshold)) return DEFAULTS.excursionSpinRepeatThreshold;
+      return Math.max(2, Math.min(10, Math.floor(raw.excursionSpinRepeatThreshold)));
+    })(),
+    excursionMaxConsecutiveToolErrors: (() => {
+      if (typeof raw.excursionMaxConsecutiveToolErrors !== 'number' || !Number.isFinite(raw.excursionMaxConsecutiveToolErrors)) return DEFAULTS.excursionMaxConsecutiveToolErrors;
+      return Math.max(1, Math.min(10, Math.floor(raw.excursionMaxConsecutiveToolErrors)));
+    })(),
+    // v3.x Phase 3C Batch B：KV-Cache 友好型大观测卸载与 Epoch Compaction 配置清洗
+    excursionObsOffloadThresholdChars: (() => {
+      if (typeof raw.excursionObsOffloadThresholdChars !== 'number' || !Number.isFinite(raw.excursionObsOffloadThresholdChars)) return DEFAULTS.excursionObsOffloadThresholdChars;
+      return Math.max(800, Math.min(8000, Math.floor(raw.excursionObsOffloadThresholdChars)));
+    })(),
+    excursionCompactionTokenThreshold: (() => {
+      if (typeof raw.excursionCompactionTokenThreshold !== 'number' || !Number.isFinite(raw.excursionCompactionTokenThreshold)) return DEFAULTS.excursionCompactionTokenThreshold;
+      return Math.max(12000, Math.min(200000, Math.floor(raw.excursionCompactionTokenThreshold)));
+    })(),
+    excursionCompactionKeepRecentTurns: (() => {
+      if (typeof raw.excursionCompactionKeepRecentTurns !== 'number' || !Number.isFinite(raw.excursionCompactionKeepRecentTurns)) return DEFAULTS.excursionCompactionKeepRecentTurns;
+      return Math.max(2, Math.min(10, Math.floor(raw.excursionCompactionKeepRecentTurns)));
     })(),
     // 丙：强度门限 0~1；渐褪截断字数 20~4000（下界保证「能读出一件事」，上界防它退化成全文投影）
     memoryActiveThreshold: finiteNumber(raw.memoryActiveThreshold, DEFAULTS.memoryActiveThreshold, 0.05, 0.99),

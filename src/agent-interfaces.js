@@ -49,6 +49,8 @@ const CAPABILITIES = Object.freeze([
   'local.list',
   'local.search',
   'local.read_range',
+  'local.find_files',
+  'local.outline',
   'process.execute',
   'network.request',
 ]);
@@ -162,6 +164,22 @@ const CAPABILITY_META = Object.freeze({
     checksOverwrite: false,
   }),
   'local.read_range': Object.freeze({
+    dangerLevel: 'low',
+    requiresConfirm: false,
+    scopeKind: 'mount',
+    enforcesWriteExtension: false,
+    requiresContentSnapshot: false,
+    checksOverwrite: false,
+  }),
+  'local.find_files': Object.freeze({
+    dangerLevel: 'low',
+    requiresConfirm: false,
+    scopeKind: 'mount',
+    enforcesWriteExtension: false,
+    requiresContentSnapshot: false,
+    checksOverwrite: false,
+  }),
+  'local.outline': Object.freeze({
     dangerLevel: 'low',
     requiresConfirm: false,
     scopeKind: 'mount',

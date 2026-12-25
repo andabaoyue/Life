@@ -473,10 +473,20 @@
             <button type="button" id="excStartBtn" class="exc-btn">出发</button>
           </div>
           <div class="exc-row">
-            <div id="excProgressText" class="exc-muted" style="flex:1;">步数 0/8 · Token 0/15000</div>
+            <div id="excProgressText" class="exc-muted" style="flex:1;">步数 0 · Token 0 · Epoch 1</div>
+            <button type="button" id="excPauseBtn" class="exc-btn hidden">暂停</button>
             <button type="button" id="excStopBtn" class="exc-btn exc-btn-danger hidden">立刻收尾回来</button>
           </div>
           <div class="exc-prog-track"><div id="excProgressBar" class="exc-prog-fill"></div></div>
+          <div id="excResumeControls" class="hidden" style="display:flex;flex-direction:column;gap:6px;margin-top:4px;">
+            <input type="text" id="excSteeringInput" class="exc-input" placeholder="补充一句纠偏或聚焦指令（可选）…" maxlength="400">
+            <div class="exc-row" style="flex-wrap:wrap;">
+              <button type="button" id="excResumeBtn" class="exc-btn">继续推进</button>
+              <button type="button" id="excCompactResumeBtn" class="exc-btn hidden">先压缩再续跑</button>
+              <button type="button" id="excCompactBtn" class="exc-btn">压缩上下文</button>
+              <button type="button" id="excFinalizeBtn" class="exc-btn exc-btn-danger">主动收尾归档</button>
+            </div>
+          </div>
         </div>
         <div id="excConfirmBox" class="exc-sec hidden">
           <strong id="excConfirmTitle">外勤工具调用确认</strong>
@@ -498,6 +508,14 @@
             <button type="button" id="excDismissHbBtn" class="exc-btn">仅留档不打扰</button>
           </div>
         </div>
+        <details class="exc-sec" id="excSessionsSec">
+          <summary id="excSessionsTitle" class="exc-muted">可续跑外勤会话</summary>
+          <div id="excSessionsList" style="margin-top:4px;"></div>
+        </details>
+        <details class="exc-sec" id="excDecisionsSec">
+          <summary id="excDecisionsTitle" class="exc-muted">活跃决策账本</summary>
+          <div id="excDecisionsList" style="margin-top:4px;"></div>
+        </details>
         <div class="exc-sec">
           <strong id="excLogsTitle" class="exc-muted">历史外勤档案</strong>
           <div id="excLogsList"></div>

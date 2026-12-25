@@ -540,14 +540,15 @@ function startMockLoopbackHttpServer() {
       const execSrc = fs.readFileSync(path.resolve(__dirname, '../src/async-outbound-executor.js'), 'utf8');
       const agentExecSrc = fs.readFileSync(path.resolve(__dirname, '../src/agent-executor.js'), 'utf8');
       check(
-        '14. 红线零污染与 D-001 静态守卫：零 setInterval、零 shell:true、不引 agent-executor、network.request 仍 hardDenied、CAPABILITIES=11',
+        // v3.x Phase 3C Batch C 配对更新：CAPABILITIES 新增 local.find_files / local.outline（共 13 项）
+        '14. 红线零污染与 D-001 静态守卫：零 setInterval、零 shell:true、不引 agent-executor、network.request 仍 hardDenied、CAPABILITIES=13',
         !/setInterval\s*\(/.test(mcpSrc) && !/setInterval\s*\(/.test(execSrc) &&
         !/shell\s*:\s*true/.test(mcpSrc) && !/shell\s*:\s*true/.test(execSrc) &&
         !/require\s*\(\s*['"][^'"]*agent-executor/.test(mcpSrc) &&
         !/require\s*\(\s*['"][^'"]*agent-executor/.test(execSrc) &&
         !/mcp/i.test(agentExecSrc) &&
         CAPABILITY_META['network.request'].hardDenied === true &&
-        CAPABILITIES.length === 11
+        CAPABILITIES.length === 13
       );
     }
 

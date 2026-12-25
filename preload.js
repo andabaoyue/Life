@@ -168,6 +168,22 @@ contextBridge.exposeInMainWorld('deskpet', {
   excursion: {
     status: () => ipcRenderer.invoke('excursion:status'),
     start: (goal) => ipcRenderer.invoke('excursion:start', { goal }),
+    pause: () => ipcRenderer.invoke('excursion:pause'),
+    resume: (excursionId, steeringText, opts) => ipcRenderer.invoke('excursion:resume', {
+      excursionId,
+      steeringText,
+      compactBeforeResume: Boolean(opts && opts.compactBeforeResume)
+    }),
+    compact: (excursionId) => ipcRenderer.invoke('excursion:compact', { excursionId }),
+    finalize: (excursionId) => ipcRenderer.invoke('excursion:finalize', { excursionId }),
+    sessions: (limit) => ipcRenderer.invoke('excursion:sessions', { limit }),
+    decisions: (opts) => ipcRenderer.invoke('excursion:decisions', opts || {}),
+    setDecisionStatus: (payload) => ipcRenderer.invoke('excursion:decision-status', {
+      excursionId: payload && payload.excursionId,
+      status: payload && payload.status,
+      supersededBy: payload && payload.supersededBy
+    }),
+    handoffs: (limit) => ipcRenderer.invoke('excursion:handoffs', { limit }),
     stop: () => ipcRenderer.invoke('excursion:stop'),
     confirm: (payload) => ipcRenderer.invoke('excursion:confirm', {
       excursionId: payload && payload.excursionId,
