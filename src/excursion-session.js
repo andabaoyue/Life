@@ -1242,7 +1242,7 @@ class ExcursionManager {
             if (!rawDir || hasMalformedAbsoluteRoot(rawDir)) {
               toolResult = { ok: false, code: 'HARD_FORBIDDEN_PATH' };
             } else {
-              const resolvedCandidate = path.resolve(rawDir);
+              const resolvedCandidate = /^[a-zA-Z]:[\\/]/.test(rawDir) ? path.win32.resolve(rawDir) : path.resolve(rawDir);
               let preErr = null;
               let realDir = null;
               // 第 1 关：前置词法 + 物理硬禁区校验（命中硬禁区零弹窗！）
