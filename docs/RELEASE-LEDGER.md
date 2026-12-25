@@ -21,6 +21,51 @@
 
 ---
 
+## v2.4.0 · 2026-12-25
+
+> **性质**：继 `v2.2.2.2.2`（2026-12-02）之后的**首个正式安装包大版本**，包版本号正式由 `2.2.2` 升级为 **`2.4.0`**，产物文件名升级为 `Life-2.4.0-*`。完整收编此前未单独发包的六大演进主线（外勤工作台与决策型 Agent 框架 v2、类脑记忆二期校准与多主体交互记忆/源监控、语音合成/访客网关/触发溯源、160×200 高清像素立绘与 8 态表情/歇息姿态/125% DPI 修复、全站 UI 精修与独立右键浮窗 `menuWin` + 4 套新衣、依赖审计清零与工程门禁）。
+
+| 项 | 值 |
+|---|---|
+| 版本（Tag / Release） | **v2.4.0** |
+| 包版本（package.json） | `2.4.0` |
+| 公库 tag | `v2.4.0`（annotated，tag 对象 `9c26e73` → 提交 `5c60eef`） |
+| 公库 tagged 提交 | **`5c60eef`**（`chore(release): 同步 v2.4.0 正式版代码、测试与发版文档`） |
+| 私库 tag | `v2.4.0`（annotated，tag 对象 `07cfc6d` → 提交 `079b1dd`） |
+| 私库 tagged 提交 | **`079b1dd`**（`chore(release): 升级版本至 v2.4.0 并定稿更新日志与路线图`） |
+| 云端 CI | 公库 Run **`#51710891510`**（2m29s，`audit` / `test` / `package-closure` 全绿）；私库 Run **`#51710876009`**（2m55s，全绿） |
+| Release | `https://github.com/andabaoyue/Life/releases/tag/v2.4.0` |
+| 公开集文件数 | **509**（按规则排除 259 个私库/开发文件，0 泄露 / 0 断链） |
+| 资产数 | **3**（`Life-2.4.0-Setup.exe` + `Life-2.4.0-win-x64-portable.exe` + `Life-2.4.0-win-x64.zip`） |
+
+> ⚠️ **两个 tag 为各自仓库独立对象**，指向各自发版 `main` HEAD；已用 `git ls-remote` 核对 `refs/tags/v2.4.0^{}` 与各自发版 commit 逐位一致。本账本条目在发版后立即补记并仅推 `main`，**不移动已发布的 `v2.4.0` tag**。
+
+### 交付物
+
+| 文件 | 字节数 | SHA-256 |
+|---|---|---|
+| `Life-2.4.0-Setup.exe` | 121,310,329 | `ae998567e93de5f7a8fa090480fcf2b0193c6d075e15a5f7585b67ad6c230fdd` |
+| `Life-2.4.0-win-x64-portable.exe` | 110,249,449 | `d82b1fcee77c9a4605db4fd06b67ac5609fbc0116735a8fb39e143e9d0bbdf23` |
+| `Life-2.4.0-win-x64.zip` | 154,238,131 | `d1a647c55beabae8e41d062909ebeec5c9814d58e79ebbb3acf7228d17e9abcd` |
+
+> ✅ 三个 digest 来自 `gh release view v2.4.0 --repo andabaoyue/Life --json assets`（`digest` 字段），与本地 `Get-FileHash -Algorithm SHA256` 及文件字节数逐位比对：**3/3 MATCH**。Release 仅上传以上 3 份安装包，未上传 `latest.yml` / `.blockmap`。
+
+### 主要内容
+
+- **外勤工作台与决策型 Agent 框架 v2（原 `v3.x` Phase 2A–3C）**：落地原生只读挂载 `roMounts`、全 Provider 原生 Tool Calling 与零依赖受控 MCP Client；落地可折叠外勤侧边栏（几何物理分离不污染 `chat-window.json`、`excursionId` 独占确认路由）；实现软暂停检查点与断点续跑、悬空 `tool_calls` 崩溃自愈、KV-Cache 友好型 Epoch Compaction + `_obs/` 卸载与 `plan.md` 软规划、多盘分级只读与跨区按需敲门（含实路径硬禁区与 Linux 跨平台兼容）、7 字段决策账本、Layer 3 `<= 300` 字瘦身回流及面向多 Agent 的 `ExcursionHandoffPacket` v1.0。
+- **类脑记忆二期校准与多主体交互记忆（原 `v3.0` / `v3.1`）**：落地崩溃恢复双重幂等守卫、A1 事件边界分割、A3 `slowTrace`、B1 `0.08/0.10` 对数阻尼校准与 B2 睡眠双池配额；新增 `src/memory-participant.js` 四子存储主体归属、静动双层投影（守前缀缓存逐字节恒等）、6 枚举 `epistemicOrigin` 源监控防投毒及设置页只读「我的记忆」全量视图。
+- **语音合成、访客网关与触发溯源（原 `v2.2.3-a/b/c`）**：落地四档 TTS 流式播报与 Barge-in、纯本地回环 HTTP+SSE 访客网关与 MCP Server 壳、`turnProvenance` 触发溯源污点门禁与确认卡片恒显触发者，并修复主动搭话会话锁自锁缺陷。
+- **160×200 高清像素立绘、全站 UI 精修、`menuWin` 与 4 套新衣**：完成 160×200 高清像素立绘换代、8 态表情/歇息姿态、悬停滚轮切换体型与 125% DPI 对话窗稳定性修复；确立 `docs/DESIGN.md` 设计基线并将右键菜单拆为独立最小权限浮窗 `menuWin`；实装 4 套新衣（总计 7 套完整预设）与浅奶灰软围巾。
+- **依赖审计与门禁**：`plist@5.2.2` / `tar@8.0.5` override 清零 high 级审计阻断并拆分 CI 独立 `audit` job；**191 个已标项数套件 / 6,478 项断言**（共 193 个测试文件）全绿、`tools/check.js` 351 JS 全过、`tools/asar-check.js` PASS 8 / FAIL 0（251 条目）、`tools/artifact-freshness.js --strict` `checked=228 stale=0 missing=0`、`tools/release-check.js` **PASS 13 / WARN 0 / FAIL 0**（PE overlay：`Setup.exe` 115.6MB、`portable.exe` 105.1MB）。
+
+### 已知限制
+
+1. `Life-2.4.0-Setup.exe` 本轮构建成功且 PE overlay（115.6MB）与 SHA-256 校验通过，但**未在干净 Windows 环境执行完整安装/卸载真机实跑**；追求零侵入开箱体验的用户仍可优先使用 `portable.exe` 或 `.zip`。
+2. 安装包未做商业代码签名，Windows SmartScreen 首次运行提示属正常现象。
+3. 本机 `npm audit` 因默认源为 `npmmirror.com` 返回 404，依赖审计结果以云端 GitHub Actions 官方源 `audit` job（Run `#51710876009` / `#51710891510` 均 `success`）为准。
+
+---
+
 ## v2.2.2.2.2 · 2026-12-02
 
 > **性质**：`v2.2.2` / `v2.2.2.2` 底座上的 **类脑记忆架构升级（M1–M5 与三项零 API 神经科学补充）、联合深度审计收口（R1–R8 与最终补齐）及 CI 依赖审计清零闭环版**。
