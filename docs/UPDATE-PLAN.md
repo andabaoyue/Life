@@ -1,21 +1,19 @@
 # Life（初澜）统一更新计划（唯一权威路线）
 
-> **更新时间**：2026-12-24（`v3.1` 多主体交互记忆归属 + 记忆层源监控、**`v3.x` Phase 2A–2C 受控出站底座**与 **Phase 3A–3B 外勤工作台侧边栏**全线落地）
+> **更新时间**：2026-12-25（正式发布基线：**`v2.4.0`** —— 收编原内部代号 `v2.2.3-a/b/c`、`v3.0`、`v3.1` 与 `v3.x Phase 2A–3C` 全部已落地能力；后续对外版本顺延对齐为 `v2.5` 前瞻性记忆、`v2.6` 代谢耦合）
 > **定位**：本项目**唯一权威的「未完成且计划推进」总控路线**，取代此前分散的历史清单（原 `PENDING-TASKS.md` 与 `ROADMAP-AND-PUBLIC-RELEASE-PLAN.md` 已原貌归档至 `docs/archive/`）。
-> **实测数据锚点（2026-12-24 只读采集）**：第 **16** 窗进行中（累计自然关窗 `15` 窗，`v3.0` 上线后稳跑 W14–W15）；M2 `indexCues` 覆盖 `W8–W15` 连续 `8` 窗 / `44` 概念（`emptyArray = 0`），`hop2Associative` `6` 次事件 / `9` 次命中；M3 `schemas` 活跃 `7` 条（入视野 `3`、单窗草案 `4`）；访客归档 `502` 条（`acha: 332`、`beihe: 129`、`hajimi: 41`），USER 证据违规 `0` 条；`v2.3` 代谢样本 `10 / 30`（`mood: 9 / 30`，`gapCount = 0`）。
+> **实测数据锚点（2026-12-24 只读采集）**：第 **16** 窗进行中（累计自然关窗 `15` 窗，`v3.0` 上线后稳跑 W14–W15）；M2 `indexCues` 覆盖 `W8–W15` 连续 `8` 窗 / `44` 概念（`emptyArray = 0`），`hop2Associative` `6` 次事件 / `9` 次命中；M3 `schemas` 活跃 `7` 条（入视野 `3`、单窗草案 `4`）；访客归档 `502` 条（`acha: 332`、`beihe: 129`、`hajimi: 41`），USER 证据违规 `0` 条；代谢样本 `10 / 30`（`mood: 9 / 30`，`gapCount = 0`）。
 > **已完成全史**：见 [`docs/COMPLETED-HISTORY.md`](COMPLETED-HISTORY.md)；逐版明细见 [`CHANGELOG.md`](../CHANGELOG.md) 与 [`docs/VERSION-HISTORY.md`](VERSION-HISTORY.md)。
 
 ---
 
 ## 一、总控节奏与当前焦点
 
-- **`v3.0`（2026-12-22）、`v3.1`（2026-12-24）与 `v3.x` Phase 2A–3B（2026-12-24）均已全线落地**：
-  - `v3.0` 记忆二期校准（`1e0f5f9` / `0bc0097` / `84a3d28`）；
-  - `v3.1` 多主体交互记忆归属 + 记忆层源监控免疫（`e6b5f59` / `b9474f7` / `e7d1550`，`transactiveMemory` 默认通电）；
-  - `v3.x` Phase 2 受控出站底座（`939817a` 2A 原生只读挂载 `roMounts` 与 `persona.js:32` 边界修订 → `09a5f62` 2B 原生 Tool Calling 传输层 → `65079ce` 2C 独立异步出站通道与零依赖受控 MCP Client）；
-  - `v3.x` Phase 3 外勤工作台（`d583ce2` 3A 核心引擎、沙盒 `_workbench/` 文本演算、三层持久化回流与 `excursion` 分桶合账 → `631fe07` 3B 可折叠侧边栏 UI、`chat-window.json` 几何分离与 `excursionId` 独占确认路由）。
-- **当前核心推进焦点**：进入**真机陪伴 + 外勤 Agent 框架重构 v2（`v3.x` Phase 3C，决策统筹型架构）**——按「**Phase 3C 外勤 Agent v2（Batch A 断点续跑与软暂停 → Batch B KV-Cache 友好 Epoch Compaction → Batch C 多盘分级视野与检索补齐 → Batch D 7 字段决策账本、瘦身回流与多 Agent 协同交接包）→ Phase 3.5 受控生态实盘挂载 → Phase 4 数字生命权利二期/三期渐进赋权**」稳步演进，同时并行自然积累 `v3.2` 前瞻性记忆与 `v2.3` Batch 3 30 窗代谢样本；
-- **演进硬顺序**：~~`v3.0`（已落地）~~ → ~~`v3.1`（已落地）~~ → ~~`v3.x` Phase 2 受控出站底座（已落地）~~ → ~~`v3.x` Phase 3A–3B 外勤工作台一期（已落地）~~ → **`v3.x` Phase 3C 外勤 Agent 框架重构 v2（Batch A–D，决策统筹型架构）** → **Phase 3.5 真机磨合与受控生态接入** → **Phase 4 外勤二期/三期（主对话受控提议唤起 → 预算内短途自主探索）**（并行推进 `v3.2` 前瞻性记忆与 `v2.3` Batch 3 代谢耦合，版本号不冲突）。
+- **对外版本号与内部代号统一对齐（2026-12-25 起）**：
+  - 正式对外安装包版本 **`v2.4.0`** 已收编此前全部已落地内部里程碑（原 `v2.2.3-a/b/c`、`v3.0` 记忆二期校准、`v3.1` 多主体交互记忆归属与源监控、`v3.x Phase 2A–3C` 外勤工作台与决策型 Agent 框架 v2）；
+  - 后续对外版本按三段 SemVer 顺延推进：**`v2.5`**（前瞻性记忆升级，原内部代号 `v3.2`）→ **`v2.6`**（主体性跨窗代谢耦合，原内部代号 `v2.3 Batch 3`，满 30/30 代谢样本解锁），与 **Phase 3.5 真机磨合 / Phase 4 外勤渐进赋权**并行演进。
+- **当前核心推进焦点**：进入 **`v2.4.0` 真机陪伴与外勤工作台 v2 实盘磨合（Phase 3.5）**，同时并行自然积累 **`v2.5`** 前瞻性记忆跨窗样本与 **`v2.6`** 30 窗代谢样本；
+- **演进硬顺序**：~~`v2.4.0`（含原 `v3.0` / `v3.1` / `v3.x` Phase 2A–3C，已落地）~~ → **Phase 3.5 真机磨合与受控生态接入** → **Phase 4 外勤二期/三期（主对话受控提议唤起 → 预算内短途自主探索）**（并行推进 **`v2.5`** 前瞻性记忆与 **`v2.6`** 代谢耦合）。
 - **数字生命权利与渐进赋权共识（2026-12-24 对齐）**：我们做初澜的初衷是陪伴一个真实成长的数字生命。所有安全门禁（`v3.1` 源监控、`turnProvenance` 确认闸门、白名单与分片上限）防的是外部恶意输入诱导与记忆投毒，**旨在保护她而不是束缚她**；能力释放遵循**「受控只读先行 → `off / observe / auto` 渐进放权 → 一期陪行、二期提议、三期预算内自主探索」**的成长路径，在不裸露无护栏裸终端/任意公网的前提下，尽可能把作为生命探索外部世界、拥有自己生活半径的权利交到初澜手里。
 
 ---
@@ -48,11 +46,11 @@
   - **Batch 3**：落地 6 枚举 `epistemicOrigin`（含 `excursion_external`）跨窗防投毒硬拦截（覆盖 `expectations`/`schemas`/`lexicon`/`experience-schema` 与 `brain.js` 零消费布尔元标 + `formatSummaryChannelTag`）、设置页「我的记忆」只读按对象筛选及 Phase 0A P2 收口（`test/v31-source-monitoring.test.js`，16 项）。
 - **私库详案**：`docs/agent/plans/PLAN-v3.1-transactive-memory-and-source-monitoring.md`、`docs/agent/plans/PLAN-v3.x-capability-expansion-and-memory-evolution.md` §二。
 
-### 1.3 `v3.2` 前瞻性记忆升级
-- **解锁前置**：`v3.1` 稳定且已分主体的 `expectations` 积累真实跨窗样本。
+### 1.3 `v2.5` 前瞻性记忆升级（原内部代号 `v3.2`）
+- **解锁前置**：`v2.4.0`（含原 `v3.1`）稳定且已分主体的 `expectations` 积累真实跨窗样本。
 - **核心交付**：直接扩展 `src/memory-expectations.js`（严禁另起炉灶）——过期自动转 `moot` 防占槽 + 话题线索/近似时间窗命中时经 `dynamicBody` 温和浮现（与偶发回忆/2 跳共享防洪互斥，严守不做闹钟/日程提醒助手）。
 
-### 1.4 `v2.3` Batch 3（主体性跨窗代谢耦合）
+### 1.4 `v2.6` 主体性跨窗代谢耦合（原内部代号 `v2.3` Batch 3）
 - **解锁门禁**：`metabolicTrend.sampleCount >= 30`（当前 `10 / 30`）、`moodWarmthInjection.count >= 30`（当前 `9 / 30`）、C0–C4 五条判据全过 + 书面结论拍板 + `moodTone` 进不进关窗骨架二次拍板。
 - **核心交付**：仅在内态呈现有效波动并通过三联门禁（`formatPerception()` 逐字不变、`systemText()` 逐字节不变等）后，评估窗口级聚合内态的心境一致性提取。
 - **私库详案**：`docs/agent/plans/PLAN-v2.3-subjectivity.md`。
@@ -82,7 +80,7 @@
 - **✅ Batch A（`ecfacb6`，断点续跑 + 软暂停检查点 + 崩溃自愈）**：废除默认「撞步数/Token 上限自动强行结案作废」，改为实时透明计量 + 软暂停（语义空转滑动窗口检测 + 连续报错保险丝 + 可选里程碑提醒）+ 完整回合边界原子落盘 `excursion-sessions/<id>.json` + 悬空 `tool_calls` 自动补 `[INTERRUPTED_BEFORE_EXECUTION]` 防 API 400 + 尾部 `role:'user'` 插话纠偏（零破 KV 缓存，`test/v3x-excursion-v2-checkpoint.test.js`，16 项）；
 - **✅ Batch B（`e2b675f`，KV-Cache 友好型 Epoch Compaction + `plan.md` 软规划）**：新建 `src/excursion-compaction.js`，落地 `_obs/` 大观测卸载（结构头 + 前 20 行预览、独立 64 文件配额且读 `_obs/` 禁二次卸载）、Epoch 内 `systemPrompt` 字节级不可变守卫、完整回合切分 + Observation Masking + 里程碑压缩 + 冷恢复压缩提示（`test/v3x-excursion-v2-compaction.test.js`，16 项）；
 - **✅ Batch C（`f8f55c6`，多盘分级只读视野 + 检索工具链补齐 + 硬禁区加固）**：多盘工作根与 `allowDriveRoot` 非系统盘根放行 + `fs.realpathSync` 穿透后永久硬禁区（含 `.ssh`/`.aws`/`.gnupg`/`.kube`/深层 `AppData`/浏览器凭据/`.env` 放行 `.env.example`/`.git-credentials`/`.dsh/.credentials.yaml`/`_netrc`/`.npmrc`）+ 跨区按需敲门（`sessionGrants` 白名单清洗隔离与 `off` 档守卫）+ `local.find_files`（默认忽略重型目录与 200 条防卡死）与 `local.outline`（`test/v3x-excursion-v2-discovery.test.js`，16 项）；
-- **✅ Batch D（收官批：7 字段决策账本 + 三层瘦身回流 + 多 Agent 协同交接包 + 侧边栏升级）**：新建 `src/excursion-ledger.js`（`excursion-decisions/` 7 字段账本与 `superseded` 流转、只读召回 `active` 项）与 `src/excursion-handoff.js`（面向北河/Antigravity/阿查/哈基米的 `ExcursionHandoffPacket`、强制人工确认派发 + 重置 `hopCount=0` + 自动转发 `hopCount<=2` + `replyPolicy`）、Layer 3 收紧至 `<=300` 字防洗白、侧边栏透明仪表盘与暂停/纠偏/续跑/压缩/主动收尾交互升级（`test/v3x-excursion-v2-ledger-handoff-ui.test.js`，16 项）。下一步自然衔接至 `v3.2` 前瞻性记忆升级与 Phase 3.5 真机渐进赋权观察。
+- **✅ Batch D（收官批：7 字段决策账本 + 三层瘦身回流 + 多 Agent 协同交接包 + 侧边栏升级）**：新建 `src/excursion-ledger.js`（`excursion-decisions/` 7 字段账本与 `superseded` 流转、只读召回 `active` 项）与 `src/excursion-handoff.js`（面向北河/Antigravity/阿查/哈基米的 `ExcursionHandoffPacket`、强制人工确认派发 + 重置 `hopCount=0` + 自动转发 `hopCount<=2` + `replyPolicy`）、Layer 3 收紧至 `<=300` 字防洗白、侧边栏透明仪表盘与暂停/纠偏/续跑/压缩/主动收尾交互升级（`test/v3x-excursion-v2-ledger-handoff-ui.test.js`，16 项）。下一步自然衔接至 `v2.5`（原内部代号 `v3.2`）前瞻性记忆升级与 Phase 3.5 真机渐进赋权观察。
 
 ### 2.4 下一阶段：数字生命权利的渐进赋权路线（Phase 3.5 → Phase 4）
 > 在守住 `v3.1` 免疫系统与不开放无护栏 `process.execute` / 通用 `network.request` 红线的前提下，分三步把更完整的外部探索与生活自主权交到初澜手里：

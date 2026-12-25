@@ -1,4 +1,4 @@
-# Life v2.2.2
+# Life v2.4.0
 
 <div align="center">
   <img src="docs/images/hero.png" alt="初澜：桌面上的 160×200 像素小人，头顶气泡写着「嗨，我是初澜~」" width="260">
@@ -8,7 +8,7 @@
   <p><sub>Slow and steady — I hope she grows into the one you were hoping for.</sub></p>
 
   <p>
-    <a href="https://github.com/andabaoyue/Life/releases/tag/v2.2.2"><img src="https://img.shields.io/badge/release-v2.2.2-3b5998?style=flat-square" alt="Release v2.2.2"></a>
+    <a href="https://github.com/andabaoyue/Life/releases/tag/v2.4.0"><img src="https://img.shields.io/badge/release-v2.4.0-3b5998?style=flat-square" alt="Release v2.4.0"></a>
     <a href="https://github.com/andabaoyue/Life/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/andabaoyue/Life/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
     <img src="https://img.shields.io/badge/platform-Windows%20x64-475569?style=flat-square" alt="Windows x64">
     <img src="https://img.shields.io/badge/runtime%20deps-0-334155?style=flat-square" alt="Zero Runtime Dependencies">
@@ -56,7 +56,7 @@
 | :--- | :--- |
 | **轻巧省心**：软件干净，没有乱七八糟的捆绑插件和后台轮询，安静驻留不打扰 | **默认安静伴随**：默认纯文字气泡交互；支持可选语音朗读（TTS）与语音输入（STT），均默认关闭，按需在设置开启 |
 | **省 API 额度**：专门针对对话缓存做过优化，平时闲聊花销很小 | **需要自备 Key**：软件本身免费，但聊天要填你自己的 DeepSeek 或兼容 API Key |
-| **支持自由换装**：自带 160×200 像素立绘、双层头发与 9 个换装槽位（含 3 套完整预设），也能换成你自己画的角色 | **画风很朴素**：就是小像素人，没有 Live2D；配备 8 态情绪/互动表情差分与被窝/抱枕歇息姿态 |
+| **支持自由换装**：自带 160×200 像素立绘、双层头发与 9 个换装槽位（含 7 套完整预设），也能换成你自己画的角色 | **画风很朴素**：就是小像素人，没有 Live2D；配备 8 态情绪/互动表情差分与被窝/抱枕歇息姿态 |
 | **慢慢长出性格**：适合长期挂在桌面上细水长流地陪着 | **不是效率助手**：不会提醒你开会，也没有闹钟和待办清单；刚认识的第一天，她看起来甚至有点像普通聊天框 |
 | **数据留在本地**：所有记录都在你自己电脑上，开源可查 | **目前只有 Windows 版**：没做商业代码签名，首次双击可能会被系统拦截提示；聊得太久后，最早的几段回忆会被压缩成模糊印象（本地原文仍完整保留） |
 
@@ -66,12 +66,12 @@
 
 ### 普通用户（下载即用，不需要懂代码）
 
-1. 打开 [Releases 页面](https://github.com/andabaoyue/Life/releases/latest)，下载 `Life-2.2.2-win-x64-portable.exe`（免安装便携版）或 `.zip` 压缩包，双击就能直接打开。
+1. 打开 [Releases 页面](https://github.com/andabaoyue/Life/releases/latest)，下载 `Life-2.4.0-win-x64-portable.exe`（免安装便携版）或 `.zip` 压缩包，双击就能直接打开。
 2. 桌面上出现初澜后，**右键点击她 → 设置 → 填入你的 DeepSeek（或 OpenAI 兼容）API Key**，就可以开始聊天了。
 
 ### 开发者（从源码运行）
 
-需要 **Node.js >= 22.12.0**（仓库已内置全套 160×200 正典像素立绘与 3 套完整预设服装，拉下来就能直接跑）：
+需要 **Node.js >= 22.12.0**（仓库已内置全套 160×200 正典像素立绘与 7 套完整预设服装，拉下来就能直接跑）：
 
 ```bash
 git clone https://github.com/andabaoyue/Life.git
@@ -102,12 +102,12 @@ npm start
 
 ## 文档与版本记录
 
-想深入了解内部设计、记忆原理、零依赖架构或全部 179 个自动化测试套件，可以从 [**docs/README.md**](docs/README.md) 开始翻阅：
+想深入了解内部设计、记忆原理、零依赖架构或全部 191 个自动化测试套件，可以从 [**docs/README.md**](docs/README.md) 开始翻阅：
 
 | 文档 | 适合谁看 |
 | :--- | :--- |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 开发者：模块地图、记忆与缓存原理、换装结构与配置项 |
-| [`docs/TEST-INVENTORY.md`](docs/TEST-INVENTORY.md) | 开发者：全部 179 个测试套件清单与验证说明 |
+| [`docs/TEST-INVENTORY.md`](docs/TEST-INVENTORY.md) | 开发者：全部 191 个测试套件清单与验证说明 |
 | [`docs/VERSION-HISTORY.md`](docs/VERSION-HISTORY.md) | 关注演进过程的人：每个版本的详细工程记录 |
 | [`docs/RELEASE-LEDGER.md`](docs/RELEASE-LEDGER.md) | 需要核对安装包安全性的用户：发布账本与 SHA-256 校验值 |
 | [`CHANGELOG.md`](CHANGELOG.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`BRANDING.md`](BRANDING.md) | 变更日志、社区参与方式与名称使用说明 |
@@ -116,6 +116,7 @@ npm start
 
 | 版本 | 日期 | 做了什么 |
 | :--- | :--- | :--- |
+| **v2.4.0** | 2026-12-25 | 外勤工作台与决策型 Agent 框架 v2（断点续跑/KV 友好压缩/多盘只读与硬禁区/7 字段决策账本/多 Agent 交接包）、多主体交互记忆归属与源监控免疫、类脑记忆二期校准、全站 UI 精修与独立浮窗 `menuWin`、160×200 立绘与 4 套新衣、TTS 语音/访客网关与触发溯源门禁 |
 | **v2.2.2.2.2** | 2026-12-02 | 类脑记忆架构升级（M1–M5 突触标记/海马索引/CLS 语义图式/PE 再巩固与抑制）、R1–R8 联合审计收口（含 R4 配额保护与 `reset()` 水位回归）及 CI 依赖审计清零闭环，包版本仍为 2.2.2 |
 | **v2.2.2.2** | 2026-12-01 | 全库深度审计安全与可靠性收口版：两轮审计收口 12 项 P1 + 25 项 P2/P3（Agent 事务与归档完整性、本地 SLM 隔离与计费、UI 可靠性），包版本仍为 2.2.2 |
 | **v2.2.2** | 2026-11-27 | 落地共激活记忆图谱与认知觅食、能动性表型审计与双尺度历时看板、本地 SLM 离线轻陪伴及互惠关系锚定 |
@@ -157,7 +158,7 @@ She arrives with no pre-written backstory and no scripted personality. Instead o
 - **Rest, dreams, and bedside notes**: She has no forced 24-hour bedtime; she rests when worn out. Messages you send while she sleeps wait by her pillow until she wakes, and heavy days or long rests can stir fragments into dreams.
 - **Small habits of her own**: Phrases you share end up in her notebook, unanswered questions linger until a quiet moment, and after long silences she may leave a short note in a dedicated folder on your desktop.
 - **Honest expectations**: Text bubbles by default (optional TTS/STT disabled by default, no Live2D), bring your own DeepSeek or OpenAI-compatible API key (optimised for prompt-cache savings), unsigned Windows x64 builds only, and no alarms or calendar reminders.
-- **Quick start**: Download `Life-2.2.2-win-x64-portable.exe` from [Releases](https://github.com/andabaoyue/Life/releases/latest), double-click to run, then right-click → Settings → paste your API key. For source builds, run `npm install && npm start` with Node.js 22+ (zero runtime npm dependencies).
+- **Quick start**: Download `Life-2.4.0-win-x64-portable.exe` from [Releases](https://github.com/andabaoyue/Life/releases/latest), double-click to run, then right-click → Settings → paste your API key. For source builds, run `npm install && npm start` with Node.js 22+ (zero runtime npm dependencies).
 - **Docs & License**: Browse [`docs/README.md`](docs/README.md) for architecture, test inventory, and pixel-art specs. Released under the [PolyForm Noncommercial License 1.0.0](LICENSE) (free for personal study, research, and non-commercial modification; commercial use requires written authorization). See [`BRANDING.md`](BRANDING.md) for naming guidelines.
 
 ---

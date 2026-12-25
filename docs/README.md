@@ -19,7 +19,7 @@
 | :--- | :--- |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | 模块地图、记忆模型、缓存不变式、换装数据结构与配置说明 |
 | [`UPDATE-PLAN.md`](UPDATE-PLAN.md) | **唯一权威更新计划**：未完成待办、解锁门槛、演进路线与明确不做边界 |
-| [`COMPLETED-HISTORY.md`](COMPLETED-HISTORY.md) | **已完成全史总览**：v0.3 ~ v2.2.3-c & Phase 0A 时代级里程碑一览 |
+| [`COMPLETED-HISTORY.md`](COMPLETED-HISTORY.md) | **已完成全史总览**：v0.3 ~ v2.4.0 时代级里程碑一览 |
 | [`research/ENGINEERING-DECISION-LOG.md`](../research/ENGINEERING-DECISION-LOG.md) | 工程与实验架构不可逆决策账本（D-001 ~ D-011） |
 | [`CONTRIBUTING.md`](../CONTRIBUTING.md) | 社区贡献指引与门禁要求 |
 

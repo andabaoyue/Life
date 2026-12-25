@@ -5,10 +5,33 @@
 
 ---
 
-## [Unreleased] - 2026-12-23
+## [2.4.0] - 2026-12-25
 
-> **覆盖 2026-12-03 19:47 ~ 2026-12-23 实质提交**（含 `v2.2.3-c`、Phase 0A、`v3.0` 前置崩溃恢复修复与记忆二期校准，以及全站 UI craft-floor 精修、`menuWin` 独立右键浮窗与依赖审计恢复绿）。
-> 这一段的提交前缀在 `v2.2.3`、`v2.2.3-c`、`v2.2.2`、`proactive` 与 `v3.0` 之间演进，如实记录；包版本号仍为 `2.2.2`（三段 SemVer 铁律不变）。
+> **本版为继 `v2.2.2.2.2`（2026-12-02）之后的首个正式安装包版本**：包版本号由 `2.2.2` 正式升至 **`2.4.0`**，收编此前未单独发包的全部演进（含下方保留的 `[2.2.3]` / `[2.3.0]` / `[2.2.2.2.2.1]` 历史段，以及 2026-12-03 ~ 2026-12-25 的类脑记忆二期、多主体交互记忆、外勤工作台与决策型 Agent 框架 v2、160×200 立绘与 4 套新衣、全站 UI 精修与 `menuWin` 独立浮窗）。
+> 测试门禁扩展至 **191 个已标项数套件 / 6,478 项断言**（共 193 个测试文件），双库 GitHub Actions CI（`audit` / `test` / `package-closure`）全绿。
+
+### 🧭 外勤工作台与决策型 Agent 框架 v2（原 `v3.x` Phase 2A–3C，2026-12-24 ~ 2026-12-25）
+
+- **受控出站底座（Phase 2A–2C，`939817a` / `09a5f62` / `65079ce`）**：
+  - 落地 `src/local-ro-mounts.js` 原生本地只读挂载（`localReadOnlyMounts` 白名单默认空、分片硬钳 4000 字、防软链接/穿透逃逸、`userDataDir` 双向隔离、`excursion_external` 源监控标签）并修订 `src/persona.js:32` 诚实边界表述；
+  - 扩展全量 Provider 传输层支持原生 Tool Calling（非流式 + 交错分片 SSE 聚合 + 64KB 硬顶 + `capabilities().toolCalling` 诚实降级）；
+  - 新建 `src/async-outbound-executor.js` 与零依赖 `src/mcp-client.js`（静态宿主配置、stdio 最小 env 剥密钥、loopback-http SSRF 防护、Tool Poisoning 防御与第三方未核验转述信封）。
+- **外勤工作台一期（Phase 3A–3B，`d583ce2` / `631fe07` / `5a7e23d`）**：
+  - 新建 `src/excursion-session.js`：单并发锁、独立直连主模型 Adapter、沙盒 `_workbench/<excursionId>/` 文本演算区（物理隔离于 `selfNotes`）、冷存 `excursion-logs/`、owner 专属持久化归来手记（零破前缀缓存）及 `stats.json` `excursion` 分桶合账；
+  - 新建 `src/main-excursion-ipc.js` 与 `ui-excursion-panel.js`，在 `chat.html` 集成默认折叠的右侧外勤侧边栏，`baseChatWidth` 与侧边栏展开态物理分离（零污染 `chat-window.json`），确认请求按 `excursionId` 独占路由至 `chatWin`。
+- **外勤 Agent 框架重构 v2（Phase 3C Batch A–D，`ecfacb6` / `e2b675f` / `f8f55c6` / `4087874` / `38f033d` / `460a466`）**：
+  - **Batch A（断点续跑与软暂停）**：废除撞上限自动作废，改为实时透明计量 + 软暂停检查点（语义空转滑动窗口 + 连续报错保险丝）+ 完整回合边界原子落盘 `excursion-sessions/<id>.json` + 悬空 `tool_calls` 自动补 `[INTERRUPTED_BEFORE_EXECUTION]` 防 API 400 + 尾部 `role:'user'` 插话纠偏；
+  - **Batch B（KV-Cache 友好 Epoch Compaction）**：新建 `src/excursion-compaction.js`，落地 `_obs/` 大观测卸载（结构头 + 前 20 行预览、64 文件配额、禁二次卸载）、Epoch 内 `systemPrompt` 字节级不可变、`plan.md` 软规划锚点与 Observation Masking；
+  - **Batch C（多盘分级只读与硬禁区加固）**：多盘工作根与 `allowDriveRoot` 非系统盘根放行、`realpathSync` 穿透后永久硬禁区（含 `.ssh` / `.aws` / `.gnupg` / `.kube` / 深层 `AppData` / 浏览器凭据 / `.env` 精确放行模板，并补齐 Linux CI 下 Windows 盘符路径跨平台兼容）、跨区按需敲门（`sessionGrants` 隔离与 `off` 档守卫）及 `local.find_files` / `local.outline` 检索工具链；
+  - **Batch D（决策账本、瘦身回流、多 Agent 交接包与侧边栏控制台）**：新建 `src/excursion-ledger.js`（7 字段决策账本、`superseded` 自动翻转、仅召回 `active` 项）与 `src/excursion-handoff.js`（面向 `beihe` / `antigravity` / `acha` / `hajimi` 的 `ExcursionHandoffPacket` v1.0，强制人工确认、人类派发恒重置 `hopCount = 0`、自动转发 `hopCount <= 2`）；Layer 3 第一人称回流硬收紧至 `<= 300` 字；侧边栏升级为透明仪表盘与暂停/纠偏/续跑/压缩/主动收口全交互控制台。
+
+### 🧠 多主体交互记忆归属与记忆层源监控（原 `v3.1`，2026-12-24）
+
+- **Batch 1–3（`e6b5f59` / `b9474f7` / `e7d1550`，默认通电 `transactiveMemory = true`）**：新建 `src/memory-participant.js`，为 `expectations` / `schemas` / `relationalAnchors` / `lexicon` 引入 `participant` 主体归属与分桶保底配额；落地静动双层投影（`systemText()` 仅留 `shared` 保持窗内逐字节恒等，当前发言人记忆经 `dynamicBody` 瞬时投影 + 访客 `>= 6h` 轻量重逢行）；落地 6 枚举 `epistemicOrigin`（含 `excursion_external`）跨窗防投毒硬拦截；设置页「我的记忆」支持按对象只读筛选。
+
+### 👗 初澜 4 套新衣与浅奶灰软围巾（2026-12-24）
+
+- **衣橱扩充（`d45ed7b`）**：实装 4 套新衣预设（`lazy_moonwhite` 懒·月白、`quiet_mistblue` 静·雾蓝、`bright_dawnsky` 亮·晨空、`wrap_oatmeal` 裹·燕麦，完整预设扩至 **7 套**）与百搭浅奶灰软围巾及衣橱配饰开关，全部 60 个换装图层通过像素尺寸与透明度审计。
 
 ### 🎨 全站 UI craft-floor 精修与独立右键浮窗 `menuWin`（2026-12-22 ~ 2026-12-23）
 
@@ -194,7 +217,7 @@
   ⚠️ 这一笔之前公开库 CI 连挂 5 次（Run `#124`~`#128`），
   `#129`/`#130` 两笔才救回——**不是一次做对的**。
 
-### 📊 门禁规模与实测边界
+### 📊 门禁规模与实测边界（2026-12-07 阶段记录）
 
 - 测试文件 **174 个**（`test/*.test.js`），`tools/release-check.js` 的
   「测试目录文档覆盖」一项 PASS：全部 174 个均在 `docs/TEST-INVENTORY.md` 登记并标明项数。
