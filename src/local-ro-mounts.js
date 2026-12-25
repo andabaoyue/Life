@@ -124,15 +124,26 @@ function isReadableFileName(fileName) {
   return LOCAL_RO_READ_EXT_SET.has(ext);
 }
 
+const WIN_DRIVE_ABS_RE = /^[a-zA-Z]:[\\/]/;
+
+function resolveCrossPlatformPath(rawPath) {
+  const trimmed = String(rawPath || '').trim();
+  return WIN_DRIVE_ABS_RE.test(trimmed) ? path.win32.resolve(trimmed) : path.resolve(trimmed);
+}
+
+function parseCrossPlatformPath(resolvedPath) {
+  return WIN_DRIVE_ABS_RE.test(resolvedPath) ? path.win32.parse(resolvedPath) : path.parse(resolvedPath);
+}
+
 function hasMalformedAbsoluteRoot(rawPath) {
   if (typeof rawPath !== 'string') return true;
   const trimmed = rawPath.trim();
   if (!trimmed || trimmed.includes('\0') || /[\u0000-\u001F\u007F]/.test(trimmed)) return true;
-  if (!path.isAbsolute(trimmed)) return true;
+  if (!path.isAbsolute(trimmed) && !WIN_DRIVE_ABS_RE.test(trimmed)) return true;
   // 拒绝 UNC 网络共享路径 \\server\share
   if (/^\\\\/.test(trimmed) || /^\/\//.test(trimmed)) return true;
   // 剥离合法 Windows 盘符前缀（如 C:\）后再检查 ADS 冒号、保留名与畸形尾部
-  const body = /^[a-zA-Z]:[\\/]/.test(trimmed) ? trimmed.slice(3) : trimmed.replace(/^\/+/, '');
+  const body = WIN_DRIVE_ABS_RE.test(trimmed) ? trimmed.slice(3) : trimmed.replace(/^\/+/, '');
   if (body.includes(':')) return true;
   if (body && isMalformedWindowsPath(body)) return true;
   const segs = body.split(/[\\/]+/).filter(Boolean);
@@ -145,7 +156,7 @@ function hasMalformedAbsoluteRoot(rawPath) {
 
 function isHardForbiddenTargetPath(realAbsPath, opts = {}) {
   if (typeof realAbsPath !== 'string' || !realAbsPath.trim()) return true;
-  const resolved = path.resolve(realAbsPath.trim());
+  const resolved = resolveCrossPlatformPath(realAbsPath);
   const slashNorm = resolved.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 
   // 1. 高危 Windows 系统目录及其任意深层子路径
@@ -189,8 +200,8 @@ function isHardForbiddenTargetPath(realAbsPath, opts = {}) {
 
 function isForbiddenRootPath(absPath, opts = {}) {
   if (typeof absPath !== 'string' || !absPath.trim()) return true;
-  const resolved = path.resolve(absPath.trim());
-  const parsed = path.parse(resolved);
+  const resolved = resolveCrossPlatformPath(absPath);
+  const parsed = parseCrossPlatformPath(resolved);
   const allowDriveRoot = Boolean(opts && opts.allowDriveRoot === true);
 
   // 1. 文件系统根：默认全拒；仅显式 allowDriveRoot: true 且为非系统数据盘根（绝非 / 与 C:\ / SystemDrive）时放行
@@ -239,7 +250,7 @@ function sanitizeLocalReadOnlyMounts(raw) {
     if (!MOUNT_ID_RE.test(mountId) || seenIds.has(mountId)) continue;
     const rawRoot = typeof item.rootPath === 'string' ? item.rootPath.trim() : '';
     if (hasMalformedAbsoluteRoot(rawRoot)) continue;
-    const normalizedRoot = path.resolve(rawRoot);
+    const normalizedRoot = resolveCrossPlatformPath(rawRoot);
     const allowDriveRoot = item.allowDriveRoot === true;
     if (isForbiddenRootPath(normalizedRoot, { allowDriveRoot })) continue;
     seenIds.add(mountId);

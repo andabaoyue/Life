@@ -473,10 +473,10 @@ function makeToolAdapter(scriptFn) {
           '/* M-3C7 removed */'
         )
       );
-      const fakeMount = 'D:\\SAFE_WORK';
+      const fakeMount = path.join(os.tmpdir(), 'v3x-exc-c-m3c7-work');
       const fakeFs = {
         lstatSync: () => ({ isSymbolicLink: () => false, isDirectory: () => false, isFile: () => true }),
-        realpathSync: () => 'D:\\SAFE_WORK\\.ssh\\id_rsa_link'
+        realpathSync: () => path.join(fakeMount, '.ssh', 'id_rsa_link')
       };
       const mutRes = mutMod.resolveMountRelativeTarget(fakeMount, 'safe_alias.txt', fakeFs);
       const origRes = resolveMountRelativeTarget(fakeMount, 'safe_alias.txt', fakeFs);
